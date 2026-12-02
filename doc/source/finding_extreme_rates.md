@@ -6,7 +6,7 @@ slowest) this converter can run?" by replacing the converter's scalar
 boundary. Unlike `adijif.utils.get_max_sample_rates`, which iterates
 modes outside the solver, `find_extreme_rate` routes through the same
 objective framework used by [Constraints and Optimization](optimization.md),
-so its results respect every constraint the solver knows about — including,
+so its results respect every constraint the solver knows about—including,
 optionally, a full clock-chain through a real clock chip.
 
 The function has two modes:
@@ -50,8 +50,8 @@ print(f"M={result['M']}, L={result['L']}, Np={result['Np']}")
 The result is whichever mode achieves the highest `bit_clock` within the
 JESD204C class limits.
 
-The input `conv` is not mutated — the function deep-copies it for each
-attempt — so it is safe to call against an object you intend to use
+The input `conv` is not mutated—the function deep-copies it for each
+attempt—so it is safe to call against an object you intend to use
 afterward.
 
 ## Step 2: Apply an FPGA lane-rate cap
@@ -135,7 +135,7 @@ JESD204B class minimum (1.5 GHz here) or the device's
 ## Step 5: Solve with a full clock chain
 
 Adding a `clock` chip (plus `vcxo`) takes the analysis from "what's
-theoretically achievable" to "what's actually reachable end-to-end". The
+theoretically achievable" to "what's actually reachable end-to-end." The
 solver now also has to satisfy the clock chip's dividers, so a mode that
 needs an awkward fractional reference clock can become infeasible. When
 `clock` is supplied, `fpga` and `vcxo` are required:
@@ -168,7 +168,7 @@ print(f"fpga_config keys:  {list(result['fpga_config'].keys())}")
 
 In clock-chain mode the result dict includes `clock_config` (HMC7044
 dividers and output rates) and `fpga_config` (FPGA transceiver PLL
-selection) — everything you need to reproduce the solution in a full
+selection)—everything you need to reproduce the solution in a full
 `adijif.system` solve.
 
 ## Result shape
@@ -184,11 +184,11 @@ Every call returns the same dict shape:
 | `M`, `L`, `Np`, `F`, `S`, `K` | Resolved JESD parameters                           |
 | `clock_config`     | Clock chip config (full chain mode only; otherwise `None`)    |
 | `fpga_config`      | FPGA transceiver config (full chain mode only)                |
-| `objective_value`  | Numerical value the solver optimized — `bit_clock` when `target="lane"`, `sample_clock` when `target="sample"` |
+| `objective_value`  | Numerical value the solver optimized—`bit_clock` when `target="lane"`, `sample_clock` when `target="sample"` |
 
 ## Choosing the right mode
 
-| Goal                                                | Args                                |
+| Goal                                                | Arguments                                |
 | --------------------------------------------------- | ----------------------------------- |
 | Quick JESD-class ceiling check                      | `target`, `sense`                   |
 | Add an FPGA lane-rate cap                           | `+ fpga=`                           |
@@ -211,7 +211,7 @@ path for the configurations they both cover.
   `find_extreme_rate` ultimately calls into; everything you can express
   by hand with `sys.add_objective` is available there.
 - Nested converters (full MxFE / transceiver devices) are rejected by
-  `find_extreme_rate`; pass the rx or tx side directly (e.g.
+  `find_extreme_rate`; pass the RX or TX side directly (for example
   `adijif.ad9081_rx()`).
-- The gekko solver backend is not supported — the function requires
+- The GEKKO solver backend is not supported—the function requires
   `solver="CPLEX"` and the `[cplex]` extra.

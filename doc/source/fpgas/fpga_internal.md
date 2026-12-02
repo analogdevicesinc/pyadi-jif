@@ -44,8 +44,8 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **force_cpll**: Force use of CPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll**: Force use of QPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll1**: Force use of QPLL1 (UltraScale/UltraScale+ only)
-- **force_rpll**: Force use of RPLL — Ring PLL (Versal only; VCO 4.0–8.0 GHz)
-- **force_lcpll**: Force use of LCPLL — LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
+- **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
+- **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
 - **device_clock_source**: Control the source of the **device clock**. This would be:
     - *external*: Get clock from external clock chip
     - *link_clock*: Use **link clock** which is derived from the **PHY** layer
@@ -83,7 +83,7 @@ cfg = sys.solve()
 pprint.pprint(cfg)
 ```
 
-In the output the lines specific to the link layer and mux configuration have are noteed by fields **out_clk_select** and **sys_clk_select**.
+In the output, `out_clk_select` and `sys_clk_select` identify the link-layer and mux configuration.
 
 
 ### Per Part Configuration
