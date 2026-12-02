@@ -11,7 +11,7 @@ uv venv venv --python 3.9
 source venv/bin/activate
 ```
 
-If Python 3.9 is your current installed python version, you can use virtaulenvs directly:
+If Python 3.9 is your current installed python version, you can use virtualenvs directly:
 
 ```bash
 # Linux/macOS
