@@ -167,7 +167,7 @@ Content on this topic
 <li class="toctree-l1"><a class="reference internal" href="../optimization/">Constraints and Optimization</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../jif_dt/">Export solved configurations to pyadi-dt</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../xgt_wizard/">Export to the HDL repo xgt_wizard flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../draw/">Drawings</a></li>
 </ul>
 
@@ -388,10 +388,10 @@ Content on this topic
 <p>When calling <code class="docutils literal notranslate"><span class="pre">sys.solve()</span></code>, the returned dictionary contains configurations for all components in the system, organized by component type and name:</p>
 <ul class="simple">
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">clock</span></code></strong>: Configuration for the clock chip, including internal dividers and output clock rates.</p></li>
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">converter_&lt;name&gt;</span></code></strong>: Configuration for each data converter (e.g., decimation/interpolation factors).</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">converter_&lt;name&gt;</span></code></strong>: Configuration for each data converter (for example, decimation/interpolation factors).</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">jesd_&lt;name&gt;</span></code></strong>: Full JESD204 configuration parameters (L, M, F, S, K, N, Np, etc.).</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">fpga_&lt;name&gt;</span></code></strong>: FPGA-specific settings, typically transceiver PLL configurations (type, dividers, and VCO rates).</p></li>
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">datapath_&lt;name&gt;</span></code></strong>: Detailed datapath configuration for advanced converters (e.g., CDDC/FDDC enabled status and NCO frequencies).</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">datapath_&lt;name&gt;</span></code></strong>: Detailed datapath configuration for advanced converters (for example, CDDC/FDDC enabled status and NCO frequencies).</p></li>
 </ul>
 </section>
 <section id="component-level-output">
@@ -400,7 +400,7 @@ Content on this topic
 <ul class="simple">
 <li><p><strong>Clock Chips</strong>: Typically includes dividers like <code class="docutils literal notranslate"><span class="pre">r</span></code>, <code class="docutils literal notranslate"><span class="pre">n</span></code>, <code class="docutils literal notranslate"><span class="pre">m</span></code>, and a list of <code class="docutils literal notranslate"><span class="pre">out_dividers</span></code>. It also includes an <code class="docutils literal notranslate"><span class="pre">output_clocks</span></code> dictionary mapping names to rates and dividers.</p></li>
 <li><p><strong>Converters</strong>: Includes the <code class="docutils literal notranslate"><span class="pre">clocking_option</span></code> and datapath settings like <code class="docutils literal notranslate"><span class="pre">decimation</span></code> or <code class="docutils literal notranslate"><span class="pre">interpolation</span></code>.</p></li>
-<li><p><strong>FPGAs</strong>: Includes the PLL type (e.g., <code class="docutils literal notranslate"><span class="pre">cpll</span></code>, <code class="docutils literal notranslate"><span class="pre">qpll</span></code>), internal dividers (<code class="docutils literal notranslate"><span class="pre">m</span></code>, <code class="docutils literal notranslate"><span class="pre">n</span></code>, <code class="docutils literal notranslate"><span class="pre">d</span></code>), and the resulting <code class="docutils literal notranslate"><span class="pre">vco</span></code> frequency.</p></li>
+<li><p><strong>FPGAs</strong>: Includes the PLL type (for example, <code class="docutils literal notranslate"><span class="pre">cpll</span></code>, <code class="docutils literal notranslate"><span class="pre">qpll</span></code>), internal dividers (<code class="docutils literal notranslate"><span class="pre">m</span></code>, <code class="docutils literal notranslate"><span class="pre">n</span></code>, <code class="docutils literal notranslate"><span class="pre">d</span></code>), and the resulting <code class="docutils literal notranslate"><span class="pre">vco</span></code> frequency.</p></li>
 </ul>
 </section>
 </section>

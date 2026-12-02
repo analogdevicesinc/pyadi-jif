@@ -157,6 +157,6 @@ arch.draw(scope="system", path="sys.svg")
 
 ## See also
 
-- [Architecture Tools Reference](../devs/architecture_tools.md) — full API for `Adf4030Architecture` and the supporting free functions.
-- {ref}`JIF Tools Explorer — ADF4030 System Designer <adf4030-system-designer>` — interactive UI for the same partition tooling.
-- [External SYSREF Usage](external_sysref.md) — how an ADF4030 plugs into a JIF system as a SYSREF source.
+- [Architecture Tools Reference](../devs/architecture_tools.md)—full API for `Adf4030Architecture` and the supporting free functions.
+- {ref}`JIF Tools Explorer—ADF4030 System Designer <adf4030-system-designer>`—interactive UI for the same partition tooling.
+- [External SYSREF Usage](external_sysref.md)—how an ADF4030 plugs into a JIF system as a SYSREF source.

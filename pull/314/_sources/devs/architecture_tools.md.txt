@@ -1,7 +1,7 @@
 # Architecture Tools Reference
 
 (adijif-plls-utils-adf4030-arch)=
-## adijif.plls.utils.adf4030_arch
+## `adijif.plls.utils.adf4030_arch`
 
 The architecture tooling for the ADF4030 (Aion) clock-distribution
 PLL. `Adf4030Architecture` wraps the legacy free functions

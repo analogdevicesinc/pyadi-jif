@@ -147,7 +147,7 @@ counts, rates, and framing parameters while narrowing the result set.
 
 ## Clock Configurator
 
-The Clock Configurator helps you configure ADI clock distribution chips (e.g., HMC7044, AD9545) to generate the required clocks for your system.
+The Clock Configurator helps you configure ADI clock distribution chips (for example, HMC7044, AD9545) to generate the required clocks for your system.
 
 ### Features
 
@@ -183,7 +183,7 @@ Choose from supported clock chips:
 1. Specify number of clock outputs needed
 2. For each output:
    - Set the desired frequency
-   - Assign a descriptive name (e.g., "ADC_CLK", "FPGA_REF")
+   - Assign a descriptive name (for example, `ADC_CLK`, `FPGA_REF`)
 
 #### 3. Internal Configuration
 
@@ -362,7 +362,7 @@ topology in the same view.
 #### 2. Architecture and branch count
 
 Pick an architecture. For `tree`, `hybrid`, and `hybrid2`, a
-**Branches (`N_branch`)** input appears — that is how many sub-branches
+**Branches (`N_branch`)** input appears—that is how many sub-branches
 the tree fans into.
 
 #### 3. Diagram scope
@@ -608,7 +608,7 @@ The same alpha applies to Rx and Tx.
 
 Choose the part and set the alpha slider at the top of the page. The
 **FPGA (optional)** picker beside them is used only by the JESD204 link check
-(step 5): pick a dev kit (`zcu102`, `zc706`, `vcu118`, `adsy1100`, `vck190`),
+(step 5): pick a development kit (`zcu102`, `zc706`, `vcu118`, `adsy1100`, `vck190`),
 or **Custom transceiver** to enter a Xilinx transceiver type and lane count.
 Leave it at **None** to check modes against the converter alone.
 
@@ -695,7 +695,7 @@ choice is labelled with its path and verdict status, such as
 
 - **Rx** has one path per output. An FDDC path runs ADC, CDDC, then FDDC. A
   CDDC that no enabled FDDC uses is itself an output; its path shows the ADC
-  and CDDC spectra and a note, "CDDC output, no FDDC".
+  and CDDC spectra and a note, `CDDC output, no FDDC`.
 - **Tx** has one path per signal and DAC it reaches: FDUC, CDUC, then DAC,
   labelled like `S1 · FDUC0 → DAC0`. The DAC chart shows everything on that
   DAC, not only the path's signal.
@@ -1002,7 +1002,7 @@ Starting from the default plan, the example makes two changes:
 
 The script also sizes both JESD204 links against a `vcu118` and saves the
 first mode that fits each in the config's `jesd` section: 204C mode 59
-(L=12, Np=12, 20.625 Gbps) for Rx and 204B mode 48 (L=8, Np=12, 18.75 Gbps)
+(L=12, Np=12, 20.625 Gb/s) for Rx and 204B mode 48 (L=8, Np=12, 18.75 Gb/s)
 for Tx.
 
 ```{figure} _static/imgs/frequencyplanner_example.png
