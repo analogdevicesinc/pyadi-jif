@@ -99,7 +99,7 @@
 <li><a class="reference internal" href="#">pyadi-jif MCP Server</a><ul>
 <li><a class="reference internal" href="#installation">Installation</a></li>
 <li><a class="reference internal" href="#starting-the-server">Starting the Server</a><ul>
-<li><a class="reference internal" href="#stdio-default-for-claude-desktop-and-local-tools">stdio (default — for Claude Desktop and local tools)</a></li>
+<li><a class="reference internal" href="#stdio-defaultfor-claude-desktop-and-local-tools">stdio (default—for Claude Desktop and local tools)</a></li>
 <li><a class="reference internal" href="#http-transport">HTTP transport</a></li>
 </ul>
 </li>
@@ -169,7 +169,7 @@ Content on this topic
 <li class="toctree-l1"><a class="reference internal" href="../optimization/">Constraints and Optimization</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../jif_dt/">Export solved configurations to pyadi-dt</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../xgt_wizard/">Export to the HDL repo xgt_wizard flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../draw/">Drawings</a></li>
 </ul>
 
@@ -245,8 +245,8 @@ JSON-only <a class="reference internal" href="../local_agent_cli/"><span class="
 </section>
 <section id="starting-the-server">
 <h2>Starting the Server<a class="headerlink" href="#starting-the-server" title="Link to this heading"></a></h2>
-<section id="stdio-default-for-claude-desktop-and-local-tools">
-<h3>stdio (default — for Claude Desktop and local tools)<a class="headerlink" href="#stdio-default-for-claude-desktop-and-local-tools" title="Link to this heading"></a></h3>
+<section id="stdio-defaultfor-claude-desktop-and-local-tools">
+<h3>stdio (default—for Claude Desktop and local tools)<a class="headerlink" href="#stdio-defaultfor-claude-desktop-and-local-tools" title="Link to this heading"></a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>jifmcp
 </pre></div>
 </div>
@@ -329,7 +329,7 @@ panel.</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">component_name</span></code></p></td>
 <td><p>str</p></td>
-<td><p>Component name as returned by <code class="docutils literal notranslate"><span class="pre">list_components</span></code> (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;AD9081_RX&quot;</span></code>).</p></td>
+<td><p>Component name as returned by <code class="docutils literal notranslate"><span class="pre">list_components</span></code> (for example <code class="docutils literal notranslate"><span class="pre">&quot;AD9081_RX&quot;</span></code>).</p></td>
 </tr>
 </tbody>
 </table>
@@ -355,11 +355,11 @@ parameters.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">component_name</span></code></p></td>
 <td><p>str</p></td>
-<td><p>Converter name (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;AD9081_RX&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;ADRV9009_TX&quot;</span></code>).</p></td>
+<td><p>Converter name (for example <code class="docutils literal notranslate"><span class="pre">&quot;AD9081_RX&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;ADRV9009_TX&quot;</span></code>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">jesd_params_json</span></code></p></td>
 <td><p>str</p></td>
-<td><p>JSON string of JESD filter parameters (e.g. <code class="docutils literal notranslate"><span class="pre">'{&quot;M&quot;:</span> <span class="pre">4,</span> <span class="pre">&quot;L&quot;:</span> <span class="pre">8,</span> <span class="pre">&quot;K&quot;:</span> <span class="pre">32}'</span></code>). Default: <code class="docutils literal notranslate"><span class="pre">&quot;{}&quot;</span></code> (all modes).</p></td>
+<td><p>JSON string of JESD filter parameters (for example <code class="docutils literal notranslate"><span class="pre">'{&quot;M&quot;:</span> <span class="pre">4,</span> <span class="pre">&quot;L&quot;:</span> <span class="pre">8,</span> <span class="pre">&quot;K&quot;:</span> <span class="pre">32}'</span></code>). Default: <code class="docutils literal notranslate"><span class="pre">&quot;{}&quot;</span></code> (all modes).</p></td>
 </tr>
 </tbody>
 </table>
@@ -442,15 +442,15 @@ parameters.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">conv</span></code></p></td>
 <td><p>yes</p></td>
-<td><p>Converter name (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;AD9081_RX&quot;</span></code>).</p></td>
+<td><p>Converter name (for example <code class="docutils literal notranslate"><span class="pre">&quot;AD9081_RX&quot;</span></code>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clk</span></code></p></td>
 <td><p>yes</p></td>
-<td><p>Clock chip name (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;HMC7044&quot;</span></code>).</p></td>
+<td><p>Clock chip name (for example <code class="docutils literal notranslate"><span class="pre">&quot;HMC7044&quot;</span></code>).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fpga</span></code></p></td>
 <td><p>yes</p></td>
-<td><p>FPGA name (e.g. <code class="docutils literal notranslate"><span class="pre">&quot;XILINX_BF&quot;</span></code>).</p></td>
+<td><p>FPGA name (for example <code class="docutils literal notranslate"><span class="pre">&quot;XILINX_BF&quot;</span></code>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">vcxo</span></code></p></td>
 <td><p>no</p></td>

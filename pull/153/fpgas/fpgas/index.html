@@ -162,7 +162,7 @@ Content on this topic
 <li class="toctree-l1"><a class="reference internal" href="../../optimization/">Constraints and Optimization</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../jif_dt/">Export solved configurations to pyadi-dt</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../xgt_wizard/">Export to the HDL repo xgt_wizard flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../draw/">Drawings</a></li>
 </ul>
 
@@ -228,7 +228,7 @@ Content on this topic
 <p>!!! note “<strong>pyadi-jif</strong> is not endorsed or verified by Xilinx or Intel”</p>
 <section id="xilinx-fpgas">
 <h2>Xilinx FPGAs<a class="headerlink" href="#xilinx-fpgas" title="Link to this heading"></a></h2>
-<p>For Xilinx FPGAs both 7000 and Ultrascale device types can be parameterized. However, since specifications can vary widely depending on chip model or board, extensive configuration needs to be provided. A pre-existing table of boards can be leveraged through the <code class="docutils literal notranslate"><span class="pre">setup_by_dev_kit_name</span></code> method. This includes support for:</p>
+<p>For Xilinx FPGAs both 7000 and UltraScale device types can be parameterized. However, since specifications can vary widely depending on chip model or board, extensive configuration needs to be provided. A pre-existing table of boards can be leveraged through the <code class="docutils literal notranslate"><span class="pre">setup_by_dev_kit_name</span></code> method. This includes support for:</p>
 <ul class="simple">
 <li><p>ZC706</p></li>
 <li><p>ZCU102</p></li>
@@ -267,7 +267,7 @@ Content on this topic
 <h3>Line-rate limits<a class="headerlink" href="#line-rate-limits" title="Link to this heading"></a></h3>
 <p>Each transceiver type enforces its serializer line-rate ceiling (max speed
 grade, per the Xilinx family datasheets): GTXE2 12.5, GTHE2 13.1,
-GTHE3/GTHE4 16.375, GTYE3 30.5, and GTYE4/GTYE5/GTYP 32.75 Gbps. A solve
+GTHE3/GTHE4 16.375, GTYE3 30.5, and GTYE4/GTYE5/GTYP 32.75 Gb/s. A solve
 whose JESD lane rate exceeds the configured transceiver’s ceiling raises
 immediately with a descriptive error rather than emitting a configuration
 the GT wizard would reject.</p>

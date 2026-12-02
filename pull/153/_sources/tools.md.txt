@@ -145,7 +145,7 @@ counts, rates, and framing parameters while narrowing the result set.
 
 ## Clock Configurator
 
-The Clock Configurator helps you configure ADI clock distribution chips (e.g., HMC7044, AD9545) to generate the required clocks for your system.
+The Clock Configurator helps you configure ADI clock distribution chips (for example, HMC7044, AD9545) to generate the required clocks for your system.
 
 ### Features
 
@@ -181,7 +181,7 @@ Choose from supported clock chips:
 1. Specify number of clock outputs needed
 2. For each output:
    - Set the desired frequency
-   - Assign a descriptive name (e.g., "ADC_CLK", "FPGA_REF")
+   - Assign a descriptive name (for example, `ADC_CLK`, `FPGA_REF`)
 
 #### 3. Internal Configuration
 
@@ -360,7 +360,7 @@ topology in the same view.
 #### 2. Architecture and branch count
 
 Pick an architecture. For `tree`, `hybrid`, and `hybrid2`, a
-**Branches (`N_branch`)** input appears — that is how many sub-branches
+**Branches (`N_branch`)** input appears—that is how many sub-branches
 the tree fans into.
 
 #### 3. Diagram scope

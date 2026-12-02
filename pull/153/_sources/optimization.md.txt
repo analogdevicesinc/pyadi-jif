@@ -3,12 +3,12 @@
 In this tutorial you will steer the JIF solver toward the configuration *you*
 want by layering two complementary tools on top of `sys.solve()`:
 
-- **Custom clock constraints** — `clocks.constrain(...)` narrows the set of
+- **Custom clock constraints**—`clocks.constrain(...)` narrows the set of
   *valid* solutions by pinning, ranging, or restricting inter-component
-  clocks (e.g. "the FPGA reference clock must be between 250 and 350 MHz").
-- **Optimization objectives** — `sys.add_objective(...)` (and the built-in
+  clocks (for example "the FPGA reference clock must be between 250 and 350 MHz").
+- **Optimization objectives**—`sys.add_objective(...)` (and the built-in
   per-component defaults) tell the solver which of the still-many valid
-  solutions to *prefer* (e.g. "among valid configurations, minimize the
+  solutions to *prefer* (for example "among valid configurations, minimize the
   VCO frequency").
 
 Both tools share the same two-phase pattern: call `sys.initialize()` to
@@ -20,13 +20,13 @@ have a working AD9680 + HMC7044 system that uses both tools together.
 
 - pyadi-jif installed with the CPLEX extra (`pip install 'pyadi-jif[cplex]'`).
   Multi-tier (lexicographic) optimization requires the CPLEX backend.
-- Familiarity with [Usage Flows](flow.md) — you should know how to build a
+- Familiarity with [Usage Flows](flow.md)—you should know how to build a
   `system` and call `sys.solve()`.
 
 ## Step 1: Solve with defaults
 
 Every component class registers built-in objectives when its constraints
-are set up — for example, the HMC7044 model registers a "minimize R2 input
+are set up—for example, the HMC7044 model registers a "minimize R2 input
 divider" objective so the solver naturally biases toward simpler clock
 trees. Build a baseline system without touching either API:
 
@@ -54,7 +54,7 @@ cfg = sys.solve()
 pprint.pprint(cfg["clock"])
 ```
 
-Note the chosen `r2` divider and the rates inside `output_clocks` — the
+Note the chosen `r2` divider and the rates inside `output_clocks`—the
 next steps will steer them.
 
 ## Step 2: Constrain an inter-component clock
@@ -101,11 +101,11 @@ and `{converter}_fpga_device_clk`.
 
 `constrain` accepts:
 
-- `equal_to=` — a number, another solver expression, or another clock name
+- `equal_to=`—a number, another solver expression, or another clock name
   in the bundle.
-- `min=`, `max=` — lower / upper bound on the rate.
-- `range=(lo, hi)` — sugar for `min=lo, max=hi`.
-- `choices=[...]` — list of allowed exact rates (CPLEX only).
+- `min=`, `max=`—lower / upper bound on the rate.
+- `range=(lo, hi)`—sugar for `min=lo, max=hi`.
+- `choices=[...]`—list of allowed exact rates (CPLEX only).
 
 For shapes not covered by these helpers, index the bundle directly and
 add an expression to `sys.model` using the solver's native API.
@@ -151,8 +151,8 @@ preference. The expression must reference solver variables that already
 exist on a component (look in `sys.clock.config`, `sys.fpga.config`, etc.,
 after the model is built).
 
-To prefer configurations whose VCO runs as low as possible — for instance
-to keep PLL bandwidth low — add a tier-0 objective that minimizes the VCO
+To prefer configurations whose VCO runs as low as possible—for instance
+to keep PLL bandwidth low—add a tier-0 objective that minimizes the VCO
 expression:
 
 ```{exec_code}
@@ -188,7 +188,7 @@ pprint.pprint(cfg["clock"])
 
 The `user.vco_min` objective sits at tier 0, ahead of every built-in
 (which start at tier 1). Compare the resulting `vco` field against
-Step 1 — it should be lower or equal.
+Step 1—it should be lower or equal.
 
 ## Step 5: Optimize over inter-component clocks
 
@@ -197,7 +197,7 @@ objective source. Each bundle entry is a solver expression, so passing
 `clocks[name]` to `sys.add_objective` works identically to passing a
 component-internal expression. The same clock can be both *constrained*
 (`clocks.constrain("AD9680_fpga_ref_clk", range=...)`) and *optimized
-over* (`sys.add_objective(clocks["AD9680_fpga_ref_clk"], ...)`) — both
+over* (`sys.add_objective(clocks["AD9680_fpga_ref_clk"], ...)`)—both
 APIs reference the same underlying solver variable.
 
 Drive the FPGA reference clock as low as possible while breaking ties
@@ -324,7 +324,7 @@ pprint.pprint(cfg["clock"]["output_clocks"])
 If the VCO minimum is achievable with both `vcxo_doubler=1` and
 `vcxo_doubler=2`, tier 1 breaks the tie in favor of the doubled input.
 If only one doubler value reaches the VCO optimum, tier 0 wins
-unconditionally — and the constrained clock rates always hold.
+unconditionally—and the constrained clock rates always hold.
 
 You can also express the same flow with a callback to `sys.solve()`:
 
@@ -342,10 +342,10 @@ cfg = sys.solve(constrain=constrain)
   returned by `list_objectives()`; its fields (`expr`, `sense`, `tier`,
   `weight`, `name`, `component`) are documented in the source.
 - For nested converters (MxFE / transceivers) the converter name in
-  `ClocksBundle` keys is replaced by the nested channel name (e.g.
+  `ClocksBundle` keys is replaced by the nested channel name (for example
   `adc_sysref`, `dac_fpga_ref_clk`). Print `clocks.keys()` after
   `initialize()` to see the exact names available for your configuration.
-- The gekko solver backend supports a single objective tier only; passing
+- The GEKKO solver backend supports a single objective tier only; passing
   multi-tier objectives on `solver="gekko"` raises `NotImplementedError`.
   Use `solver="CPLEX"` whenever you need lexicographic priorities or the
   `choices=[...]` constraint helper.
