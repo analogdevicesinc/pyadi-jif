@@ -12,7 +12,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get install -y python3-pip python3-setuptools
-        pip install rst2html
+        python -m pip install docutils==0.21.2
         wget https://github.com/errata-ai/vale/releases/download/v2.15.4/vale_2.15.4_Linux_64-bit.tar.gz
         mkdir bin && tar -xvzf vale_2.15.4_Linux_64-bit.tar.gz -C bin
         export PATH="./bin:$PATH"
@@ -24,4 +24,4 @@ jobs:
     - name: Lint doc
       run: |
         export PATH="./bin:$PATH"
-        vale docs
+        vale doc/source
