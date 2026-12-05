@@ -178,6 +178,20 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             pass
         return result
 
+    def _add_output_clock(
+        self,
+        lo: Layout,
+        source: Node,
+        name: str,
+        rate: Union[int, float],
+        system_draw: bool = False,
+    ) -> None:
+        """Add a named output using the shared clock endpoint vocabulary."""
+        ntype = "dummy" if system_draw else "out_clock_connected"
+        out_node = Node(name, ntype=ntype)
+        lo.add_node(out_node)
+        lo.add_connection({"from": source, "to": out_node, "rate": rate})
+
     def draw(self, lo: Layout = None) -> str:
         """Generic Draw converter model.
 
@@ -250,10 +264,7 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
         # wire their inputs, so we must place the nodes regardless of mode.
         for o_clk_name in clocks["output_clocks"]:
             rate = clocks["output_clocks"][o_clk_name]["rate"]
-            ntype = "dummy" if system_draw else "out_clock_connected"
-            out_node = Node(o_clk_name, ntype=ntype)
-            lo.add_node(out_node)
-            lo.add_connection({"from": ic_node, "to": out_node, "rate": rate})
+            self._add_output_clock(lo, ic_node, o_clk_name, rate, system_draw)
 
         if not system_draw:
             return lo.draw()
