@@ -71,3 +71,15 @@ def test_clock_page_layout(clock_page):
     assert clock_page.is_visible("Select a part")
     assert clock_page.is_visible("Reference clock (Hz)")
     assert clock_page.is_visible("Inputs")
+
+@pytest.mark.e2e
+@pytest.mark.clock
+def test_clock_diagram_generation(clock_page):
+    """Test that a solved clock configuration displays its diagram."""
+    clock_page.select_clock_part("ad9528")
+    diagram = clock_page.page.locator(
+        '[data-testid="stMainBlockContainer"] [data-testid="stImage"]'
+    )
+    diagram.wait_for(state="visible")
+    assert clock_page.is_diagram_visible()
+    assert clock_page.page.locator('[data-testid="stException"]').count() == 0
