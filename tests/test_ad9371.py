@@ -1,10 +1,20 @@
 # flake8: noqa
 
+from pathlib import Path
+
 import pytest
 
 import adijif
 
 from .common import skip_solver
+
+PROFILE = str(
+    Path(__file__).parent
+    / "ad9371_profiles"
+    / "profile_TxBW100_ORxBW100_RxBW100.txt"
+)
+JESD = {"M": 4, "L": 2, "S": 1, "Np": 16}
+OBS_JESD = {"M": 2, "L": 1, "S": 1, "Np": 16}
 
 
 @pytest.mark.parametrize("solver", ["gekko", "CPLEX"])
@@ -18,17 +28,11 @@ def test_ad9371_rxtx_ad9528_solver_compact(solver, converter):
 
     sys = adijif.system(converter, "ad9528", "xilinx", vcxo, solver=solver)
 
-    # Get Converter clocking requirements
-    sys.converter.sample_clock = 122.88e6
-
-    if converter == "ad9371_rx":
-        sys.converter.decimation = 4
-    else:
-        sys.converter.interpolation = 4
+    sys.converter.apply_profile_settings(PROFILE, jesd=JESD)
 
     sys.converter.L = 2
     sys.converter.M = 4
-    sys.converter.N = 16
+    sys.converter.N = 14
     sys.converter.Np = 16
 
     sys.converter.K = 32
@@ -68,12 +72,14 @@ def test_ad9371_ad9528_solver_compact(solver):
     vcxo = 122.88e6
     sys = adijif.system("ad9371", "ad9528", "xilinx", vcxo, solver=solver)
 
+    sys.converter.apply_profile_settings(
+        PROFILE, rx_jesd=JESD, tx_jesd=JESD, obs_jesd=OBS_JESD
+    )
+
     # Rx
-    sys.converter.adc.sample_clock = 122.88e6
-    sys.converter.adc.decimation = 4
     sys.converter.adc.L = 2
     sys.converter.adc.M = 4
-    sys.converter.adc.N = 16
+    sys.converter.adc.N = 14
     sys.converter.adc.Np = 16
 
     sys.converter.adc.K = 32
@@ -84,11 +90,9 @@ def test_ad9371_ad9528_solver_compact(solver):
     assert sys.converter.adc.multiframe_clock == 3.84e6  # LMFC
 
     # Tx
-    sys.converter.dac.sample_clock = 122.88e6
-    sys.converter.dac.interpolation = 4
     sys.converter.dac.L = 2
     sys.converter.dac.M = 4
-    sys.converter.dac.N = 16
+    sys.converter.dac.N = 14
     sys.converter.dac.Np = 16
 
     sys.converter.dac.K = 32
@@ -132,25 +136,24 @@ def test_ad9371_ad9528_quick_config(solver):
     vcxo = 122.88e6
 
     sys = adijif.system("ad9371", "ad9528", "xilinx", vcxo, solver=solver)
-    sys.converter.adc.sample_clock = 122.88e6
-    sys.converter.dac.sample_clock = 122.88e6
-
-    sys.converter.adc.decimation = 4
-    sys.converter.dac.interpolation = 4
-
-    mode_rx = "17"  # M=4, L=2, S=1, Np=16
-    mode_tx = "3"  # M=4, L=2, Np=16
+    sys.converter.apply_profile_settings(PROFILE, obs_jesd=OBS_JESD)
+    mode_rx = adijif.utils.get_jesd_mode_from_params(sys.converter.adc, **JESD)[
+        0
+    ]["mode"]
+    mode_tx = adijif.utils.get_jesd_mode_from_params(sys.converter.dac, **JESD)[
+        0
+    ]["mode"]
     sys.converter.adc.set_quick_configuration_mode(mode_rx, "jesd204b")
     sys.converter.dac.set_quick_configuration_mode(mode_tx, "jesd204b")
 
     assert sys.converter.adc.L == 2
     assert sys.converter.adc.M == 4
-    assert sys.converter.adc.N == 16
+    assert sys.converter.adc.N == 14
     assert sys.converter.adc.Np == 16
 
     assert sys.converter.dac.L == 2
     assert sys.converter.dac.M == 4
-    assert sys.converter.dac.N == 16
+    assert sys.converter.dac.N == 14
     assert sys.converter.dac.Np == 16
 
     sys.converter.adc._check_clock_relations()
@@ -220,19 +223,26 @@ def test_ad9371_arb_clock_sources(clock_name, source):
 
     # AD9371 has a 6.144 GHz lane-rate cap; keep sample_clock low enough that
     # M=4, L=2, Np=16 still yields a feasible bit clock.
-    sys.converter.adc.decimation = 8
-    sys.converter.adc.sample_clock = 122.88e6
-    sys.converter.dac.interpolation = 8
-    sys.converter.dac.sample_clock = 122.88e6
+    sys.converter.apply_profile_settings(PROFILE)
 
-    conf = sys.solve()
+    # Leave divider headroom for the second solve on every clock chip.
+    initial_sysref = sys.converter.adc.multiframe_clock
+    conf = sys.solve(
+        {
+            name: initial_sysref
+            for name in ("adc_sysref", "obs_sysref", "dac_sysref")
+        }
+    )
     print(conf)
 
     clocks = conf["clock"]["output_clocks"]
 
     org_v = clocks["dac_sysref"]["rate"]
 
-    clocks["dac_sysref"]["rate"] = int(clocks["dac_sysref"]["rate"] / 2)
+    # Mykonos uses one physical SYSREF domain for all three active links.
+    for name in ("adc_sysref", "obs_sysref", "dac_sysref"):
+        assert clocks[name]["rate"] == org_v
+        clocks[name]["rate"] = int(org_v / 2)
 
     sys._model_reset()
 
@@ -243,3 +253,5 @@ def test_ad9371_arb_clock_sources(clock_name, source):
     new_v = clocks2["dac_sysref"]["rate"]
 
     assert org_v / 2 == new_v
+    assert clocks2["adc_sysref"]["rate"] == new_v
+    assert clocks2["obs_sysref"]["rate"] == new_v
