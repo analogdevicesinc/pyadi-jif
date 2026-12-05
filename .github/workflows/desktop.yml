@@ -62,7 +62,7 @@ jobs:
               desktop/dist/*.deb
               desktop/dist/*.rpm
           # arm64 only - see desktop/README.md (no Intel Mac support).
-          - os: macos-14
+          - os: macos-15
             target: mac
             artifacts: desktop/dist/*.pkg
     runs-on: ${{ matrix.os }}
@@ -114,7 +114,7 @@ jobs:
             target: win
           - os: ubuntu-latest
             target: linux
-          - os: macos-14
+          - os: macos-15
             target: mac
     runs-on: ${{ matrix.os }}
     defaults:
