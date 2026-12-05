@@ -96,6 +96,7 @@ def test_system_diagram_generation(system_page):
     system_page.select_converter("ad9680")
     system_page.select_clock("hmc7044")
     system_page.select_fpga_kit("zc706")
+    system_page.set_number_input("Converter Clock (MHz)", 500)
     diagram = system_page.page.locator(
         '[data-testid="stMainBlockContainer"] [data-testid="stImage"]'
     )
