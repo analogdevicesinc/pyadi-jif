@@ -1,6 +1,6 @@
 # JIF Tools Quick Start Guide
 
-Get started with the JIF Tools Explorer in minutes!
+Get started with the JIF Tools Explorer in minutes.
 
 ## Installation and Launch
 
@@ -40,7 +40,7 @@ Get started with the JIF Tools Explorer in minutes!
 
 5. **View Results:**
    - Check the JESD204 Modes table
-   - Note the lane rate (e.g., 10 Gbps)
+   - Note the lane rate (for example, 10 Gb/s)
    - Export to CSV if needed
 
 **Result:** You'll see valid modes with 4 lanes operating at 1 GSPS, showing parameters like M=2, L=4, F=1, S=1, K=32.
@@ -97,7 +97,7 @@ Get started with the JIF Tools Explorer in minutes!
    - K: 32
 
 4. **FPGA Setup:**
-   - Dev kit: "zc706"
+   - Development kit: "zc706"
    - Force QPLL: 1
 
 5. **Solve:**
@@ -221,4 +221,4 @@ After completing the quick start:
 
 ---
 
-**Ready to get started? Launch the tools with `jiftools` and try Example 1!**
+**Ready to get started? Launch the tools with `jiftools` and try Example 1.**
