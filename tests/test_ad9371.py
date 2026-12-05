@@ -1,5 +1,6 @@
 # flake8: noqa
 
+import runpy
 from pathlib import Path
 
 import pytest
@@ -255,3 +256,14 @@ def test_ad9371_arb_clock_sources(clock_name, source):
     assert org_v / 2 == new_v
     assert clocks2["adc_sysref"]["rate"] == new_v
     assert clocks2["obs_sysref"]["rate"] == new_v
+
+
+def test_ad9371_profile_example_cli(monkeypatch, capsys):
+    """The guarded example still runs its profile solve through the CLI."""
+    skip_solver("CPLEX")
+    example = Path(__file__).parent.parent / "examples" / "ad9371_example.py"
+    monkeypatch.setattr("sys.argv", [str(example), PROFILE])
+    runpy.run_path(str(example), run_name="__main__")
+    output = capsys.readouterr().out
+    assert "AD9371_ref_clk" in output
+    assert "jesd_obs" in output
