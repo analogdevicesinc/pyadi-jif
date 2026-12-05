@@ -56,7 +56,8 @@ jobs:
           - os: windows-latest
             target: win
             artifacts: desktop/dist/*.exe
-          - os: ubuntu-latest
+          # electron-builder 25 bundles FPM 1.9, which requires RPM 4's buildroot layout.
+          - os: ubuntu-24.04
             target: linux
             artifacts: |
               desktop/dist/*.deb
@@ -112,7 +113,7 @@ jobs:
         include:
           - os: windows-latest
             target: win
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: linux
           - os: macos-15
             target: mac
