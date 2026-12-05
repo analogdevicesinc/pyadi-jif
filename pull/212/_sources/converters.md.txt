@@ -1,5 +1,8 @@
 # Data converters
 
+For ADRV9042 JESD204B/C transport and external clock planning, see
+[ADRV9042](devs/adrv9042.md).
+
 Four types of data converters are supported: ADCs, DACs, transceivers, and ADC/DAC combinations. However, fundamentally from a clocking perspective, it does not matter if a component is a DAC or ADC, and integrated parts like transceivers only have more constraints. It is also possible to connect multiple converters into the same system and jointly present these requirements to clock chips and FPGAs also in the system.
 
 ## Clocking architectures
@@ -22,7 +25,7 @@ sys.converter.clocking_option = "direct"
 
 Below is a diagram of the [AD9081](https://www.analog.com/en/products/ad9081.html) internal clock generation PLL. **pyadi-jif** determines the necessary input clock (CLOCK RECEIVER) and dividers (D,M,N,R,L) for a given data rate specification.
 
-![AD9081 PLL](imgs/ad9081_pll.png)
+![AD9081 PLL](imgs/ad9081_pll.svg)
 
 ## Configuring converters
 
@@ -105,3 +108,11 @@ sys.add_pll_inline("adf4371", sys.clock, sys.converter)
 ```
 
 The **add_pll_inline** method requires a name of a desired PLL, the object of the clock chip, and the object of the target converter you wish to drive with the PLL.
+
+## Profile-based Configuration
+
+Externally generated converter profiles can be used as the source for datapath,
+sample-rate, and JESD204 settings. AD9084 Apollo JSON profiles are imported
+directly, while ADRV9009 TES profile values are mapped into the RX and TX
+models. See [Using externally generated converter profiles](converter_profiles.md)
+for the complete generation, import, solve, and validation process.
