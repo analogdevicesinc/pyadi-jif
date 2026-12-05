@@ -236,6 +236,43 @@ def test_system_draw_is_repeatable_across_light_and_dark_themes():
     assert "#102B29" in dark
 
 
+@pytest.mark.parametrize("model", ["ad9523_1", "ad9528", "ltc6952"])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_detailed_clock_draw_honors_theme(model, theme):
+    """Detailed standalone drawings preserve the selected JIF palette."""
+    clk = getattr(adijif, model)()
+    clk.diagram_theme = theme
+    with mock.patch("d2.compile", return_value="<svg/>") as compile_mock:
+        assert clk.draw() == "<svg/>"
+    assert compile_mock.call_args.kwargs["theme"] == theme
+
+
+@pytest.mark.parametrize("model", ["ad9523_1", "ad9528", "ltc6952"])
+def test_detailed_clock_standalone_outputs_and_repeatability(model):
+    """Preserve solved outputs without accumulating dividers or connections."""
+    clk = getattr(adijif, model)()
+    if model == "ad9523_1":
+        clk.n2 = 24
+    clk.set_requested_clocks(
+        125_000_000, [1_000_000_000, 500_000_000], ["ADC", "FPGA"]
+    )
+    clk.solve()
+    clk.get_config()
+    with mock.patch("d2.compile", return_value="<svg/>") as compile_mock:
+        clk.draw()
+        first_source = compile_mock.call_args.args[0]
+        assert "ADC.class: out_clock_connected" in first_source
+        assert "FPGA.class: out_clock_connected" in first_source
+        assert "-> ADC: 1.00 GHz" in first_source
+        assert "-> FPGA: 500.00 MHz" in first_source
+        clk.draw()
+        assert compile_mock.call_args.args[0] == first_source
+    assert [
+        node.name
+        for node in clk.ic_diagram_node.get_child("Output Dividers").children
+    ] == ["Div_ADC", "Div_FPGA"]
+
+
 # -----------------------------------------------------------------------------
 # Clocks
 # -----------------------------------------------------------------------------
@@ -259,8 +296,8 @@ def test_ad9545_draw() -> None:
     # Use output index that maps to PLL0 (<=5) and PLL1 (>5)
     output_clocks = [(0, int(25e6)), (6, int(30.72e6))]
 
-    input_refs = list(map(lambda x: (int(x[0]), int(x[1])), input_refs))
-    output_clocks = list(map(lambda x: (int(x[0]), int(x[1])), output_clocks))
+    input_refs = [(int(index), int(rate)) for index, rate in input_refs]
+    output_clocks = [(int(index), int(rate)) for index, rate in output_clocks]
 
     clk.set_requested_clocks(input_refs, output_clocks)
 

@@ -74,9 +74,15 @@ class ad9523_draw:
         Returns:
             str: Diagram in d2 language
         """
+        if lo is not None:
+            # Shared system drawing provides downstream clock placeholders.
+            return super().draw(lo)
+
+        # Output divider nodes are added below; start with a fresh tree.
+        self._init_diagram()
         system_draw = lo is not None
         if not system_draw:
-            lo = Layout(f"{self.name} Example")
+            lo = Layout(f"{self.name} Example", theme=self.diagram_theme)
             lo.show_rates = self.show_rates
 
         lo.add_node(self.ic_diagram_node)
@@ -98,24 +104,17 @@ class ad9523_draw:
             }
         )
 
-        # Add specific output dividers if they exist in config["out_dividers"]
-        # In ad9523.py, config["out_dividers"] is a list of solver vars/vals.
-        # And _clk_names stores names.
-        if hasattr(self, "_clk_names"):
-            out_divs_node = self.ic_diagram_node.get_child("Output Dividers")
-            for _i, name in enumerate(self._clk_names):
-                # We create a node for the divider
-                div_node = Node(f"Div_{name}", ntype="divider")
-                out_divs_node.add_child(div_node)
-                self.ic_diagram_node.add_connection(
-                    {"from": out_divs_node, "to": div_node}
-                )
-
-                # And a node for the output clock (external) if system_draw?
-                # If system_draw, the 'to' node exists in 'lo'.
-                if system_draw:
-                    # connect div_node to external node
-                    pass
+        out_divs_node = self.ic_diagram_node.get_child("Output Dividers")
+        for name, output in (
+            (self._last_config or {}).get("output_clocks", {}).items()
+        ):
+            div_node = Node(f"Div_{name}", ntype="divider")
+            div_node.value = str(output["divider"])
+            out_divs_node.add_child(div_node)
+            self.ic_diagram_node.add_connection(
+                {"from": out_divs_node, "to": div_node}
+            )
+            self._add_output_clock(lo, div_node, name, output["rate"])
 
         if system_draw:
             return lo.draw()

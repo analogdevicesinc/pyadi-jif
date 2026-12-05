@@ -54,9 +54,14 @@ class ad9528_draw:
         Returns:
             str: Diagram in d2 language
         """
+        if lo is not None:
+            # Shared system drawing provides downstream clock placeholders.
+            return super().draw(lo)
+
+        self._init_diagram()
         system_draw = lo is not None
         if not system_draw:
-            lo = Layout(f"{self.name} Example")
+            lo = Layout(f"{self.name} Example", theme=self.diagram_theme)
             lo.show_rates = self.show_rates
 
         lo.add_node(self.ic_diagram_node)
@@ -77,7 +82,16 @@ class ad9528_draw:
             }
         )
 
-        if system_draw:
-            return lo.draw()
+        out_divs_node = self.ic_diagram_node.get_child("Output Dividers")
+        for name, output in (
+            (self._last_config or {}).get("output_clocks", {}).items()
+        ):
+            div_node = Node(f"Div_{name}", ntype="divider")
+            div_node.value = str(output["divider"])
+            out_divs_node.add_child(div_node)
+            self.ic_diagram_node.add_connection(
+                {"from": out_divs_node, "to": div_node}
+            )
+            self._add_output_clock(lo, div_node, name, output["rate"])
 
         return lo.draw()
