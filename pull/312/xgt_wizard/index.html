@@ -4,13 +4,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta content="The ADI HDL repository’s xgt_wizard flow automates Xilinx gigabit transceiver configuration. A project’s system_project.tcl calls adi_xcvr_project with a flat parameter list (LANE_RATE, REF_CLK, PLL_TYPE, JESD_MODE, and optional XCVR_RX_* overrides), and the block design script passes lane counts through adi_xcvr_parameters. These parameters are also overridable at the make level, e.g. make LANE_RATE=10 REF_CLK=250 PLL_TYPE=QPLL0." name="description" />
+<meta content="The ADI HDL repository’s xgt_wizard flow automates Xilinx gigabit transceiver configuration. A project’s system_project.tcl calls adi_xcvr_project with a flat parameter list (LANE_RATE, REF_CLK, PLL_TYPE, JESD_MODE, and optional XCVR_RX_* overrides), and the block design script passes lane counts through adi_xcvr_parameters. These parameters can also be overridden at the make level, for example make LANE_RATE=10 REF_CLK=250 PLL_TYPE=QPLL0." name="description" />
 
-    <title>Export to the HDL repo xgt_wizard flow &#8212; pyadi-jif v0.1.8 documentation</title>
+    <title>Export to the HDL repository xgt_wizard flow &#8212; pyadi-jif v0.1.8 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=b1d7a81a" />
+    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=7db40558" />
     <link rel="stylesheet" type="text/css" href="../_static/css/style.css?v=632a43e7" />
-    <script async="async" src="../_static/app.umd.js?v=048c1170"></script>
+    <script async="async" src="../_static/app.umd.js?v=2fe15c61"></script>
     <link rel="icon" href="../_static/favicon.png"/>
     <link rel="index" title="Index" href="../genindex/" />
     <link rel="search" title="Search" href="../search/" />
@@ -96,7 +96,7 @@
         </div>
         <nav>
           <ul>
-<li><a class="reference internal" href="#">Export to the HDL repo xgt_wizard flow</a><ul>
+<li><a class="reference internal" href="#">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a><ul>
 <li><a class="reference internal" href="#solve-and-export-an-ad9081-zcu102-system">Solve and export an AD9081 + ZCU102 system</a></li>
 <li><a class="reference internal" href="#what-the-exporter-emits">What the exporter emits</a><ul>
 <li><a class="reference internal" href="#primary-direction-and-rx-overrides">Primary direction and RX overrides</a></li>
@@ -160,7 +160,7 @@ Content on this topic
 <li class="toctree-l1"><a class="reference internal" href="../optimization/">Constraints and Optimization</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../jif_dt/">Export solved configurations to pyadi-dt</a></li>
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Export to the HDL repo xgt_wizard flow</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../draw/">Drawings</a></li>
 </ul>
 
@@ -194,6 +194,7 @@ Content on this topic
 <ul>
 <li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-3" id="toctree-collapse-3"/><div class="collapse"><a class="reference internal" href="../devs/">Reference APIs</a><label for="toctree-collapse-3"><div class="icon"></div></label></div><ul>
 <li class="toctree-l2"><a class="reference internal" href="../devs/converters/">Converter Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/adrv9042/">ADRV9042</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../devs/clocks/">Clock Chip Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../devs/plls/">PLLs Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../devs/fpga_ref/">FPGA Reference</a></li>
@@ -217,18 +218,18 @@ Content on this topic
 </div>
           <div class="body" role="main">
             
-  <section id="export-to-the-hdl-repo-xgt-wizard-flow">
-<h1>Export to the HDL repo xgt_wizard flow<a class="headerlink" href="#export-to-the-hdl-repo-xgt-wizard-flow" title="Link to this heading"></a></h1>
-<p>The <a class="icon link reference external" href="https://analogdevicesinc.github.io/hdl/library/jesd204/xgt_wizard/index.html" target="_blank">ADI HDL repository’s xgt_wizard
+  <section id="export-to-the-hdl-repository-xgt-wizard-flow">
+<h1>Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow<a class="headerlink" href="#export-to-the-hdl-repository-xgt-wizard-flow" title="Link to this heading"></a></h1>
+<p>The <a class="icon link reference external" href="https://analogdevicesinc.github.io/hdl/library/jesd204/xgt_wizard/index.html" target="_blank">ADI HDL repository’s <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code>
 flow</a>
 automates Xilinx gigabit transceiver configuration. A project’s
 <code class="docutils literal notranslate"><span class="pre">system_project.tcl</span></code> calls <code class="docutils literal notranslate"><span class="pre">adi_xcvr_project</span></code> with a flat parameter list
 (<code class="docutils literal notranslate"><span class="pre">LANE_RATE</span></code>, <code class="docutils literal notranslate"><span class="pre">REF_CLK</span></code>, <code class="docutils literal notranslate"><span class="pre">PLL_TYPE</span></code>, <code class="docutils literal notranslate"><span class="pre">JESD_MODE</span></code>, and optional <code class="docutils literal notranslate"><span class="pre">XCVR_RX_*</span></code>
 overrides), and the block design script passes lane counts through
-<code class="docutils literal notranslate"><span class="pre">adi_xcvr_parameters</span></code>. These parameters are also overridable at the make
-level, e.g. <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">LANE_RATE=10</span> <span class="pre">REF_CLK=250</span> <span class="pre">PLL_TYPE=QPLL0</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">adi_xcvr_parameters</span></code>. These parameters can also be overridden at the make
+level, for example <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">LANE_RATE=10</span> <span class="pre">REF_CLK=250</span> <span class="pre">PLL_TYPE=QPLL0</span></code>.</p>
 <p>pyadi-jif can map a solved system directly onto that contract with the
-<code class="docutils literal notranslate"><span class="pre">adi.xgt-wizard</span></code> export format, so no hand-edited tcl is needed:</p>
+<code class="docutils literal notranslate"><span class="pre">adi.xgt-wizard</span></code> export format, so no hand-edited Tcl is needed:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">solution</span> <span class="o">=</span> <span class="n">system</span><span class="o">.</span><span class="n">solve</span><span class="p">()</span>
 <span class="n">wizard</span> <span class="o">=</span> <span class="n">system</span><span class="o">.</span><span class="n">export_config</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"adi.xgt-wizard"</span><span class="p">,</span> <span class="n">solution</span><span class="o">=</span><span class="n">solution</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">wizard</span><span class="o">.</span><span class="n">to_make_command</span><span class="p">(</span><span class="s2">"ad9081_fmca_ebz/zcu102"</span><span class="p">))</span>
@@ -289,14 +290,14 @@ level, e.g. <code class="docutils literal notranslate"><span class="pre">make</s
 <h2>What the exporter emits<a class="headerlink" href="#what-the-exporter-emits" title="Link to this heading"></a></h2>
 <p>Three renderings of the same frozen <code class="docutils literal notranslate"><span class="pre">XgtWizardConfig</span></code> snapshot:</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">to_make_command(project)</span></code> / <code class="docutils literal notranslate"><span class="pre">to_make_args()</span></code> — the exact make
-invocation for an HDL project, e.g.
+<li><p><code class="docutils literal notranslate"><span class="pre">to_make_command(project)</span></code> / <code class="docutils literal notranslate"><span class="pre">to_make_args()</span></code>—the exact make
+invocation for an HDL project, for example
 <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">-C</span> <span class="pre">projects/ad9081_fmca_ebz/zcu102</span> <span class="pre">LANE_RATE=11.9625</span> <span class="pre">REF_CLK=362.5</span> <span class="pre">PLL_TYPE=QPLL1</span> <span class="pre">JESD_MODE=64B66B</span></code></p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">to_tcl()</span></code> — a sourceable snippet defining <code class="docutils literal notranslate"><span class="pre">adi_xcvr_project_args</span></code>
+<li><p><code class="docutils literal notranslate"><span class="pre">to_tcl()</span></code>—a snippet that can be sourced to define <code class="docutils literal notranslate"><span class="pre">adi_xcvr_project_args</span></code>
 (for <code class="docutils literal notranslate"><span class="pre">adi_xcvr_project</span></code> in <code class="docutils literal notranslate"><span class="pre">system_project.tcl</span></code>) and
 <code class="docutils literal notranslate"><span class="pre">adi_xcvr_parameters_args</span></code> (RX/TX lane counts for
 <code class="docutils literal notranslate"><span class="pre">adi_xcvr_parameters</span></code> in the block design script)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">to_dict()</span></code> / <code class="docutils literal notranslate"><span class="pre">to_json()</span></code> — a structured snapshot for other tooling</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">to_dict()</span></code> / <code class="docutils literal notranslate"><span class="pre">to_json()</span></code>—a structured snapshot for other tooling</p></li>
 </ul>
 <section id="primary-direction-and-rx-overrides">
 <h3>Primary direction and RX overrides<a class="headerlink" href="#primary-direction-and-rx-overrides" title="Link to this heading"></a></h3>
@@ -311,12 +312,12 @@ value differs from TX. Single-direction systems emit no overrides.</p>
 <ul class="simple">
 <li><p>7-series and UltraScale+ transceivers using <code class="docutils literal notranslate"><span class="pre">CPLL</span></code>, <code class="docutils literal notranslate"><span class="pre">QPLL0</span></code> (solver
 type <code class="docutils literal notranslate"><span class="pre">qpll</span></code>), or <code class="docutils literal notranslate"><span class="pre">QPLL1</span></code>. Versal (<code class="docutils literal notranslate"><span class="pre">RPLL</span></code>/<code class="docutils literal notranslate"><span class="pre">LCPLL</span></code>) is rejected because
-the xgt_wizard flow does not cover it.</p></li>
+the <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow does not cover it.</p></li>
 <li><p>The FPGA must be configured with <code class="docutils literal notranslate"><span class="pre">setup_by_dev_kit_name()</span></code> so the
 solved clock names (<code class="docutils literal notranslate"><span class="pre">&lt;carrier&gt;_&lt;link&gt;_ref_clk</span></code>) can be located.</p></li>
 <li><p>Note: the <code class="docutils literal notranslate"><span class="pre">ad9081_fmca_ebz/zcu102</span></code> HDL project has not yet adopted the
-xgt_wizard flow (<code class="docutils literal notranslate"><span class="pre">daq2</span></code>, <code class="docutils literal notranslate"><span class="pre">daq3</span></code>, and <code class="docutils literal notranslate"><span class="pre">adrv9371x</span></code> carriers have). The
-generated tcl variables are exactly what such a conversion sources.</p></li>
+<code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow (<code class="docutils literal notranslate"><span class="pre">daq2</span></code>, <code class="docutils literal notranslate"><span class="pre">daq3</span></code>, and <code class="docutils literal notranslate"><span class="pre">adrv9371x</span></code> carriers have). The
+generated Tcl variables are exactly what such a conversion sources.</p></li>
 </ul>
 </section>
 <section id="agent-and-mcp-access">

@@ -55,7 +55,7 @@
 
 ## What is pyadi-jif?
 
-JESD204 is a high-speed serial interface standard used to connect data converters (ADCs and DACs) to FPGAs. Configuring a JESD204 system requires coordinating clock frequencies, lane rates, and link parameters across multiple chips simultaneously — a process that is error-prone when done manually.
+JESD204 is a high-speed serial interface standard used to connect data converters (ADCs and DACs) to FPGAs. Configuring a JESD204 system requires coordinating clock frequencies, lane rates, and link parameters across multiple chips simultaneously—a process that is error-prone when done manually.
 
 **pyadi-jif** models the constraints of each component (converter, clock chip, FPGA transceiver) and uses a constraint solver to automatically find valid configurations. It supports both:
 
@@ -105,9 +105,9 @@ See [Installation](install.md) for full setup instructions, and [Usage Flows](fl
 
 The **JIF Tools Explorer** (`jiftools`) is a Streamlit web application with three tools:
 
-- **JESD204 Mode Selector** — browse and filter valid JESD204 modes for a given converter and sample rate
-- **Clock Configurator** — configure ADI clock chips to generate required output clocks
-- **System Configurator** — end-to-end configuration of converter + clock chip + FPGA
+- **JESD204 Mode Selector**—browse and filter valid JESD204 modes for a given converter and sample rate
+- **Clock Configurator**—configure ADI clock chips to generate required output clocks
+- **System Configurator**—end-to-end configuration of converter + clock chip + FPGA
 
 See the [Quick Start Guide](tools_quickstart.md) and [full tools documentation](tools.md).
 

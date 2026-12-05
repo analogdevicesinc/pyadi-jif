@@ -8,9 +8,9 @@
 
     <title>pyadi-jif: Python interface for the ADI JESD Interface Framework &#8212; pyadi-jif v0.1.8 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="_static/app.min.css?v=b1d7a81a" />
+    <link rel="stylesheet" type="text/css" href="_static/app.min.css?v=7db40558" />
     <link rel="stylesheet" type="text/css" href="_static/css/style.css?v=632a43e7" />
-    <script async="async" src="_static/app.umd.js?v=048c1170"></script>
+    <script async="async" src="_static/app.umd.js?v=2fe15c61"></script>
     <link rel="icon" href="_static/favicon.png"/>
     <link rel="index" title="Index" href="genindex/" />
     <link rel="search" title="Search" href="search/" />
@@ -158,7 +158,7 @@ Content on this topic
 <li class="toctree-l1"><a class="reference internal" href="optimization/">Constraints and Optimization</a></li>
 <li class="toctree-l1"><a class="reference internal" href="finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
 <li class="toctree-l1"><a class="reference internal" href="jif_dt/">Export solved configurations to pyadi-dt</a></li>
-<li class="toctree-l1"><a class="reference internal" href="xgt_wizard/">Export to the HDL repo xgt_wizard flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="draw/">Drawings</a></li>
 </ul>
 
@@ -192,6 +192,7 @@ Content on this topic
 <ul>
 <li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-3" id="toctree-collapse-3"/><div class="collapse"><a class="reference internal" href="devs/">Reference APIs</a><label for="toctree-collapse-3"><div class="icon"></div></label></div><ul>
 <li class="toctree-l2"><a class="reference internal" href="devs/converters/">Converter Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="devs/adrv9042/">ADRV9042</a></li>
 <li class="toctree-l2"><a class="reference internal" href="devs/clocks/">Clock Chip Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="devs/plls/">PLLs Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="devs/fpga_ref/">FPGA Reference</a></li>
@@ -238,7 +239,7 @@ Content on this topic
 </a>
 <section id="what-is-pyadi-jif">
 <h2>What is pyadi-jif?<a class="headerlink" href="#what-is-pyadi-jif" title="Link to this heading"></a></h2>
-<p>JESD204 is a high-speed serial interface standard used to connect data converters (ADCs and DACs) to FPGAs. Configuring a JESD204 system requires coordinating clock frequencies, lane rates, and link parameters across multiple chips simultaneously — a process that is error-prone when done manually.</p>
+<p>JESD204 is a high-speed serial interface standard used to connect data converters (ADCs and DACs) to FPGAs. Configuring a JESD204 system requires coordinating clock frequencies, lane rates, and link parameters across multiple chips simultaneously—a process that is error-prone when done manually.</p>
 <p><strong>pyadi-jif</strong> models the constraints of each component (converter, clock chip, FPGA transceiver) and uses a constraint solver to automatically find valid configurations. It supports both:</p>
 <ul class="simple">
 <li><p><strong>Component-level</strong> use: configure a single clock chip or verify an existing setup in isolation.</p></li>
@@ -286,9 +287,9 @@ jiftools
 <h2>Interactive Tools<a class="headerlink" href="#interactive-tools" title="Link to this heading"></a></h2>
 <p>The <strong>JIF Tools Explorer</strong> (<code class="docutils literal notranslate"><span class="pre">jiftools</span></code>) is a Streamlit web application with three tools:</p>
 <ul class="simple">
-<li><p><strong>JESD204 Mode Selector</strong> — browse and filter valid JESD204 modes for a given converter and sample rate</p></li>
-<li><p><strong>Clock Configurator</strong> — configure ADI clock chips to generate required output clocks</p></li>
-<li><p><strong>System Configurator</strong> — end-to-end configuration of converter + clock chip + FPGA</p></li>
+<li><p><strong>JESD204 Mode Selector</strong>—browse and filter valid JESD204 modes for a given converter and sample rate</p></li>
+<li><p><strong>Clock Configurator</strong>—configure ADI clock chips to generate required output clocks</p></li>
+<li><p><strong>System Configurator</strong>—end-to-end configuration of converter + clock chip + FPGA</p></li>
 </ul>
 <p>See the <a class="reference internal" href="tools_quickstart/"><span class="std std-doc">Quick Start Guide</span></a> and <a class="reference internal" href="tools/"><span class="std std-doc">full tools documentation</span></a>.</p>
 <div class="toctree-wrapper compound">
@@ -313,7 +314,7 @@ jiftools
 <li class="toctree-l1"><a class="reference internal" href="optimization/">Constraints and Optimization</a></li>
 <li class="toctree-l1"><a class="reference internal" href="finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
 <li class="toctree-l1"><a class="reference internal" href="jif_dt/">Export solved configurations to pyadi-dt</a></li>
-<li class="toctree-l1"><a class="reference internal" href="xgt_wizard/">Export to the HDL repo xgt_wizard flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
 <li class="toctree-l1"><a class="reference internal" href="draw/">Drawings</a></li>
 </ul>
 </div>

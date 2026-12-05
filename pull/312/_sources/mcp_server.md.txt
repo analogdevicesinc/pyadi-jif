@@ -20,7 +20,7 @@ Use `pyadi-jif[mcp,gekko]` instead to run with GEKKO.
 
 ## Starting the Server
 
-### stdio (default — for Claude Desktop and local tools)
+### stdio (default—for Claude Desktop and local tools)
 
 ```bash
 jifmcp
@@ -86,7 +86,7 @@ get_component_info(component_type: str, component_name: str) -> dict
 | Parameter        | Type | Description                                                         |
 |------------------|------|---------------------------------------------------------------------|
 | `component_type` | str  | One of `"converter"`, `"clock"`, `"fpga"`, or `"pll"`.           |
-| `component_name` | str  | Component name as returned by `list_components` (e.g. `"AD9081_RX"`). |
+| `component_name` | str  | Component name as returned by `list_components` (for example `"AD9081_RX"`). |
 
 **Returns** a dict with keys `name`, `docstring`, `constructor_signature`, and `properties`.
 
@@ -103,8 +103,8 @@ query_jesd_modes(component_name: str, jesd_params_json: str = "{}") -> dict
 
 | Parameter          | Type | Description                                                                          |
 |--------------------|------|--------------------------------------------------------------------------------------|
-| `component_name`   | str  | Converter name (e.g. `"AD9081_RX"`, `"ADRV9009_TX"`).                               |
-| `jesd_params_json` | str  | JSON string of JESD filter parameters (e.g. `'{"M": 4, "L": 8, "K": 32}'`). Default: `"{}"` (all modes). |
+| `component_name`   | str  | Converter name (for example `"AD9081_RX"`, `"ADRV9009_TX"`).                               |
+| `jesd_params_json` | str  | JSON string of JESD filter parameters (for example `'{"M": 4, "L": 8, "K": 32}'`). Default: `"{}"` (all modes). |
 
 **Returns** a dict with keys `component`, `jesd_modes` (list), and `query_params`.
 
@@ -167,9 +167,9 @@ solve_system(system_config_json: str) -> dict
 
 | Field                  | Required | Description                                                                    |
 |------------------------|----------|--------------------------------------------------------------------------------|
-| `conv`                 | yes      | Converter name (e.g. `"AD9081_RX"`).                                          |
-| `clk`                  | yes      | Clock chip name (e.g. `"HMC7044"`).                                           |
-| `fpga`                 | yes      | FPGA name (e.g. `"XILINX_BF"`).                                               |
+| `conv`                 | yes      | Converter name (for example `"AD9081_RX"`).                                          |
+| `clk`                  | yes      | Clock chip name (for example `"HMC7044"`).                                           |
+| `fpga`                 | yes      | FPGA name (for example `"XILINX_BF"`).                                               |
 | `vcxo`                 | no       | VCXO config. Default: `{"type": "fixed", "value": 100000000}`.               |
 | `vcxo.type`            | —        | `"fixed"` (requires `value`), `"range"` (requires `start`, `stop`, `step`), or `"arb_source"` (requires `frequency`, `count`). |
 | `solver`               | no       | Solver to use. Default: `"CPLEX"`. Also supports `"GEKKO"`.                   |
