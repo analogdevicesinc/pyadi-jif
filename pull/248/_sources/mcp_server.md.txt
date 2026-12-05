@@ -5,17 +5,22 @@ interacting with pyadi-jif functionalities, including querying JESD modes and pe
 system-level solving. This server leverages the `fastmcp` library to expose its capabilities
 as discoverable tools, making it accessible to AI assistants and other automated systems.
 
+Local agents that do not need an MCP transport can call the same operations through the
+JSON-only [`jifagent` command-line interface](local_agent_cli.md).
+
 ## Installation
 
-Install pyadi-jif with the `mcp` optional extras:
+Install pyadi-jif with the `mcp` extra and at least one solver extra:
 
 ```bash
-pip install "pyadi-jif[mcp]"
+pip install "pyadi-jif[mcp,cplex]"
 ```
+
+Use `pyadi-jif[mcp,gekko]` instead to run with GEKKO.
 
 ## Starting the Server
 
-### stdio (default — for Claude Desktop and local tools)
+### stdio (default—for Claude Desktop and local tools)
 
 ```bash
 jifmcp
@@ -64,7 +69,7 @@ list_components(component_type: str) -> dict
 
 | Parameter        | Type | Description                                      |
 |------------------|------|--------------------------------------------------|
-| `component_type` | str  | One of `"converter"`, `"clock"`, or `"fpga"`.   |
+| `component_type` | str  | One of `"converter"`, `"clock"`, `"fpga"`, or `"pll"`. |
 
 **Returns** a dict with a `"components"` key containing a list of component name strings.
 
@@ -80,8 +85,8 @@ get_component_info(component_type: str, component_name: str) -> dict
 
 | Parameter        | Type | Description                                                         |
 |------------------|------|---------------------------------------------------------------------|
-| `component_type` | str  | One of `"converter"`, `"clock"`, or `"fpga"`.                      |
-| `component_name` | str  | Component name as returned by `list_components` (e.g. `"AD9081_RX"`). |
+| `component_type` | str  | One of `"converter"`, `"clock"`, `"fpga"`, or `"pll"`.           |
+| `component_name` | str  | Component name as returned by `list_components` (for example `"AD9081_RX"`). |
 
 **Returns** a dict with keys `name`, `docstring`, `constructor_signature`, and `properties`.
 
@@ -98,8 +103,8 @@ query_jesd_modes(component_name: str, jesd_params_json: str = "{}") -> dict
 
 | Parameter          | Type | Description                                                                          |
 |--------------------|------|--------------------------------------------------------------------------------------|
-| `component_name`   | str  | Converter name (e.g. `"AD9081_RX"`, `"ADRV9009_TX"`).                               |
-| `jesd_params_json` | str  | JSON string of JESD filter parameters (e.g. `'{"M": 4, "L": 8, "K": 32}'`). Default: `"{}"` (all modes). |
+| `component_name`   | str  | Converter name (for example `"AD9081_RX"`, `"ADRV9009_TX"`).                               |
+| `jesd_params_json` | str  | JSON string of JESD filter parameters (for example `'{"M": 4, "L": 8, "K": 32}'`). Default: `"{}"` (all modes). |
 
 **Returns** a dict with keys `component`, `jesd_modes` (list), and `query_params`.
 
@@ -147,7 +152,6 @@ solve_system(system_config_json: str) -> dict
     {
       "type": "inline",
       "name": "ADF4371",
-      "vcxo": { "type": "fixed", "value": 122880000 },
       "target_component": "converter",
       "pll_properties": {
         "r_divider": 1,
@@ -163,17 +167,18 @@ solve_system(system_config_json: str) -> dict
 
 | Field                  | Required | Description                                                                    |
 |------------------------|----------|--------------------------------------------------------------------------------|
-| `conv`                 | yes      | Converter name (e.g. `"AD9081_RX"`).                                          |
-| `clk`                  | yes      | Clock chip name (e.g. `"HMC7044"`).                                           |
-| `fpga`                 | yes      | FPGA name (e.g. `"XILINX_BF"`).                                               |
+| `conv`                 | yes      | Converter name (for example `"AD9081_RX"`).                                          |
+| `clk`                  | yes      | Clock chip name (for example `"HMC7044"`).                                           |
+| `fpga`                 | yes      | FPGA name (for example `"XILINX_BF"`).                                               |
 | `vcxo`                 | no       | VCXO config. Default: `{"type": "fixed", "value": 100000000}`.               |
 | `vcxo.type`            | —        | `"fixed"` (requires `value`), `"range"` (requires `start`, `stop`, `step`), or `"arb_source"` (requires `frequency`, `count`). |
 | `solver`               | no       | Solver to use. Default: `"CPLEX"`. Also supports `"GEKKO"`.                   |
 | `converter_properties` | no       | Attributes to set on the converter instance.                                   |
 | `clock_properties`     | no       | Attributes to set on the clock instance.                                       |
 | `fpga_properties`      | no       | Attributes to set on the FPGA instance.                                        |
-| `pll_configurations`   | no       | List of inline or sysref PLL configs. Each entry has `type`, `name`, `vcxo`, `target_component`, and `pll_properties`. |
+| `pll_configurations`   | no       | List of inline or sysref PLL configs. Inline PLLs use `target_component: "converter"`; references come from the system clock. |
 | `constraints`          | no       | Output clock constraints dict passed to `sys.solve()`.                        |
+| `export_format`        | no       | Set to `"adi.jif-dt"` to include a versioned `contract` in the response.      |
 
 ## Python Client Example
 

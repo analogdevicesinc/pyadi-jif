@@ -55,7 +55,7 @@
 
 ## What is pyadi-jif?
 
-JESD204 is a high-speed serial interface standard used to connect data converters (ADCs and DACs) to FPGAs. Configuring a JESD204 system requires coordinating clock frequencies, lane rates, and link parameters across multiple chips simultaneously — a process that is error-prone when done manually.
+JESD204 is a high-speed serial interface standard used to connect data converters (ADCs and DACs) to FPGAs. Configuring a JESD204 system requires coordinating clock frequencies, lane rates, and link parameters across multiple chips simultaneously—a process that is error-prone when done manually.
 
 **pyadi-jif** models the constraints of each component (converter, clock chip, FPGA transceiver) and uses a constraint solver to automatically find valid configurations. It supports both:
 
@@ -68,6 +68,7 @@ JESD204 is a high-speed serial interface standard used to connect data converter
 - Models for ADI converters (ADCs, DACs, MxFEs), clock chips (HMC7044, AD9523-1, AD9545), and FPGA transceivers (Xilinx, Intel)
 - Interactive web-based **JIF Tools Explorer** (`jiftools`) for graphical configuration and exploration
 - MCP server for AI assistant integration
+- JSON CLI (`jifagent`) for local coding agents and shell automation
 - Clock tree and system block diagram generation
 
 ## Quick Start
@@ -104,28 +105,57 @@ See [Installation](install.md) for full setup instructions, and [Usage Flows](fl
 
 The **JIF Tools Explorer** (`jiftools`) is a Streamlit web application with three tools:
 
-- **JESD204 Mode Selector** — browse and filter valid JESD204 modes for a given converter and sample rate
-- **Clock Configurator** — configure ADI clock chips to generate required output clocks
-- **System Configurator** — end-to-end configuration of converter + clock chip + FPGA
+- **JESD204 Mode Selector**—browse and filter valid JESD204 modes for a given converter and sample rate
+- **Clock Configurator**—configure ADI clock chips to generate required output clocks
+- **System Configurator**—end-to-end configuration of converter + clock chip + FPGA
 
 See the [Quick Start Guide](tools_quickstart.md) and [full tools documentation](tools.md).
 
 ```{toctree}
 :maxdepth: 1
-:caption: Contents:
+:caption: User Guide & Workflows
+
 install.md
 tools_quickstart.md
 tools.md
-mcp_server.md
 flow.md
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: AI & Automation
+
+local_agent_cli.md
+mcp_server.md
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Advanced Use Cases
+
 optimization.md
 finding_extreme_rates.md
+jif_dt.md
+xgt_wizard.md
+draw.md
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Hardware Models & Parameters
+
 converters.md
+converter_profiles.md
 clocking/index
 fpgas/index
 parts.md
 defs.md
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Developer & API Reference
+
 devs/index
-draw.md
 developers.md
 ```
