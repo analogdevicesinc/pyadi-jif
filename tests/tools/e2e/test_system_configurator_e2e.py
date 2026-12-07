@@ -88,3 +88,18 @@ def test_system_page_layout(system_page):
     assert system_page.is_visible("Select a converter part")
     assert system_page.is_visible("Select a clock part")
     assert system_page.is_visible("Select an FPGA development kit")
+
+@pytest.mark.e2e
+@pytest.mark.system
+def test_system_diagram_generation(system_page):
+    """Test that a solved system configuration displays its diagram."""
+    system_page.select_converter("ad9680")
+    system_page.select_clock("hmc7044")
+    system_page.select_fpga_kit("zc706")
+    system_page.set_number_input("Converter Clock (MHz)", 500)
+    diagram = system_page.page.locator(
+        '[data-testid="stMainBlockContainer"] [data-testid="stImage"]'
+    )
+    diagram.wait_for(state="visible")
+    assert system_page.is_diagram_visible()
+    assert system_page.page.locator('[data-testid="stException"]').count() == 0
