@@ -48,6 +48,8 @@ class ad9528(ad9528_bf):
     vco_min = 3450e6
     vco_max = 4025e6
     pfd_max = 275e6
+    vcxo_min = 15e6
+    vcxo_max = 250e6
 
     use_vcxo_double = False
     vcxo = 125e6
@@ -354,24 +356,31 @@ class ad9528(ad9528_bf):
         # self.config["n2"] = self.model.Var(integer=True, lb=12, ub=255, value=12)
 
         # PLL2 equations
-        self._add_equation(
-            [
-                self.vcxo / self.config["r1"] <= self.pfd_max,
-                self.vcxo
-                / self.config["r1"]
-                * self.config["m1"]
-                * self.config["n2"]
-                <= self.vco_max,
-                self.vcxo
-                / self.config["r1"]
-                * self.config["m1"]
-                * self.config["n2"]
-                >= self.vco_min,
-                4 * self.config["b"] + self.config["a"] >= 16,
-                4 * self.config["b"] + self.config["a"]
-                == self.config["m1"] * self.config["n2"],
-            ]
-        )
+        eqs = [
+            self.vcxo / self.config["r1"] <= self.pfd_max,
+            self.vcxo
+            / self.config["r1"]
+            * self.config["m1"]
+            * self.config["n2"]
+            <= self.vco_max,
+            self.vcxo
+            / self.config["r1"]
+            * self.config["m1"]
+            * self.config["n2"]
+            >= self.vco_min,
+            4 * self.config["b"] + self.config["a"] >= 16,
+            4 * self.config["b"] + self.config["a"]
+            == self.config["m1"] * self.config["n2"],
+        ]
+        if not isinstance(self.vcxo, (int, float)):
+            vcxo_raw = self.vcxo / 2 if self.use_vcxo_double else self.vcxo
+            eqs.extend(
+                [
+                    vcxo_raw >= self.vcxo_min,
+                    vcxo_raw <= self.vcxo_max,
+                ]
+            )
+        self._add_equation(eqs)
         # Objectives: minimize n2 (VCO feedback divider) for jitter.
         self._add_objective(
             self.config["n2"], sense="min", tier=1, name="ad9528.n2_min"
@@ -391,6 +400,11 @@ class ad9528(ad9528_bf):
         """
         # FIXME: ADD SPLIT m1 configuration support
         self._last_config = None
+        if isinstance(vcxo, (int, float)):
+            assert self.vcxo_max >= vcxo >= self.vcxo_min, (
+                f"VCXO frequency {vcxo} out of range "
+                f"[{self.vcxo_min}, {self.vcxo_max}]"
+            )
         if self.use_vcxo_double:
             vcxo *= 2
         self._setup_solver_constraints(vcxo)

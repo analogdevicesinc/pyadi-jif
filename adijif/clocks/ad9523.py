@@ -45,6 +45,8 @@ class ad9523_1(ad9523_1_bf):
     vco_min = 2.94e9
     vco_max = 3.1e9
     pfd_max = 259e6
+    vcxo_min = 15e6
+    vcxo_max = 250e6
 
     # State management
     _clk_names: List[str] = []
@@ -230,13 +232,19 @@ class ad9523_1(ad9523_1_bf):
         vcxo = self.vcxo
 
         # PLL2 equations
-        self._add_equation(
-            [
-                vcxo / self.config["r2"] <= self.pfd_max,
-                vcxo / self.config["r2"] * self.config["n2"] <= self.vco_max,
-                vcxo / self.config["r2"] * self.config["n2"] >= self.vco_min,
-            ]
-        )
+        eqs = [
+            vcxo / self.config["r2"] <= self.pfd_max,
+            vcxo / self.config["r2"] * self.config["n2"] <= self.vco_max,
+            vcxo / self.config["r2"] * self.config["n2"] >= self.vco_min,
+        ]
+        if not isinstance(vcxo, (int, float)):
+            eqs.extend(
+                [
+                    vcxo >= self.vcxo_min,
+                    vcxo <= self.vcxo_max,
+                ]
+            )
+        self._add_equation(eqs)
         # Objectives: minimize n2 (VCO feedback divider) for jitter. Sysref
         # priority is added at system level (tier 2) by system.initialize.
         self._add_objective(
@@ -261,6 +269,11 @@ class ad9523_1(ad9523_1_bf):
         """
         # FIXME: ADD SPLIT m1 configuration support
         self._last_config = None
+        if isinstance(vcxo, (int, float)):
+            assert self.vcxo_max >= vcxo >= self.vcxo_min, (
+                f"VCXO frequency {vcxo} out of range "
+                f"[{self.vcxo_min}, {self.vcxo_max}]"
+            )
         if self.use_vcxo_double and not isinstance(vcxo, int):
             raise Exception("VCXO doubler not supported in this mode TBD")
         if self.use_vcxo_double:
