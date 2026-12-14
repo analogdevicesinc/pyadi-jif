@@ -438,7 +438,7 @@ class hmc7044(hmc7044_bf):
             self.config["vcxod"] * self.config["n2"]
             >= self.vco_min * self.config["r2"],
         ]
-        if not isinstance(vcxo, (int, float)):
+        if self.solver == "CPLEX" and not isinstance(vcxo, (int, float)):
             eqs.extend(
                 [
                     vcxo >= self.vcxo_min,

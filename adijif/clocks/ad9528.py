@@ -372,7 +372,7 @@ class ad9528(ad9528_bf):
             4 * self.config["b"] + self.config["a"]
             == self.config["m1"] * self.config["n2"],
         ]
-        if not isinstance(self.vcxo, (int, float)):
+        if self.solver == "CPLEX" and not isinstance(self.vcxo, (int, float)):
             vcxo_raw = self.vcxo / 2 if self.use_vcxo_double else self.vcxo
             eqs.extend(
                 [

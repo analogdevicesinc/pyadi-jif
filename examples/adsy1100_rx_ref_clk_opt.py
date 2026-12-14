@@ -24,7 +24,8 @@ sys.converter.datapath.fddc_enabled = [True] * 8
 
 sys.converter.clocking_option = "direct"
 sys.add_pll_inline("adf4382", vcxo, sys.converter)
-sys.add_pll_inline("ltc6948", vcxo, sys.clock)
+vco_pll = sys.add_pll_inline("ltc6948", vcxo, sys.clock)
+vco_pll.variant = "LTC6948-4"
 
 sys.fpga.device_clock_and_ref_clock_relation = "ref_clock_2x_device_clock"
 sys.fpga.ref_clock_constraint = "Unconstrained"

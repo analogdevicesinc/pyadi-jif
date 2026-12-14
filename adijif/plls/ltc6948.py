@@ -91,8 +91,6 @@ class ltc6948_drawer:
                 }
             )
 
-        pfd = self.ic_diagram_node.get_child("PFD")
-        vco = self.ic_diagram_node.get_child("VCO")
         ndiv = self.ic_diagram_node.get_child("N")
 
         f_pfd = self._last_config["input_ref"] / self._last_config["r"]
