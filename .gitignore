@@ -117,3 +117,6 @@ docs/superpowers/
 
 # Superpowers local planning/spec artifacts
 .superpowers/
+
+# Local workspace configuration
+.tbot-workspace.yaml
