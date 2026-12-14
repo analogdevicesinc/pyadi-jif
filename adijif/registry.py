@@ -43,6 +43,7 @@ from adijif.fpgas.xilinx.bf import xilinx_bf
 from adijif.plls.adf4030 import adf4030
 from adijif.plls.adf4371 import adf4371
 from adijif.plls.adf4382 import adf4382
+from adijif.plls.ltc6948 import ltc6948
 from adijif.plls.pll import pll
 
 ComponentType = Union[Type[converter], Type[clock], Type[fpga], Type[pll]]
@@ -86,7 +87,10 @@ COMPONENT_REGISTRY: Dict[str, Dict[str, ComponentType]] = {
         for cls in (ad9523_1, ad9528, ad9545, hmc7044, ltc6952, ltc6953)
     },
     "fpga": {cls.__name__.lower(): cls for cls in (xilinx, xilinx_bf)},
-    "pll": {cls.__name__.lower(): cls for cls in (adf4030, adf4371, adf4382)},
+    "pll": {
+        cls.__name__.lower(): cls
+        for cls in (adf4030, adf4371, adf4382, ltc6948)
+    },
 }
 
 _COMPONENT_BASES = {

@@ -24,8 +24,7 @@ sys.converter.datapath.fddc_enabled = [True] * 8
 
 sys.converter.clocking_option = "direct"
 sys.add_pll_inline("adf4382", vcxo, sys.converter)
-
-sys.clock.vco_min = int(2.8e9) # Limited by ltc6948
+sys.add_pll_inline("ltc6948", vcxo, sys.clock)
 
 sys.fpga.device_clock_and_ref_clock_relation = "ref_clock_2x_device_clock"
 sys.fpga.ref_clock_constraint = "Unconstrained"
@@ -44,6 +43,8 @@ sys.converter._check_clock_relations()
 print(f"Lane rate: {sys.converter.bit_clock/1e9} Gbps")
 print(f"Needed Core clock: {sys.converter.bit_clock/66} MHz")
 
+
+sys.add_objective(vcxo(sys.model), sense="max", tier=-1, name="max_vcxo")
 
 cfg = sys.solve()
 
