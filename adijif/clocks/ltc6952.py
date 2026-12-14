@@ -1,6 +1,6 @@
 """LTC6952 clock chip model."""
 
-from typing import Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
@@ -334,6 +334,7 @@ class ltc6952(ltc6952_bf):
 
     # State management
     _clk_names: List[str] = []
+    _ext_vco: Optional[Any] = None
 
     @property
     def vco_min(self) -> float:
@@ -487,20 +488,32 @@ class ltc6952(ltc6952_bf):
             # int/float or range case
             vcxo_val = self._get_val(self.vcxo)
 
-        clk: float = (
-            vcxo_val  # type: ignore # noqa: B950
-            * self._get_val(self.config["n2"])  # type: ignore # noqa: B950
-            / self._get_val(self.config["r2"])  # type: ignore # noqa: B950
-        )
+        if self._ext_vco is not None:
+            clk: float = self._solution.get_kpis()[f"{self.name}_ext_vco"]
+            config: Dict = {
+                "r2": None,
+                "n2": None,
+                "vco": clk,
+                "vcxo": vcxo_val,
+                "vco_source": "external",
+                "out_dividers": out_dividers,
+                "output_clocks": [],
+            }
+        else:
+            clk = (
+                vcxo_val  # type: ignore # noqa: B950
+                * self._get_val(self.config["n2"])  # type: ignore # noqa: B950
+                / self._get_val(self.config["r2"])  # type: ignore # noqa: B950
+            )
 
-        config: Dict = {
-            "r2": self._get_val(self.config["r2"]),
-            "n2": self._get_val(self.config["n2"]),
-            "vco": clk,
-            "vcxo": vcxo_val,
-            "out_dividers": out_dividers,
-            "output_clocks": [],
-        }
+            config = {
+                "r2": self._get_val(self.config["r2"]),
+                "n2": self._get_val(self.config["n2"]),
+                "vco": clk,
+                "vcxo": vcxo_val,
+                "out_dividers": out_dividers,
+                "output_clocks": [],
+            }
 
         output_cfg = {}
         for i, div in enumerate(out_dividers):
@@ -511,13 +524,30 @@ class ltc6952(ltc6952_bf):
 
         return self._cache_config(config)
 
-    def _setup_solver_constraints(self, vcxo: int) -> None:
+    def _setup_solver_constraints(
+        self, vcxo: int, ext_vco: Optional[Any] = None
+    ) -> None:
         """Apply constraints to solver model.
 
         Args:
             vcxo (int): VCXO frequency in hertz
+            ext_vco (CpoExpr, optional): External VCO/synthesizer clock
+                expression driving the LTC6952 VCO input directly.
         """
         self.vcxo = vcxo
+        self._ext_vco = ext_vco
+        if ext_vco is not None:
+            self.config = {}
+            self._add_equation(
+                [
+                    ext_vco <= self.vco_max,
+                    ext_vco >= self.vco_min,
+                ]
+            )
+            if self.solver == "CPLEX":
+                self.model.add_kpi(ext_vco, f"{self.name}_ext_vco")
+            return
+
         self.config = {
             "r2": self._convert_input(self._r2, "r2"),
             "n2": self._convert_input(self._n2, "n2"),
@@ -528,19 +558,27 @@ class ltc6952(ltc6952_bf):
         # )  # FIXME: CHECK UB
 
         # PLL2 equations
-        self._add_equation(
-            [
-                vcxo / self.config["r2"] <= self.pfd_max,
-                vcxo / self.config["r2"] * self.config["n2"] <= self.vco_max,
-                vcxo / self.config["r2"] * self.config["n2"] >= self.vco_min,
-            ]
-        )
+        eqs = [
+            vcxo / self.config["r2"] <= self.pfd_max,
+            vcxo / self.config["r2"] * self.config["n2"] <= self.vco_max,
+            vcxo / self.config["r2"] * self.config["n2"] >= self.vco_min,
+        ]
+        if self.solver == "CPLEX" and not isinstance(vcxo, (int, float)):
+            eqs.extend(
+                [
+                    vcxo >= self.vcxo_min,
+                    vcxo <= self.vcxo_max,
+                ]
+            )
+        self._add_equation(eqs)
 
         # No default objective for LTC6952. Users can register one via
         # ``system.add_objective`` if they want to bias toward smaller
         # dividers.
 
-    def setup_constraints(self, vcxo: int) -> None:
+    def setup_constraints(
+        self, vcxo: int, ext_vco: Optional[Any] = None
+    ) -> None:
         """Wire solver variables and PLL constraints for the chip.
 
         Public entry point used by both standalone mode (called from
@@ -551,11 +589,18 @@ class ltc6952(ltc6952_bf):
         Args:
             vcxo (int): VCXO frequency in hertz, range expression, or
                 arb_source callable.
+            ext_vco (CpoExpr, optional): External VCO/synthesizer clock
+                expression driving the LTC6952 VCO input directly.
         """
         # FIXME: ADD SPLIT m1 configuration support
         self._last_config = None
+        if ext_vco is None and isinstance(vcxo, (int, float)):
+            assert self.vcxo_max >= vcxo >= self.vcxo_min, (
+                f"VCXO frequency {vcxo} out of range "
+                f"[{self.vcxo_min}, {self.vcxo_max}]"
+            )
         vcxo = self._parse_reference(vcxo)
-        self._setup_solver_constraints(vcxo)
+        self._setup_solver_constraints(vcxo, ext_vco=ext_vco)
 
         # Add requested clocks to output constraints
         self.config["out_dividers"] = []
@@ -594,6 +639,8 @@ class ltc6952(ltc6952_bf):
 
         self.config["out_dividers"].append(od)
         self._clk_names.append(clk_name)
+        if self._ext_vco is not None:
+            return self._ext_vco / od
         return self.vcxo / self.config["r2"] * self.config["n2"] / od
 
     def set_requested_clocks(

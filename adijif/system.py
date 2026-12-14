@@ -104,13 +104,18 @@ class system(SystemPLL, system_draw):
         """
         return collect_objectives(self)
 
-    def add_pll_inline(self, pll_name: str, clk: clockc, cnv: convc) -> None:
-        """Add External PLL to system between clock chip and converter.
+    def add_pll_inline(
+        self, pll_name: str, clk: Any, cnv: Union[convc, clockc]
+    ) -> Any:
+        """Add External PLL to system driving a converter or clock chip VCO.
 
         Args:
             pll_name (str): Name of PLL class
-            clk (clockc): Clock chip reference
-            cnv (convc): Converter reference
+            clk (clockc, int, float, range, arb_source): Input reference source
+            cnv (convc, clockc): Target converter or clock chip
+
+        Returns:
+            pll: Instantiated PLL object for optional configuration
         """
         pll_class = get_component_class("pll", pll_name)
         self._prepare_topology_change()
@@ -118,6 +123,7 @@ class system(SystemPLL, system_draw):
         self._plls.append(pll)
         pll._connected_to_output = cnv.name
         pll._ref = clk
+        return pll
 
     def _prepare_topology_change(self) -> None:
         """Discard cached wiring before changing an initialized topology."""
@@ -572,7 +578,26 @@ class system(SystemPLL, system_draw):
             )
 
             # Setup clock chip
-            self.clock.setup_constraints(self.vcxo)
+            # Setup external PLL driving the clock chip VCO if configured
+            clock_ext_vco = None
+            for pll in self._plls:
+                if pll._connected_to_output == self.clock.name:
+                    assert isinstance(
+                        pll._ref, (int, float, rangec, arb_sourcec)
+                    ), (
+                        "PLL reference must be constant, range, or arb_source "
+                        "when driving clock chip VCO"
+                    )
+                    pll.setup_constraints(pll._ref)
+                    clock_ext_vco = pll.request_clock_constraint(
+                        self.clock.name + "_vco_from_ext_pll"
+                    )
+                    break
+
+            if clock_ext_vco is not None:
+                self.clock.setup_constraints(self.vcxo, ext_vco=clock_ext_vco)
+            else:
+                self.clock.setup_constraints(self.vcxo)
 
             # Initialize loop variables for clock constraints
             self.fpga.configs = []  # reset
