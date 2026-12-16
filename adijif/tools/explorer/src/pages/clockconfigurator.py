@@ -1,11 +1,15 @@
 """Clock configurator page for PyADI-JIF Tools Explorer."""
 
+import inspect
 import logging
-from typing import Optional
+from typing import Optional, Type, Union
 
 import streamlit as st
 
 from adijif.clocks import supported_parts as sp
+from adijif.clocks.clock import clock
+from adijif.plls import supported_parts as pll_parts
+from adijif.plls.pll import pll
 from adijif.registry import get_component_class
 
 from ..utils import Page, get_diagram_theme
@@ -25,17 +29,71 @@ sp = [p for p in sp if p not in parts_to_ignore]
 sp = [p for p in sp if p != "hmc7044"]
 sp.insert(0, "hmc7044")
 
+# Selectable parts for each component type
+parts_by_kind = {"clock": sp, "pll": list(pll_parts)}
+
+
+DEFAULT_FREQ_LIMITS = (1, int(1e9))
+
+
+def _first_attr(cls: type, names: tuple) -> Optional[float]:
+    """Return the first numeric class attribute found in names."""
+    for name in names:
+        value = getattr(cls, name, None)
+        if isinstance(value, (int, float)) and value > 0:
+            return value
+    return None
+
+
+def get_reference_limits(cls: type) -> tuple:
+    """Get (min, max) reference clock limits in Hz for a part class."""
+    lo = _first_attr(cls, ("input_freq_min", "vcxo_min"))
+    hi = _first_attr(cls, ("input_freq_max", "vcxo_max"))
+    return _sanitize_limits(lo, hi)
+
+
+def get_output_limits(cls: type) -> tuple:
+    """Get (min, max) output clock limits in Hz for a part class.
+
+    Derived from the VCO range and the output divider range.
+    """
+    vco_lo = _first_attr(cls, ("vco_freq_min", "vco_min"))
+    vco_hi = _first_attr(cls, ("vco_freq_max", "vco_max"))
+    dividers = []
+    for name in ("o", "rf_div", "d"):
+        opts = getattr(cls, name + "_available", None)
+        if isinstance(opts, (list, tuple)) and opts:
+            dividers = [v for v in opts if v > 0]
+            break
+    if vco_lo and vco_hi and dividers:
+        return _sanitize_limits(vco_lo / max(dividers), vco_hi / min(dividers))
+    return _sanitize_limits(None, vco_hi)
+
+
+def _sanitize_limits(lo: Optional[float], hi: Optional[float]) -> tuple:
+    """Fill in missing limits with defaults and return integer Hz."""
+    lo = int(lo) if lo else DEFAULT_FREQ_LIMITS[0]
+    hi = int(hi) if hi else DEFAULT_FREQ_LIMITS[1]
+    lo = max(lo, 1)
+    if hi < lo:
+        lo, hi = DEFAULT_FREQ_LIMITS
+    return lo, hi
+
+
+def _clamp(value: int, limits: tuple) -> int:
+    return min(max(value, limits[0]), limits[1])
+
 
 class ClockConfigurator(Page):
     """Clock configurator tool page."""
 
     name = "Clock Configurator"
     tagline = (
-        "Configure an ADI clock distribution chip and inspect the "
+        "Configure an ADI clock distribution chip or PLL and inspect the "
         "solved divider tree."
     )
     help_text = (
-        "Pick a clock chip, set the reference rate and desired output "
+        "Pick a clock chip or PLL, set the reference rate and desired output "
         "frequencies, and the solver finds a divider configuration that "
         "satisfies the chip's internal constraints (PFD/VCO ranges, "
         "divider sets, etc.).\n\n"
@@ -58,31 +116,53 @@ class ClockConfigurator(Page):
         self.header()
         # sp = ["hmc7044"]
 
+        kind = st.radio(
+            "Component type",
+            options=["clock", "pll"],
+            index=0,
+            format_func=lambda x: x.upper() if x == "pll" else x.title(),
+            horizontal=True,
+            key="clock_kind_select",
+        )
+
         sb = st.selectbox(
             label="Select a part",
-            options=sp,
+            options=parts_by_kind[kind],
             format_func=lambda x: x.upper().replace("_", "-"),
-            key="clock_part_select",
+            key=f"clock_part_{kind}_select",
         )
+
+        # Branch on the literal kind so type checkers can narrow the class
+        class_def: Union[Type[clock], Type[pll]]
+        if kind == "pll":
+            class_def = get_component_class("pll", sb)
+        else:
+            class_def = get_component_class("clock", sb)
+        ref_limits = get_reference_limits(class_def)
+        out_limits = get_output_limits(class_def)
 
         self.section("Inputs")
         reference = st.number_input(
             "Reference clock (Hz)",
-            value=125000000,
-            min_value=1,
-            max_value=int(1e9),
+            value=_clamp(125000000, ref_limits),
+            min_value=ref_limits[0],
+            max_value=ref_limits[1],
             step=1,
-            key="clock_reference_input",
+            key=f"clock_reference_{sb}_input",
         )
 
-        num_outputs = st.number_input(
-            "Number of output clocks",
-            value=2,
-            min_value=1,
-            max_value=10,
-            step=1,
-            key="clock_num_outputs_input",
-        )
+        if kind == "pll":
+            # PLLs have a single output divider, so only one output
+            num_outputs = 1
+        else:
+            num_outputs = st.number_input(
+                "Number of output clocks",
+                value=2,
+                min_value=1,
+                max_value=10,
+                step=1,
+                key="clock_num_outputs_input",
+            )
         outputs = []
         output_names = []
         for i in range(num_outputs):
@@ -91,11 +171,11 @@ class ClockConfigurator(Page):
                 outputs.append(
                     st.number_input(
                         f"Output {i + 1} frequency (Hz)",
-                        value=125000000,
-                        min_value=1,
-                        max_value=int(1e9),
+                        value=_clamp(125000000, out_limits),
+                        min_value=out_limits[0],
+                        max_value=out_limits[1],
                         step=1,
-                        key=f"clock_output_{i}_input",
+                        key=f"clock_output_{sb}_{i}_input",
                     )
                 )
             with columns[1]:
@@ -107,7 +187,6 @@ class ClockConfigurator(Page):
                     )
                 )
 
-        class_def = get_component_class("clock", sb)
         props = dir(class_def)
 
         props = [p for p in props if not p.startswith("__")]
@@ -120,12 +199,14 @@ class ClockConfigurator(Page):
         for prop in configurable_props:
             if prop in options_to_skip or prop + "_available" not in props:
                 continue
-            prop_and_options[prop] = getattr(class_def, prop + "_available")
+            options = getattr(class_def, prop + "_available")
+            if isinstance(options, (list, tuple)) and options:
+                prop_and_options[prop] = options
 
         selections = {}
         self.section("Internal configuration")
         for prop, options in prop_and_options.items():
-            prop_docstring = getattr(class_def, prop).__doc__
+            prop_docstring = getattr(class_def, prop, None).__doc__
             label = f"""
             {prop} : {prop_docstring}"""
             if len(options) > 16:
@@ -172,9 +253,20 @@ class ClockConfigurator(Page):
         output_clocks_filtered = output_clocks
         output_names_filtered = output_names
 
-        clk_chip.set_requested_clocks(
-            reference, output_clocks_filtered, output_names_filtered
-        )
+        if kind == "pll":
+            params = inspect.signature(clk_chip.set_requested_clocks).parameters
+            if "clk_names" in params:
+                clk_chip.set_requested_clocks(
+                    reference, output_clocks_filtered, output_names_filtered
+                )
+            else:
+                clk_chip.set_requested_clocks(
+                    reference, output_clocks_filtered[0]
+                )
+        else:
+            clk_chip.set_requested_clocks(
+                reference, output_clocks_filtered, output_names_filtered
+            )
 
         try:
             clk_chip.solve()
