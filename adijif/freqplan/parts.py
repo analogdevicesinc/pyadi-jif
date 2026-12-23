@@ -238,8 +238,10 @@ ADAPTERS.update(
         "AD9371": _simple_adapter(
             "AD9371", ad9371_rx, ad9371_tx, "transceiver", 2, 2, (300e6, 6e9)
         ),
+        # One channel: the observation framer carries one of the receiver's
+        # inputs at a time (M=2), not both.
         "AD9371_OBS": _simple_adapter(
-            "AD9371_OBS", ad9371_obs, None, "transceiver", 2, 0, (300e6, 6e9)
+            "AD9371_OBS", ad9371_obs, None, "transceiver", 1, 0, (300e6, 6e9)
         ),
         "ADRV9371": _simple_adapter(
             "ADRV9371",

@@ -211,3 +211,14 @@ def test_physical_converter_rate_limits_checked_independently(
         m.converter_reason or "" for m in sol.modes
     )
     assert "converter rate" in reason.lower()
+
+
+def test_ad9371_observation_link_carries_one_channel():
+    """The observation framer carries one of the receiver's inputs (M=2)."""
+    rx = default_rx_plan("AD9371_OBS")
+    assert ADAPTERS["AD9371_OBS"].num_adcs == 1
+    req = rx_link(rx, compute_rx(rx))
+    assert req.M == 2
+    sol = solve_link(rx, req)
+    assert sol.message is None
+    assert sol.fits, sol.modes
