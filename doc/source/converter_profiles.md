@@ -159,6 +159,30 @@ For this profile, the model applies a 122.88 MHz primary RX rate, a 245.76 MHz T
 
 Use `adijif.ad9371_rx`, `adijif.ad9371_obs`, or `adijif.ad9371_tx` for a single direction. A malformed file, a profile for another device, or a profile missing any of the `clocks`, `rx`, `obs`, or `tx` sections is rejected before model state is changed.
 
+### JESD204B modes across the three links
+
+Each link has its own mode table: the primary RX framer and the TX deframer take `M` of 2 or 4 on 1, 2 or 4 lanes; the observation RX framer carries one complex channel (`M=2`) on 1 or 2 lanes. The device then has rules across the links, which `validate_config` (and so `system.solve`) applies:
+
+- the RX and observation RX framers share the four serializer lanes, so their lane counts add up to at most 4;
+- the RX and observation RX lane rates are whole multiples of one another;
+- the profile's high-speed clock (clock PLL VCO over its divider) is 1, 2, 4 or 8 times the faster framer lane rate and a whole multiple of the TX lane rate.
+
+`ad9371.link_problems()` says which rule a configuration breaks, and `ad9371.jesd_mode_combinations()` lists every RX, observation RX and TX mode combination the applied profile can run. Without a profile, `adijif.converters.ad9371_util.ad9371_jesd_mode_combinations()` lists the 48 combinations the framers and the deframer can be set to together (84 with `obs_optional=True`, which adds the ones with the observation framer off).
+
+```python
+model = adijif.ad9371()
+model.apply_profile_settings(
+    "profile_TxBW200_ORxBW200_RxBW100.txt",
+    rx_jesd={"M": 4, "L": 2, "S": 1, "Np": 16},
+    obs_jesd={"M": 2, "L": 2, "S": 1, "Np": 16},
+    tx_jesd={"M": 4, "L": 4, "S": 1, "Np": 16},
+)
+for combination in model.jesd_mode_combinations():
+    print({link: (mode["M"], mode["L"]) for link, mode in combination.items()})
+```
+
+Which of these an FPGA design supports is a separate question: the ADRV9371 reference design fixes `M` and `L` of each link when it is built. On a 7-series carrier such as the ZC706 that design clocks its link layers from clock generators, so set `system.fpga.ref_clock_constraint = "Unconstrained"` when solving a mode whose lane rate is not 40 times the 122.88 MHz reference clock.
+
 
 ## Final consistency checklist
 

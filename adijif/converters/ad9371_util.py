@@ -102,8 +102,12 @@ AD9371_RX_MODES = {
     "17": ad9371_jesd_mode(M=4, L=1),
     "19": ad9371_jesd_mode(M=4, L=4),
 }
+# The observation framer carries one complex channel (M=2) on one or two of
+# the four serializer lanes: MYKONOS_setupJesd204bObsRxFramer refuses M=4 and
+# four lanes.
 AD9371_OBS_MODES = {
-    **AD9371_RX_MODES,
+    "8": ad9371_jesd_mode(M=2, L=1),
+    "10": ad9371_jesd_mode(M=2, L=2),
     "16": ad9371_jesd_mode(M=2, L=2),  # Standard observation-RX default.
 }
 AD9371_TX_MODES = {
@@ -114,6 +118,173 @@ AD9371_TX_MODES = {
     "6": ad9371_jesd_mode(M=4, L=4),  # Standard TX default.
     "7": ad9371_jesd_mode(M=4, L=2),
 }
+
+AD9371_LANE_RATE_MIN = 614_400_000
+AD9371_LANE_RATE_MAX = 6_144_000_000
+# RX and observation RX framers share the device's four serializer lanes.
+AD9371_SERIALIZER_LANES = 4
+_HS_CLOCK_SERIALIZER_DIVIDERS = (1, 2, 4, 8)
+
+
+def ad9371_lane_rate(sample_rate: int | float, *, M: int, L: int) -> float:
+    """Lane rate in bits/s of a link: 16 bits per converter sample, 8b10b."""
+    return sample_rate * 20 * M / L
+
+
+def ad9371_hs_clock(clocks: dict[str, Any]) -> float:
+    """High-speed clock in Hz of a parsed profile's clocks section.
+
+    The serializers and deserializers divide this clock (clock PLL VCO over
+    the VCO divider) down to their lane rates.
+    """
+    return clocks["clkPllVcoFreq_kHz"] * 1000 / float(clocks["clkPllVcoDiv"])
+
+
+def _whole_multiple(numerator: float, denominator: float) -> bool:
+    ratio = numerator / denominator
+    return abs(ratio - round(ratio)) < 1e-9 and round(ratio) >= 1
+
+
+def ad9371_link_problems(
+    *,
+    rx: dict[str, int] | None,
+    obs: dict[str, int] | None,
+    tx: dict[str, int] | None,
+    rx_sample_rate: int | float | None = None,
+    obs_sample_rate: int | float | None = None,
+    tx_sample_rate: int | float | None = None,
+    hs_clock: int | float | None = None,
+) -> list[str]:
+    """Why three link modes cannot run together on one AD9371.
+
+    Each link's mode is valid alone (see AD9371_RX_MODES, AD9371_OBS_MODES and
+    AD9371_TX_MODES); this applies the rules the device has across links
+    (MYKONOS_setupSerializers and MYKONOS_setupDeserializers). ``None`` for a
+    link means it is not used. The rate rules are applied only for the links
+    whose sample rate is given, the high-speed clock rules only when
+    ``hs_clock`` is given too.
+
+    Args:
+        rx: Primary receive framer mode (at least M and L), or None.
+        obs: Observation receive framer mode, or None.
+        tx: Transmit deframer mode, or None.
+        rx_sample_rate: Receive IQ rate in samples/s.
+        obs_sample_rate: Observation receive IQ rate in samples/s.
+        tx_sample_rate: Transmit IQ rate in samples/s.
+        hs_clock: High-speed clock in Hz (see ad9371_hs_clock).
+
+    Returns:
+        One sentence per broken rule; empty when the modes fit together.
+    """
+    problems = []
+    if rx and obs and rx["L"] + obs["L"] > AD9371_SERIALIZER_LANES:
+        problems.append(
+            f"RX ({rx['L']} lanes) and observation RX ({obs['L']} lanes) share "
+            f"{AD9371_SERIALIZER_LANES} serializer lanes"
+        )
+
+    rates = {}
+    for name, mode, sample_rate in (
+        ("RX", rx, rx_sample_rate),
+        ("observation RX", obs, obs_sample_rate),
+        ("TX", tx, tx_sample_rate),
+    ):
+        if mode is None or sample_rate is None:
+            continue
+        rate = ad9371_lane_rate(sample_rate, M=mode["M"], L=mode["L"])
+        rates[name] = rate
+        if not AD9371_LANE_RATE_MIN <= rate <= AD9371_LANE_RATE_MAX:
+            problems.append(
+                f"{name} lane rate {rate / 1e6:g} Mbps is outside "
+                f"{AD9371_LANE_RATE_MIN / 1e6:g} to "
+                f"{AD9371_LANE_RATE_MAX / 1e6:g} Mbps"
+            )
+
+    framer_rates = [rates[n] for n in ("RX", "observation RX") if n in rates]
+    if len(framer_rates) == 2 and not _whole_multiple(
+        max(framer_rates), min(framer_rates)
+    ):
+        problems.append(
+            f"RX ({rates['RX'] / 1e6:g} Mbps) and observation RX "
+            f"({rates['observation RX'] / 1e6:g} Mbps) lane rates are not "
+            "whole multiples of one another"
+        )
+
+    if hs_clock is not None:
+        if framer_rates:
+            fastest = max(framer_rates)
+            ratio = hs_clock / fastest
+            if not any(
+                abs(ratio - d) < 1e-9 for d in _HS_CLOCK_SERIALIZER_DIVIDERS
+            ):
+                problems.append(
+                    f"high-speed clock {hs_clock / 1e6:g} MHz is not 1, 2, 4 "
+                    f"or 8 times the fastest framer lane rate "
+                    f"{fastest / 1e6:g} Mbps"
+                )
+        if "TX" in rates and not _whole_multiple(hs_clock, rates["TX"]):
+            problems.append(
+                f"high-speed clock {hs_clock / 1e6:g} MHz is not a whole "
+                f"multiple of the TX lane rate {rates['TX'] / 1e6:g} Mbps"
+            )
+    return problems
+
+
+def ad9371_jesd_mode_combinations(
+    *,
+    rx_sample_rate: int | float | None = None,
+    obs_sample_rate: int | float | None = None,
+    tx_sample_rate: int | float | None = None,
+    hs_clock: int | float | None = None,
+    obs_optional: bool = False,
+) -> list[dict[str, dict[str, int] | None]]:
+    """Every RX, observation RX and TX mode combination one AD9371 runs.
+
+    Without rates this is what the framers and the deframer can be set to
+    together; with rates (and the high-speed clock) it is what a profile can
+    run. See ad9371_link_problems for the rules.
+
+    Args:
+        rx_sample_rate: Receive IQ rate in samples/s.
+        obs_sample_rate: Observation receive IQ rate in samples/s.
+        tx_sample_rate: Transmit IQ rate in samples/s.
+        hs_clock: High-speed clock in Hz (see ad9371_hs_clock).
+        obs_optional: Also list the combinations with the observation framer
+            off (``"obs": None``), which frees its lanes for RX.
+
+    Returns:
+        ``{"rx": mode, "obs": mode or None, "tx": mode}`` for each
+        combination, each mode a full JESD204B parameter set.
+    """
+
+    def distinct(modes: dict[str, dict[str, int]]) -> list[dict[str, int]]:
+        seen = {(m["M"], m["L"]): m for m in modes.values()}
+        return [seen[key] for key in sorted(seen, reverse=True)]
+
+    obs_modes: list[dict[str, int] | None] = [*distinct(AD9371_OBS_MODES)]
+    if obs_optional:
+        obs_modes.append(None)
+    combinations = []
+    for rx in distinct(AD9371_RX_MODES):
+        for obs in obs_modes:
+            for tx in distinct(AD9371_TX_MODES):
+                if not ad9371_link_problems(
+                    rx=rx,
+                    obs=obs,
+                    tx=tx,
+                    rx_sample_rate=rx_sample_rate,
+                    obs_sample_rate=obs_sample_rate,
+                    tx_sample_rate=tx_sample_rate,
+                    hs_clock=hs_clock,
+                ):
+                    combinations.append(
+                        {
+                            "rx": dict(rx),
+                            "obs": dict(obs) if obs else None,
+                            "tx": dict(tx),
+                        }
+                    )
+    return combinations
 
 
 def parse_ad9371_profile(profile_path: str | Path) -> dict[str, Any]:
