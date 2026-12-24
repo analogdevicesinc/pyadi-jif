@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 
 from adijif.utils import get_jesd_mode_from_params
 
@@ -11,6 +11,9 @@ from .ad9371_util import (
     AD9371_OBS_MODES,
     AD9371_RX_MODES,
     AD9371_TX_MODES,
+    ad9371_hs_clock,
+    ad9371_jesd_mode_combinations,
+    ad9371_link_problems,
     parse_ad9371_profile,
 )
 from .adrv9009 import adrv9009, adrv9009_rx, adrv9009_tx
@@ -208,11 +211,59 @@ class ad9371(adrv9009):
         self.dac = ad9371_tx(model, solver=self.solver)
         self.model = model
         self.profile_device_clock = 122_880_000
+        self.profile_hs_clock: Optional[float] = None
+
+    def _modes(self) -> Dict[str, Dict[str, int]]:
+        return {
+            name: {"M": path.M, "L": path.L}
+            for name, path in (
+                ("rx", self.adc),
+                ("obs", self.obs),
+                ("tx", self.dac),
+            )
+        }
+
+    def link_problems(self) -> List[str]:
+        """Why the three links cannot run together as configured.
+
+        The device's rules across links: RX and observation RX share four
+        serializer lanes, their lane rates must be whole multiples of one
+        another, and the lane rates must divide out of the profile's
+        high-speed clock (checked once a profile has been applied).
+
+        Returns:
+            One sentence per broken rule; empty when the links fit together.
+        """
+        return ad9371_link_problems(
+            **self._modes(),
+            rx_sample_rate=self.adc.sample_clock,
+            obs_sample_rate=self.obs.sample_clock,
+            tx_sample_rate=self.dac.sample_clock,
+            hs_clock=self.profile_hs_clock,
+        )
+
+    def jesd_mode_combinations(self) -> List[Dict]:
+        """Every RX, observation RX and TX mode combination the current rates run.
+
+        Returns:
+            ``{"rx": mode, "obs": mode, "tx": mode}`` for each combination.
+        """
+        return ad9371_jesd_mode_combinations(
+            rx_sample_rate=self.adc.sample_clock,
+            obs_sample_rate=self.obs.sample_clock,
+            tx_sample_rate=self.dac.sample_clock,
+            hs_clock=self.profile_hs_clock,
+        )
 
     def validate_config(self) -> None:
         self.adc.validate_config()
         self.obs.validate_config()
         self.dac.validate_config()
+        problems = self.link_problems()
+        if problems:
+            raise ValueError(
+                "AD9371 links cannot run together: " + "; ".join(problems)
+            )
 
     def _get_converters(self) -> List[converter]:
         return [self.adc, self.obs, self.dac]
@@ -300,3 +351,4 @@ class ad9371(adrv9009):
         self.obs._commit_profile(prepared[1], direction="obs")
         self.dac._commit_profile(prepared[2], direction="tx")
         self.profile_device_clock = 122_880_000
+        self.profile_hs_clock = ad9371_hs_clock(data["clocks"])

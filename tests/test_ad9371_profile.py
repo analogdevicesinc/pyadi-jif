@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 
 import adijif
-from adijif.converters.ad9371_util import parse_ad9371_profile
+from adijif.converters.ad9371_util import (
+    AD9371_OBS_MODES,
+    ad9371_jesd_mode_combinations,
+    ad9371_link_problems,
+    parse_ad9371_profile,
+)
 
 from .common import skip_solver
 
@@ -182,3 +187,169 @@ def test_ad9371_profile_solve():
     assert system.converter.adc.bit_clock == 4_915_200_000
     assert system.converter.obs.bit_clock == 4_915_200_000
     assert system.converter.dac.bit_clock == 4_915_200_000
+
+
+def _ml(mode):
+    return None if mode is None else (mode["M"], mode["L"])
+
+
+def test_ad9371_observation_modes_are_one_channel_on_up_to_two_lanes():
+    # MYKONOS_setupJesd204bObsRxFramer takes M=2 with L=1 or L=2 only.
+    assert {_ml(m) for m in AD9371_OBS_MODES.values()} == {(2, 1), (2, 2)}
+    model = adijif.ad9371()
+    with pytest.raises(Exception, match="No JESD mode found"):
+        model.apply_profile_settings(
+            str(PROFILES / "profile_TxBW100_ORxBW100_RxBW100.txt"),
+            rx_jesd=RX_JESD,
+            tx_jesd=TX_JESD,
+            obs_jesd={"M": 4, "L": 2, "S": 1, "Np": 16},
+        )
+
+
+def test_ad9371_mode_combinations_share_four_serializer_lanes():
+    combinations = ad9371_jesd_mode_combinations()
+    # RX M 2 or 4 on 1 or 2 lanes (4 lanes leave none for the observation
+    # framer), observation RX M=2 on 1 or 2 lanes, TX M 2 or 4 on 1, 2 or 4.
+    assert len(combinations) == 4 * 2 * 6
+    assert all(c["rx"]["L"] + c["obs"]["L"] <= 4 for c in combinations)
+    assert {"rx": (4, 2), "obs": (2, 2), "tx": (4, 4)} in [
+        {k: _ml(v) for k, v in c.items()} for c in combinations
+    ]
+    assert all(
+        c["rx"]["F"] == 2 * c["rx"]["M"] // c["rx"]["L"] for c in combinations
+    )
+
+    with_obs_off = ad9371_jesd_mode_combinations(obs_optional=True)
+    off = [c for c in with_obs_off if c["obs"] is None]
+    assert len(with_obs_off) == 48 + 36
+    assert {_ml(c["rx"]) for c in off} == {
+        (m, lanes) for m in (2, 4) for lanes in (1, 2, 4)
+    }
+
+
+@pytest.mark.parametrize(
+    ("filename", "rx", "obs", "tx"),
+    [
+        # 122.88 MSPS on every link, high-speed clock 4915.2 MHz
+        (
+            "profile_TxBW100_ORxBW100_RxBW100.txt",
+            {(4, 2), (2, 2), (2, 1)},
+            {(2, 2), (2, 1)},
+            {(4, 4), (4, 2), (2, 4), (2, 2), (2, 1)},
+        ),
+        # 245.76 MSPS observation RX and TX: one lane per converter pair at least
+        (
+            "profile_TxBW200_ORxBW200_RxBW100.txt",
+            {(4, 2), (2, 2), (2, 1)},
+            {(2, 2)},
+            {(4, 4), (2, 4), (2, 2)},
+        ),
+    ],
+)
+def test_ad9371_mode_combinations_of_a_profile(filename, rx, obs, tx):
+    model = adijif.ad9371()
+    model.apply_profile_settings(
+        str(PROFILES / filename),
+        rx_jesd=RX_JESD,
+        tx_jesd=TX_JESD,
+        obs_jesd=OBS_JESD,
+    )
+    assert model.profile_hs_clock == 4_915_200_000
+    assert model.link_problems() == []
+    combinations = model.jesd_mode_combinations()
+    assert {_ml(c["rx"]) for c in combinations} == rx
+    assert {_ml(c["obs"]) for c in combinations} == obs
+    assert {_ml(c["tx"]) for c in combinations} == tx
+    assert len(combinations) == len(rx) * len(obs) * len(tx)
+
+
+def test_ad9371_link_problems_name_the_broken_rule():
+    m42, m44, m22, m21 = (
+        {"M": 4, "L": 2},
+        {"M": 4, "L": 4},
+        {"M": 2, "L": 2},
+        {"M": 2, "L": 1},
+    )
+    assert ad9371_link_problems(rx=m42, obs=m22, tx=m44) == []
+
+    (lanes,) = ad9371_link_problems(rx=m44, obs=m22, tx=m44)
+    assert "share 4 serializer lanes" in lanes
+
+    # 245.76 MSPS on one lane is 9830.4 Mbps
+    (rate,) = ad9371_link_problems(
+        rx=m42, obs=m21, tx=m44, obs_sample_rate=245_760_000
+    )
+    assert "observation RX lane rate 9830.4 Mbps is outside" in rate
+
+    # 4915.2 and 3072 Mbps
+    (ratio,) = ad9371_link_problems(
+        rx=m42,
+        obs=m22,
+        tx=m44,
+        rx_sample_rate=122_880_000,
+        obs_sample_rate=153_600_000,
+    )
+    assert "not whole multiples of one another" in ratio
+
+    framer, deframer = ad9371_link_problems(
+        rx=m42,
+        obs=m22,
+        tx=m44,
+        rx_sample_rate=122_880_000,
+        obs_sample_rate=122_880_000,
+        tx_sample_rate=153_600_000,
+        hs_clock=3 * 4_915_200_000,
+    )
+    assert "not 1, 2, 4 or 8 times the fastest framer lane rate" in framer
+    assert "not a whole multiple of the TX lane rate" in deframer
+
+
+def test_ad9371_validate_config_applies_the_cross_link_rules():
+    model = adijif.ad9371()
+    model.apply_profile_settings(
+        str(PROFILES / "profile_TxBW100_ORxBW100_RxBW100.txt"),
+        rx_jesd={"M": 4, "L": 4, "S": 1, "Np": 16},
+        tx_jesd=TX_JESD,
+        obs_jesd=OBS_JESD,
+    )
+    with pytest.raises(ValueError, match="share 4 serializer lanes"):
+        model.validate_config()
+
+
+# What the ADRV9371 reference design builds from its make variables alone.
+REFERENCE_DESIGN_MODES = [
+    (rx, obs, tx)
+    for rx in ((4, 2), (2, 1))
+    for obs in ((2, 2), (2, 1))
+    for tx in ((4, 4), (2, 2))
+]
+
+
+@pytest.mark.parametrize(("rx", "obs", "tx"), REFERENCE_DESIGN_MODES)
+def test_ad9371_reference_design_modes_solve_on_zc706(rx, obs, tx):
+    skip_solver("CPLEX")
+
+    def jesd(mode):
+        return {"M": mode[0], "L": mode[1], "S": 1, "Np": 16}
+
+    system = adijif.system("ad9371", "ad9528", "xilinx", 122_880_000)
+    system.converter.apply_profile_settings(
+        str(PROFILES / "profile_TxBW100_ORxBW100_RxBW100.txt"),
+        rx_jesd=jesd(rx),
+        obs_jesd=jesd(obs),
+        tx_jesd=jesd(tx),
+    )
+    system.fpga.setup_by_dev_kit_name("zc706")
+    # The design clocks its link layers from clock generators fed by the
+    # reference clock, so that clock is not tied to the lane rate.
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    config = system.solve()
+    assert (
+        config["clock"]["output_clocks"]["AD9371_ref_clk"]["rate"]
+        == 122_880_000
+    )
+    for path, mode in (("adc", rx), ("obs", obs), ("dac", tx)):
+        link = getattr(system.converter, path)
+        assert (link.M, link.L) == mode
+        assert link.bit_clock == 122_880_000 * 20 * mode[0] // mode[1]
+        assert config[f"jesd_{path}"]["F"] == 2 * mode[0] // mode[1]
