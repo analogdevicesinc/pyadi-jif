@@ -8,9 +8,9 @@
 
     <title>FPGA Configuration &#8212; pyadi-jif v0.1.8 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=ee5f9556" />
+    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=081d7bdb" />
     <link rel="stylesheet" type="text/css" href="../../_static/css/style.css?v=632a43e7" />
-    <script async="async" src="../../_static/app.umd.js?v=caf7608a"></script>
+    <script async="async" src="../../_static/app.umd.js?v=6d6e615b"></script>
     <link rel="icon" href="../../_static/favicon.png"/>
     <link rel="index" title="Index" href="../../genindex/" />
     <link rel="search" title="Search" href="../../search/" />
@@ -222,7 +222,7 @@ Content on this topic
             
   <section id="fpga-configuration">
 <h1>FPGA Configuration<a class="headerlink" href="#fpga-configuration" title="Link to this heading"></a></h1>
-<p>FPGA clock models focus upon the PLLs inside different FPGA variants that drive different transceivers which connect to data converters. Currently, only specific Xilinx FPGA models are supported, but more are planned. However, the configurations determined by <strong>pyadi-jif</strong> are in the context of the <a class="icon link reference external" href="https://wiki.analog.com/resources/tools-software/linux-drivers/jesd204/jesd204-fsm-framework" target="_blank">ADI JESD Interface Framework</a> and their related HDL cores. This is important since IP from different vendors have different supported modes.</p>
+<p>FPGA clock models focus upon the PLLs inside different FPGA variants that drive different transceivers which connect to data converters. Currently, only specific Xilinx FPGA models are supported, but more are planned. However, the configurations determined by <strong>pyadi-jif</strong> are in the context of the <a class="icon dokuwiki reference external" href="https://wiki.analog.com/resources/tools-software/linux-drivers/jesd204/jesd204-fsm-framework" target="_blank">ADI JESD Interface Framework</a> and their related HDL cores. This is important since IP from different vendors have different supported modes.</p>
 <p>The FPGA models are similar to converter models but they require converter objects to be passed to them for configuration. From the converter objects the FPGA classes can derive the dependent clocks and JESD configuration. Due to this limitation, FPGA classes cannot be used standalone like data converter or clock chip classes.</p>
 <p>The second primary limitation is that the FPGA hardware model must be known and set beforehand. The FPGA hardware model determines clock ranges, internal PLL limits, and transceiver constraints. Since these can vary widely, making the internal solvers directly determine supported FPGAs would be a very burdensome task. However, <strong>pyadi-jif</strong> could be called in a loop to validate against different FPGA hardware models.</p>
 <p>!!! note “<strong>pyadi-jif</strong> is not endorsed or verified by Xilinx or Intel”</p>
@@ -261,7 +261,7 @@ Content on this topic
 <span class="n">sys</span><span class="o">.</span><span class="n">fpga</span><span class="o">.</span><span class="n">force_qpll</span> <span class="o">=</span> <span class="mi">0</span>
 </pre></div>
 </div>
-<p>The solver tries to use the CPLL since it is more flexible architecturally. For more detail on the 7000 Series PLL architecture consult <a class="icon link reference external" href="https://www.xilinx.com/support/documentation/user_guides/ug476_7Series_Transceivers.pdf" target="_blank">ug476</a>.</p>
+<p>The solver tries to use the CPLL since it is more flexible architecturally. For more detail on the 7000 Series PLL architecture consult <a class="icon xilinx reference external" href="https://www.xilinx.com/support/documentation/user_guides/ug476_7Series_Transceivers.pdf" target="_blank">ug476</a>.</p>
 </section>
 <section id="line-rate-limits">
 <h3>Line-rate limits<a class="headerlink" href="#line-rate-limits" title="Link to this heading"></a></h3>
@@ -343,7 +343,7 @@ specific PLL use <code class="docutils literal notranslate"><span class="pre">fo
 </section>
 <section id="example-usage">
 <h2>Example usage<a class="headerlink" href="#example-usage" title="Link to this heading"></a></h2>
-<p>As mentioned the FPGA classes can not be used standalone. Therefore, the system class must be used when interfacing with the solvers. Below is a simple example based around using the <a class="icon link reference external" href="https://www.analog.com/en/resources/evaluation-hardware-and-software/evaluation-boards-kits/eval-ad-fmcdaq2-ebz.html" target="_blank">AD-FMCDAQ2-EBZ</a> and a Xilinx ZC706.</p>
+<p>As mentioned the FPGA classes can not be used standalone. Therefore, the system class must be used when interfacing with the solvers. Below is a simple example based around using the <a class="icon adi reference external" href="https://www.analog.com/en/resources/evaluation-hardware-and-software/evaluation-boards-kits/eval-ad-fmcdaq2-ebz.html" target="_blank">AD-FMCDAQ2-EBZ</a> and a Xilinx ZC706.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">adijif</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pprint</span>
 <span class="c1"># Create instance of system class with desired parts</span>

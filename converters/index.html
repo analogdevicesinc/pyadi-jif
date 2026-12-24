@@ -8,9 +8,9 @@
 
     <title>Data converters &#8212; pyadi-jif v0.1.8 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=ee5f9556" />
+    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=081d7bdb" />
     <link rel="stylesheet" type="text/css" href="../_static/css/style.css?v=632a43e7" />
-    <script async="async" src="../_static/app.umd.js?v=caf7608a"></script>
+    <script async="async" src="../_static/app.umd.js?v=6d6e615b"></script>
     <link rel="icon" href="../_static/favicon.png"/>
     <link rel="index" title="Index" href="../genindex/" />
     <link rel="search" title="Search" href="../search/" />
@@ -223,13 +223,13 @@ Content on this topic
 <p>Four types of data converters are supported: ADCs, DACs, transceivers, and ADC/DAC combinations. However, fundamentally from a clocking perspective, it does not matter if a component is a DAC or ADC, and integrated parts like transceivers only have more constraints. It is also possible to connect multiple converters into the same system and jointly present these requirements to clock chips and FPGAs also in the system.</p>
 <section id="clocking-architectures">
 <h2>Clocking architectures<a class="headerlink" href="#clocking-architectures" title="Link to this heading"></a></h2>
-<p><strong>pyadi-jif</strong> supports both direct clocking and on-board PLL generation for different converters. Assuming the desired parts support those features. Usually, an external clock generation source, like a PLL, is used to have better phase noise performance. However, routing faster clocks can be challenging above 10 GHz. If a part does support both options (like the <a class="icon link reference external" href="https://www.analog.com/en/products/ad9081.html" target="_blank">AD9081</a>) the internal solver does not look across both options. One mode must be selected before the solver is called. If both options are available the internal PLL is used by default. This is set through the property <strong>clocking_option</strong>.</p>
+<p><strong>pyadi-jif</strong> supports both direct clocking and on-board PLL generation for different converters. Assuming the desired parts support those features. Usually, an external clock generation source, like a PLL, is used to have better phase noise performance. However, routing faster clocks can be challenging above 10 GHz. If a part does support both options (like the <a class="icon adi reference external" href="https://www.analog.com/en/products/ad9081.html" target="_blank">AD9081</a>) the internal solver does not look across both options. One mode must be selected before the solver is called. If both options are available the internal PLL is used by default. This is set through the property <strong>clocking_option</strong>.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">sys</span> <span class="o">=</span> <span class="n">adijif</span><span class="o">.</span><span class="n">system</span><span class="p">(</span><span class="s2">"ad9081_rx"</span><span class="p">,</span> <span class="s2">"hmc7044"</span><span class="p">,</span> <span class="s2">"xilinx"</span><span class="p">,</span> <span class="n">vcxo</span><span class="p">)</span>
 <span class="c1"># Enable internal PLL</span>
 <span class="n">sys</span><span class="o">.</span><span class="n">converter</span><span class="o">.</span><span class="n">clocking_option</span> <span class="o">=</span> <span class="s2">"direct"</span>
 </pre></div>
 </div>
-<p>Below is a diagram of the <a class="icon link reference external" href="https://www.analog.com/en/products/ad9081.html" target="_blank">AD9081</a> internal clock generation PLL. <strong>pyadi-jif</strong> determines the necessary input clock (CLOCK RECEIVER) and dividers (D,M,N,R,L) for a given data rate specification.</p>
+<p>Below is a diagram of the <a class="icon adi reference external" href="https://www.analog.com/en/products/ad9081.html" target="_blank">AD9081</a> internal clock generation PLL. <strong>pyadi-jif</strong> determines the necessary input clock (CLOCK RECEIVER) and dividers (D,M,N,R,L) for a given data rate specification.</p>
 <p><img alt="AD9081 PLL" src="../_images/ad9081_pll.svg" /></p>
 </section>
 <section id="configuring-converters">
@@ -257,7 +257,7 @@ Content on this topic
 </section>
 <section id="nested-converters">
 <h2>Nested converters<a class="headerlink" href="#nested-converters" title="Link to this heading"></a></h2>
-<p>For devices with both ADCs and DACs like transceivers or mixed-signal front-ends, nested models are used that model both ADC and DAC paths together. This is important since they can share a common device clock or reference clock but have different JESD link configurations. <a class="icon link reference external" href="https://www.analog.com/en/products/ad9081.html" target="_blank">AD9081</a> is an example of a part that has such an implementation. AD9081 also has RX or TX only models.</p>
+<p>For devices with both ADCs and DACs like transceivers or mixed-signal front-ends, nested models are used that model both ADC and DAC paths together. This is important since they can share a common device clock or reference clock but have different JESD link configurations. <a class="icon adi reference external" href="https://www.analog.com/en/products/ad9081.html" target="_blank">AD9081</a> is an example of a part that has such an implementation. AD9081 also has RX or TX only models.</p>
 <p>When using a nested converter model there are sub-properties <strong>adc</strong> and <strong>dac</strong> which handle the individual configurations. When the solver is called the cross configurations are validated first then possible clocking configurations are explored. Below is an example of this type of converter model in use:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Set up system model with nested AD9081 model</span>
 <span class="n">sys</span> <span class="o">=</span> <span class="n">adijif</span><span class="o">.</span><span class="n">system</span><span class="p">(</span><span class="s2">"ad9081"</span><span class="p">,</span> <span class="s2">"hmc7044"</span><span class="p">,</span> <span class="s2">"xilinx"</span><span class="p">,</span> <span class="mi">125000000</span><span class="p">)</span>

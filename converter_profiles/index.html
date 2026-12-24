@@ -8,9 +8,9 @@
 
     <title>Using externally generated converter profiles &#8212; pyadi-jif v0.1.8 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=ee5f9556" />
+    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=081d7bdb" />
     <link rel="stylesheet" type="text/css" href="../_static/css/style.css?v=632a43e7" />
-    <script async="async" src="../_static/app.umd.js?v=caf7608a"></script>
+    <script async="async" src="../_static/app.umd.js?v=6d6e615b"></script>
     <link rel="icon" href="../_static/favicon.png"/>
     <link rel="index" title="Index" href="../genindex/" />
     <link rel="search" title="Search" href="../search/" />
@@ -108,7 +108,10 @@
 <li><a class="reference internal" href="#configure-and-solve">Configure and solve</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#ad9371-profiles">AD9371 profiles</a></li>
+<li><a class="reference internal" href="#ad9371-profiles">AD9371 profiles</a><ul>
+<li><a class="reference internal" href="#jesd204b-modes-across-the-three-links">JESD204B modes across the three links</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#final-consistency-checklist">Final consistency checklist</a></li>
 </ul>
 </li>
@@ -310,7 +313,7 @@ Content on this topic
 </pre></div>
 </div>
 <p>In particular, check the device clock, baseband sample rate, lane rate, JESD204 class, lane count, converter count, samples per frame, and sample width. A mismatch usually means the wrong JSON artifact or converter direction was selected.</p>
-<p>A complete repository example is available in <a class="icon link reference external" href="https://github.com/analogdevicesinc/pyadi-jif/blob/main/examples/ad9084_rx_ebz_profile.py" target="_blank"><code class="docutils literal notranslate"><span class="pre">examples/ad9084_rx_ebz_profile.py</span></code></a>.</p>
+<p>A complete repository example is available in <a class="icon git reference external" href="https://github.com/analogdevicesinc/pyadi-jif/blob/main/examples/ad9084_rx_ebz_profile.py" target="_blank"><code class="docutils literal notranslate"><span class="pre">examples/ad9084_rx_ebz_profile.py</span></code></a>.</p>
 </section>
 </section>
 <section id="adrv9009-tes-profiles">
@@ -367,12 +370,12 @@ Content on this topic
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TX lane rate: </span><span class="si">{</span><span class="n">system</span><span class="o">.</span><span class="n">converter</span><span class="o">.</span><span class="n">dac</span><span class="o">.</span><span class="n">bit_clock</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e9</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2"> Gb/s"</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>The corresponding repository example, including the mapping from device-tree profile fields to total decimation and interpolation, is <a class="icon link reference external" href="https://github.com/analogdevicesinc/pyadi-jif/blob/main/examples/adrv9009_pcbz_example.py" target="_blank"><code class="docutils literal notranslate"><span class="pre">examples/adrv9009_pcbz_example.py</span></code></a>.</p>
+<p>The corresponding repository example, including the mapping from device-tree profile fields to total decimation and interpolation, is <a class="icon git reference external" href="https://github.com/analogdevicesinc/pyadi-jif/blob/main/examples/adrv9009_pcbz_example.py" target="_blank"><code class="docutils literal notranslate"><span class="pre">examples/adrv9009_pcbz_example.py</span></code></a>.</p>
 </section>
 </section>
 <section id="ad9371-profiles">
 <span id="id3"></span><h2>AD9371 profiles<a class="headerlink" href="#ad9371-profiles" title="Link to this heading"></a></h2>
-<p>AD9371 profile files from the <a class="icon link reference external" href="https://github.com/analogdevicesinc/iio-oscilloscope/tree/main/filters/ad9371_5" target="_blank">iio-oscilloscope <code class="docutils literal notranslate"><span class="pre">ad9371_5</span></code> profile collection</a> can be loaded directly. The parser requires Mykonos profile version 0 and validates the profile device clock plus the primary RX, observation RX, and TX datapath rate/factor pairs before changing model state. The combined model exposes and solves all three links as <code class="docutils literal notranslate"><span class="pre">adc</span></code>, <code class="docutils literal notranslate"><span class="pre">obs</span></code>, and <code class="docutils literal notranslate"><span class="pre">dac</span></code>.</p>
+<p>AD9371 profile files from the <a class="icon git reference external" href="https://github.com/analogdevicesinc/iio-oscilloscope/tree/main/filters/ad9371_5" target="_blank">iio-oscilloscope <code class="docutils literal notranslate"><span class="pre">ad9371_5</span></code> profile collection</a> can be loaded directly. The parser requires Mykonos profile version 0 and validates the profile device clock plus the primary RX, observation RX, and TX datapath rate/factor pairs before changing model state. The combined model exposes and solves all three links as <code class="docutils literal notranslate"><span class="pre">adc</span></code>, <code class="docutils literal notranslate"><span class="pre">obs</span></code>, and <code class="docutils literal notranslate"><span class="pre">dac</span></code>.</p>
 <p>The files do not carry JESD framing. pyadi-jif therefore uses the ADI Mykonos transport semantics: JESD204B subclass 1, <code class="docutils literal notranslate"><span class="pre">N=14</span></code>, <code class="docutils literal notranslate"><span class="pre">Np=16</span></code>, <code class="docutils literal notranslate"><span class="pre">CS=2</span></code>, <code class="docutils literal notranslate"><span class="pre">S=1</span></code>, <code class="docutils literal notranslate"><span class="pre">K=32</span></code>, and an AD9371 lane-rate range of 614.4 Mb/s through 6.144 Gb/s. The three links share one physical SYSREF domain. The Linux JESD-FSM target’s 78.125 kHz maximum pulsed-SYSREF setting is exported as device metadata because AD9528 programs that provider separately from ordinary output-divider clocks.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">adijif</span>
 
@@ -389,6 +392,28 @@ Content on this topic
 </div>
 <p>For this profile, the model applies a 122.88 MHz primary RX rate, a 245.76 MHz TX rate, a 122.88 MHz AD9371 device clock, RX decimation of 10, and TX interpolation of 2. The JESD arguments are explicit because the profile configures the transceiver datapaths but does not encode the FPGA HDL transport framing.</p>
 <p>Use <code class="docutils literal notranslate"><span class="pre">adijif.ad9371_rx</span></code>, <code class="docutils literal notranslate"><span class="pre">adijif.ad9371_obs</span></code>, or <code class="docutils literal notranslate"><span class="pre">adijif.ad9371_tx</span></code> for a single direction. A malformed file, a profile for another device, or a profile missing any of the <code class="docutils literal notranslate"><span class="pre">clocks</span></code>, <code class="docutils literal notranslate"><span class="pre">rx</span></code>, <code class="docutils literal notranslate"><span class="pre">obs</span></code>, or <code class="docutils literal notranslate"><span class="pre">tx</span></code> sections is rejected before model state is changed.</p>
+<section id="jesd204b-modes-across-the-three-links">
+<h3>JESD204B modes across the three links<a class="headerlink" href="#jesd204b-modes-across-the-three-links" title="Link to this heading"></a></h3>
+<p>Each link has its own mode table: the primary RX framer and the TX deframer take <code class="docutils literal notranslate"><span class="pre">M</span></code> of 2 or 4 on 1, 2 or 4 lanes; the observation RX framer carries one complex channel (<code class="docutils literal notranslate"><span class="pre">M=2</span></code>) on 1 or 2 lanes. The device then has rules across the links, which <code class="docutils literal notranslate"><span class="pre">validate_config</span></code> (and so <code class="docutils literal notranslate"><span class="pre">system.solve</span></code>) applies:</p>
+<ul class="simple">
+<li><p>the RX and observation RX framers share the four serializer lanes, so their lane counts add up to at most 4;</p></li>
+<li><p>the RX and observation RX lane rates are whole multiples of one another;</p></li>
+<li><p>the profile’s high-speed clock (clock PLL VCO over its divider) is 1, 2, 4 or 8 times the faster framer lane rate and a whole multiple of the TX lane rate.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">ad9371.link_problems()</span></code> says which rule a configuration breaks, and <code class="docutils literal notranslate"><span class="pre">ad9371.jesd_mode_combinations()</span></code> lists every RX, observation RX and TX mode combination the applied profile can run. Without a profile, <code class="docutils literal notranslate"><span class="pre">adijif.converters.ad9371_util.ad9371_jesd_mode_combinations()</span></code> lists the 48 combinations the framers and the deframer can be set to together (84 with <code class="docutils literal notranslate"><span class="pre">obs_optional=True</span></code>, which adds the ones with the observation framer off).</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">model</span> <span class="o">=</span> <span class="n">adijif</span><span class="o">.</span><span class="n">ad9371</span><span class="p">()</span>
+<span class="n">model</span><span class="o">.</span><span class="n">apply_profile_settings</span><span class="p">(</span>
+    <span class="s2">"profile_TxBW200_ORxBW200_RxBW100.txt"</span><span class="p">,</span>
+    <span class="n">rx_jesd</span><span class="o">=</span><span class="p">{</span><span class="s2">"M"</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"L"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"Np"</span><span class="p">:</span> <span class="mi">16</span><span class="p">},</span>
+    <span class="n">obs_jesd</span><span class="o">=</span><span class="p">{</span><span class="s2">"M"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"L"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"Np"</span><span class="p">:</span> <span class="mi">16</span><span class="p">},</span>
+    <span class="n">tx_jesd</span><span class="o">=</span><span class="p">{</span><span class="s2">"M"</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"L"</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"S"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"Np"</span><span class="p">:</span> <span class="mi">16</span><span class="p">},</span>
+<span class="p">)</span>
+<span class="k">for</span> <span class="n">combination</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">jesd_mode_combinations</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">({</span><span class="n">link</span><span class="p">:</span> <span class="p">(</span><span class="n">mode</span><span class="p">[</span><span class="s2">"M"</span><span class="p">],</span> <span class="n">mode</span><span class="p">[</span><span class="s2">"L"</span><span class="p">])</span> <span class="k">for</span> <span class="n">link</span><span class="p">,</span> <span class="n">mode</span> <span class="ow">in</span> <span class="n">combination</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>
+</pre></div>
+</div>
+<p>Which of these an FPGA design supports is a separate question: the ADRV9371 reference design fixes <code class="docutils literal notranslate"><span class="pre">M</span></code> and <code class="docutils literal notranslate"><span class="pre">L</span></code> of each link when it is built. On a 7-series carrier such as the ZC706 that design clocks its link layers from clock generators, so set <code class="docutils literal notranslate"><span class="pre">system.fpga.ref_clock_constraint</span> <span class="pre">=</span> <span class="pre">&quot;Unconstrained&quot;</span></code> when solving a mode whose lane rate is not 40 times the 122.88 MHz reference clock.</p>
+</section>
 </section>
 <section id="final-consistency-checklist">
 <h2>Final consistency checklist<a class="headerlink" href="#final-consistency-checklist" title="Link to this heading"></a></h2>

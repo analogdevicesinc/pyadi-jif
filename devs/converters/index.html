@@ -8,9 +8,9 @@
 
     <title>Converter Reference &#8212; pyadi-jif v0.1.8 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8e8a900e" />
-    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=ee5f9556" />
+    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=081d7bdb" />
     <link rel="stylesheet" type="text/css" href="../../_static/css/style.css?v=632a43e7" />
-    <script async="async" src="../../_static/app.umd.js?v=caf7608a"></script>
+    <script async="async" src="../../_static/app.umd.js?v=6d6e615b"></script>
     <link rel="icon" href="../../_static/favicon.png"/>
     <link rel="index" title="Index" href="../../genindex/" />
     <link rel="search" title="Search" href="../../search/" />
@@ -157,6 +157,8 @@
 <li><a class="reference internal" href="#adijif.converters.ad9371.ad9371.get_config"><code class="docutils literal notranslate"><span class="pre">ad9371.get_config()</span></code></a></li>
 <li><a class="reference internal" href="#adijif.converters.ad9371.ad9371.get_required_clock_names"><code class="docutils literal notranslate"><span class="pre">ad9371.get_required_clock_names()</span></code></a></li>
 <li><a class="reference internal" href="#adijif.converters.ad9371.ad9371.get_required_clocks"><code class="docutils literal notranslate"><span class="pre">ad9371.get_required_clocks()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.converters.ad9371.ad9371.jesd_mode_combinations"><code class="docutils literal notranslate"><span class="pre">ad9371.jesd_mode_combinations()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.converters.ad9371.ad9371.link_problems"><code class="docutils literal notranslate"><span class="pre">ad9371.link_problems()</span></code></a></li>
 <li><a class="reference internal" href="#adijif.converters.ad9371.ad9371.validate_config"><code class="docutils literal notranslate"><span class="pre">ad9371.validate_config()</span></code></a></li>
 </ul>
 </li>
@@ -816,6 +818,30 @@ get_required_clocks</p>
 </dd>
 <dt>Raises:</dt><dd><p>Exception: Invalid relation of rates between RX and TX
 AssertionError: Gekko called</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.converters.ad9371.ad9371.jesd_mode_combinations">
+<span class="sig-name descname"><span class="pre">jesd_mode_combinations</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Dict</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#adijif.converters.ad9371.ad9371.jesd_mode_combinations" title="Link to this definition"></a></dt>
+<dd><p>Every RX, observation RX and TX mode combination the current rates run.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p><code class="docutils literal notranslate"><span class="pre">{&quot;rx&quot;:</span> <span class="pre">mode,</span> <span class="pre">&quot;obs&quot;:</span> <span class="pre">mode,</span> <span class="pre">&quot;tx&quot;:</span> <span class="pre">mode}</span></code> for each combination.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.converters.ad9371.ad9371.link_problems">
+<span class="sig-name descname"><span class="pre">link_problems</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#adijif.converters.ad9371.ad9371.link_problems" title="Link to this definition"></a></dt>
+<dd><p>Why the three links cannot run together as configured.</p>
+<p>The device’s rules across links: RX and observation RX share four
+serializer lanes, their lane rates must be whole multiples of one
+another, and the lane rates must divide out of the profile’s
+high-speed clock (checked once a profile has been applied).</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>One sentence per broken rule; empty when the links fit together.</p>
 </dd>
 </dl>
 </dd></dl>
