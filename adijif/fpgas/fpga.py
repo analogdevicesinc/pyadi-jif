@@ -9,33 +9,40 @@ from adijif.gekko_trans import gekko_translation
 from adijif.solvers import CpoSolveResult
 
 
-def _freeze_setting(value: Any) -> Any:
+def _freeze_setting(value: Any, selection: bool = False) -> Any:
     """Copy a setting into a value that can be compared later.
 
-    Lists and dicts are copied, so a later change in place is seen. The
-    entries of a dict are put in an order that does not depend on the
-    order they were added in. A converter object used as key is compared
-    by identity: another object of the same part is another link.
+    Lists and dicts are copied, so a later change in place is seen. A dict
+    becomes a set of its entries: neither the order they were added in nor
+    the address of a key has a part in it, so the copy of a frozen dict
+    still equals what the copied setting freezes to. A converter object
+    used as key is compared by identity: another object of the same part
+    is another link.
 
     Args:
         value (Any): Value of a setting: a scalar, a list or tuple, or a
             dict keyed by converter objects.
+        selection (bool): The setting is a selection: one item, or a list
+            of items of which the order says nothing. One item is then
+            frozen as a list of one, and a list in sorted order. A
+            repeated item still counts; None stays None.
 
     Returns:
-        Any: The scalar itself, or nested tuples for a list, tuple or dict.
+        Any: The scalar itself, nested tuples for a list or tuple, a
+        frozenset of (key, value) pairs for a dict.
     """
     if isinstance(value, dict):
-        entries = sorted(
-            value.items(),
-            key=lambda item: (
-                (0, str(id(item[0])))
-                if isinstance(item[0], conv)
-                else (1, repr(item[0]))
-            ),
+        return frozenset(
+            (key, _freeze_setting(item, selection))
+            for key, item in value.items()
         )
-        return tuple((key, _freeze_setting(item)) for key, item in entries)
     if isinstance(value, (list, tuple)):
-        return tuple(_freeze_setting(item) for item in value)
+        items = tuple(_freeze_setting(item) for item in value)
+        if selection:
+            items = tuple(sorted(items, key=repr))
+        return items
+    if selection and value is not None:
+        return (value,)
     return value
 
 
@@ -51,20 +58,48 @@ class fpga(core, gekko_translation, metaclass=ABCMeta):
     """Names of the attributes that are read while the solver model is
     built. FPGA classes list theirs; see :meth:`_configuration_signature`."""
 
-    def _configuration_signature(self) -> tuple:
+    def _configuration_signature(
+        self, links: Optional[List[conv]] = None
+    ) -> tuple:
         """Snapshot of the settings the solver model is built from.
 
         The system compares it on every solve and rebuilds the model when
         it differs from the one of the solve before, so that a setting
-        changed between two solves is applied and checked.
+        changed between two solves is applied and checked. Two snapshots
+        are meant to be equal when the build makes the same model from
+        both, whatever form a setting was given in.
+
+        Args:
+            links (List[conv]): Converter object of every link of the
+                system, in the order the model is built in. With them a
+                setting given per converter is read as the build reads
+                it. Signatures taken with and without links do not
+                compare.
 
         Returns:
             tuple: Name and value of every attribute in ``_model_settings``.
         """
         return tuple(
-            (name, _freeze_setting(getattr(self, name)))
+            (name, self._freeze_model_setting(name, links))
             for name in self._model_settings
         )
+
+    def _freeze_model_setting(
+        self, name: str, links: Optional[List[conv]] = None
+    ) -> Any:
+        """Freeze one setting for :meth:`_configuration_signature`.
+
+        FPGA classes override this for the settings whose forms they know.
+
+        Args:
+            name (str): Name of the setting (attribute of this object).
+            links (List[conv]): Converter object of every link of the
+                system, when known.
+
+        Returns:
+            Any: Value that compares equal to that of an equal setting.
+        """
+        return _freeze_setting(getattr(self, name))
 
     def _check_link_settings(self, links: List[conv]) -> None:
         """Check the per-converter settings against the links of a system.

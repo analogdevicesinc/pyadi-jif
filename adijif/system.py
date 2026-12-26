@@ -649,11 +649,7 @@ class system(SystemPLL, system_draw):
             else None
             for conv in converters
         )
-        fpga_signature = (
-            self.fpga._configuration_signature()
-            if hasattr(self.fpga, "_configuration_signature")
-            else None
-        )
+        fpga_signature = self._fpga_configuration_signature()
         if self._initialized and (
             signature != getattr(self, "_converter_signature", signature)
             or fpga_signature
@@ -662,6 +658,37 @@ class system(SystemPLL, system_draw):
             self._model_reset()
         self._converter_signature = signature
         self._fpga_signature = fpga_signature
+
+    def _links(self) -> List[convc]:
+        """List the converter object of every link, in build order.
+
+        Returns:
+            List[convc]: The converters of the system, with a part that
+            has several links replaced by its sub-converters.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        links: List[convc] = []
+        for conv in converters:
+            if conv._nested:
+                links += [getattr(conv, name) for name in conv._nested]
+            else:
+                links.append(conv)
+        return links
+
+    def _fpga_configuration_signature(self) -> Optional[tuple]:
+        """Snapshot of the FPGA settings as the model build reads them.
+
+        Returns:
+            Optional[tuple]: Signature of ``self.fpga`` for the links of
+            this system, or None for an FPGA object that has none.
+        """
+        if not hasattr(self.fpga, "_configuration_signature"):
+            return None
+        return self.fpga._configuration_signature(self._links())
 
     def initialize(self, out_clock_constraints: dict = None) -> ClocksBundle:
         """Wire all inter-component clock constraints into the solver model.
@@ -765,13 +792,7 @@ class system(SystemPLL, system_draw):
             # A per-converter FPGA setting keyed by anything but a link of
             # this system would be ignored by every link. Checked before
             # anything is written to the model.
-            links: List[convc] = []
-            for conv in convs:
-                if conv._nested:
-                    links += [getattr(conv, name) for name in conv._nested]
-                else:
-                    links.append(conv)
-            self.fpga._check_link_settings(links)
+            self.fpga._check_link_settings(self._links())
 
             # Setup clock chip
             self.clock.setup_constraints(self.vcxo)

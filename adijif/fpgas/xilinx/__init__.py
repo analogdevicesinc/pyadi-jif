@@ -13,6 +13,7 @@ from ...solvers import (
     GKVariable,
 )
 from ..carriers import get_carrier, list_carriers
+from ..fpga import _freeze_setting
 from .bf import CPLLConfigurationError, xilinx_bf
 from .sevenseries import SevenSeries as SSTransceiver
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
@@ -274,16 +275,31 @@ class xilinx(xilinx_bf, xilinx_draw):
         the solver every rate the transceiver has. See the qpll_clkout_rate
         property """
 
-    _per_converter_settings = (
-        "force_cpll",
-        "force_qpll",
-        "force_qpll1",
-        "disable_qpll1",
+    _per_converter_settings = {
+        "force_cpll": False,
+        "force_qpll": False,
+        "force_qpll1": False,
+        "disable_qpll1": False,
+        "sys_clk_select": None,
+        "qpll_clkout_rate": None,
+    }
+    """ Settings that take a {converter: value} dict in which a link may be
+        left out, each with the value such a link gets: the one that pins
+        nothing. out_clk_select is not one: its dict names every link """
+
+    _selection_settings = (
+        "out_clk_select",
+        "device_clock_source",
         "sys_clk_select",
         "qpll_clkout_rate",
     )
-    """ Settings that take a {converter: value} dict in which a link may be
-        left out. out_clk_select is not one: its dict names every link """
+    """ Settings that take one item or a list of items to choose from. The
+        build tests what is in the list and how long it is, never the
+        order, and reads one item as a list of one """
+
+    _link_not_named = "<link not named>"
+    """ Stands in the signature for a link that an out_clk_select dict
+        leaves out """
 
     _model_settings = (
         # Set by setup_by_dev_kit_name
@@ -315,7 +331,8 @@ class xilinx(xilinx_bf, xilinx_draw):
     """Every setting that is read while the solver model is built, by the
     system (name, lane count, link keys) and by this class. A system
     rebuilds its model when one of them changes between two solves. A
-    setting the build starts to read has to be added here.
+    setting the build starts to read has to be added here, and to
+    _selection_settings when it is a selection.
     requires_separate_link_layer_out_clock is listed although the build
     does not read it at present: the system asks for a separate link
     layer output clock for every link."""
@@ -912,25 +929,70 @@ class xilinx(xilinx_bf, xilinx_draw):
             if isinstance(value, dict):
                 self._check_converter_keys(name, value, links)
 
-    def _get_for_converter(
-        self, name: str, converter: conv, default: Any = None
-    ) -> Any:
+    def _get_for_converter(self, name: str, converter: conv) -> Any:
         """Get a setting that can be given per converter, for one converter.
 
         Args:
-            name (str): Name of the setting (attribute of this object).
+            name (str): Name of the setting: one of the names in
+                _per_converter_settings.
             converter (conv): Converter object connected to FPGA
-            default (Any): Value for a converter the dict leaves out.
 
         Returns:
             Any: The setting itself when it is not a dict, else the entry
-                of the converter or the default.
+                of the converter. A converter the dict leaves out gets the
+                value _per_converter_settings has for the setting.
         """
         value = getattr(self, name)
         if not isinstance(value, dict):
             return value
         self._check_converter_keys(name, value)
-        return value.get(converter, default)
+        return value.get(converter, self._per_converter_settings[name])
+
+    def _freeze_model_setting(
+        self, name: str, links: Optional[List[conv]] = None
+    ) -> Any:
+        """Freeze one setting for the configuration signature.
+
+        A selection is frozen without the order of its list, and one item
+        as a list of one. With the links of the system known, a setting
+        that can be given per converter is frozen as what each link gets
+        from it, which is how the build reads it: ``False``, ``{}`` and
+        ``{converter: False}`` are then the same force flag. The keys that
+        are no link are kept next to that: where a link may be left out,
+        the build refuses such a key whatever its value.
+
+        Args:
+            name (str): Name of the setting (attribute of this object).
+            links (List[conv]): Converter object of every link of the
+                system, when known.
+
+        Returns:
+            Any: Value that compares equal to that of a setting the build
+            makes the same model from.
+        """
+        value = getattr(self, name)
+        selection = name in self._selection_settings
+        if name in self._per_converter_settings:
+            left_out = self._per_converter_settings[name]
+        elif name == "out_clk_select":
+            left_out = self._link_not_named
+        else:
+            return _freeze_setting(value, selection)
+        if links is None:
+            return _freeze_setting(value, selection)
+
+        if not isinstance(value, dict):
+            frozen = _freeze_setting(value, selection)
+            return tuple(frozen for _ in links), frozenset()
+        return (
+            tuple(
+                _freeze_setting(value.get(link, left_out), selection)
+                for link in links
+            ),
+            frozenset(
+                key for key in value if not any(key is link for link in links)
+            ),
+        )
 
     def _get_pll_pins(
         self, converter: conv
@@ -958,7 +1020,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         available = [pll for pll in names if pll.upper() in transceiver.plls]
 
         force = {
-            pll: self._get_for_converter("force_" + pll, converter, False)
+            pll: self._get_for_converter("force_" + pll, converter)
             for pll in names
         }
 
@@ -987,7 +1049,7 @@ class xilinx(xilinx_bf, xilinx_draw):
                     + f"available on {self.transceiver_type}, which has "
                     + f"{[names[pll] for pll in available]}"
                 )
-        if self._get_for_converter("disable_qpll1", converter, False):
+        if self._get_for_converter("disable_qpll1", converter):
             if allowed == ["qpll1"]:
                 raise ValueError(
                     f"sys_clk_select {select} for {converter.name} leaves "

@@ -10,6 +10,8 @@ solve and rebuilds the model when it differs. An unchanged FPGA keeps its
 model, and with it the constraints that live with the model.
 """
 
+import copy
+
 import pytest
 
 import adijif
@@ -310,6 +312,69 @@ def test_setting_assigned_its_own_value_keeps_the_model():
     assert system.model is model
 
 
+@pytest.mark.parametrize(
+    "setting, first, second",
+    [
+        (
+            "out_clk_select",
+            ["XCVR_REFCLK", "XCVR_PROGDIV_CLK"],
+            ["XCVR_PROGDIV_CLK", "XCVR_REFCLK"],
+        ),
+        ("out_clk_select", "XCVR_REFCLK", ["XCVR_REFCLK"]),
+        ("sys_clk_select", "XCVR_QPLL1", ["XCVR_QPLL1"]),
+        ("force_cpll", "per-link False", False),
+        ("force_qpll", "per-link True", True),
+    ],
+)
+def test_setting_given_in_another_form_keeps_the_model(setting, first, second):
+    # The build makes the same model from both, so there is nothing to
+    # build again
+    skip_solver("CPLEX")
+    system = _ad9680()
+    if isinstance(first, str) and first.startswith("per-link"):
+        first = {system.converter: second}
+    setattr(system.fpga, setting, first)
+    system.solve({"AD9680_sysref": 7.8125e6})
+    model, records = system.model, list(system._clock_constraints)
+
+    setattr(system.fpga, setting, second)
+    cfg = system.solve()
+
+    assert system.model is model
+    assert system._clock_constraints == records
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+
+
+def test_deep_copy_of_a_solved_system_keeps_its_model():
+    # The copy has other converter objects at other addresses
+    skip_solver("CPLEX")
+    system = _adrv9009()
+    system.fpga.force_cpll = {
+        system.converter.adc: False,
+        system.converter.dac: True,
+    }
+    system.solve()
+
+    clone = copy.deepcopy(system)
+    model = clone.model
+    cfg = clone.solve()
+
+    assert clone.model is model
+    assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_CPLL"
+
+
+def test_unpinned_entry_for_a_foreign_converter_is_still_refused():
+    # {converter: False} pins nothing, but only for a link of the system
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+
+    system.fpga.force_cpll = {adijif.ad9680(): False}
+
+    with pytest.raises(ValueError, match="force_cpll.*another converter"):
+        system.solve()
+
+
 def test_changed_fpga_setting_drops_constraints_that_live_with_the_model():
     # As for every rebuild; a persistent constraint stays
     skip_solver("CPLEX")
@@ -432,3 +497,157 @@ def test_signature_follows_the_dev_kit():
         signatures.add(fpga._configuration_signature())
 
     assert len(signatures) == len(adijif.xilinx._available_dev_kit_names)
+
+
+def test_signature_of_a_dict_survives_a_deep_copy():
+    # The entries used to be ordered by the address of their key, which a
+    # copy changes; with two keys that fails on about every second copy
+    for _ in range(24):
+        fpga = adijif.xilinx()
+        fpga.setup_by_dev_kit_name("zcu102")
+        adc, dac = adijif.ad9680(), adijif.ad9144()
+        fpga.force_cpll = {adc: False, dac: True}
+        fpga.out_clk_select = {adc: "XCVR_REFCLK", dac: "XCVR_PROGDIV_CLK"}
+        links = [adc, dac]
+        stored = (
+            fpga._configuration_signature(),
+            fpga._configuration_signature(links),
+        )
+
+        fpga, links, stored = copy.deepcopy((fpga, links, stored))
+
+        assert fpga._configuration_signature() == stored[0]
+        assert fpga._configuration_signature(links) == stored[1]
+
+
+SAME_SELECTION = [
+    ("out_clk_select", "XCVR_REFCLK", ["XCVR_REFCLK"]),
+    ("out_clk_select", "XCVR_REFCLK", ("XCVR_REFCLK",)),
+    (
+        "out_clk_select",
+        ["XCVR_REFCLK", "XCVR_PROGDIV_CLK"],
+        ["XCVR_PROGDIV_CLK", "XCVR_REFCLK"],
+    ),
+    ("sys_clk_select", "XCVR_CPLL", ["XCVR_CPLL"]),
+    ("sys_clk_select", "XCVR_QPLL", ["XCVR_QPLL0"]),
+    (
+        "sys_clk_select",
+        ["XCVR_CPLL", "XCVR_QPLL1"],
+        ["XCVR_QPLL1", "XCVR_CPLL"],
+    ),
+    ("qpll_clkout_rate", 2, [2]),
+    ("qpll_clkout_rate", [1, 2], [2, 1]),
+    ("device_clock_source", "link_clock", ["link_clock"]),
+    (
+        "device_clock_source",
+        ["external", "link_clock"],
+        ["link_clock", "external"],
+    ),
+]
+
+
+@pytest.mark.parametrize("setting, first, second", SAME_SELECTION)
+def test_signature_reads_a_selection_as_the_build_does(setting, first, second):
+    # One name is a selection of one, and the order of a list says nothing
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("vcu118")
+    adc, dac = adijif.ad9680(), adijif.ad9144()
+
+    setattr(fpga, setting, first)
+    plain = fpga._configuration_signature()
+    with_links = fpga._configuration_signature([adc, dac])
+    setattr(fpga, setting, second)
+
+    assert fpga._configuration_signature() == plain
+    assert fpga._configuration_signature([adc, dac]) == with_links
+    if setting != "device_clock_source":
+        setattr(fpga, setting, {adc: first, dac: second})
+        per_link = fpga._configuration_signature([adc, dac])
+        setattr(fpga, setting, {dac: first, adc: second})
+        assert fpga._configuration_signature([adc, dac]) == per_link
+
+
+@pytest.mark.parametrize(
+    "setting, first, second",
+    [
+        # The build looks at the number of names in the list
+        ("out_clk_select", ["XCVR_PROGDIV_CLK"], ["XCVR_PROGDIV_CLK"] * 2),
+        ("device_clock_source", ["link_clock"], ["link_clock"] * 2),
+        # The solution gives a position in this list
+        (
+            "_out_clk_selections",
+            ["XCVR_REFCLK", "XCVR_PROGDIV_CLK"],
+            ["XCVR_PROGDIV_CLK", "XCVR_REFCLK"],
+        ),
+        ("sys_clk_select", None, ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"]),
+    ],
+)
+def test_signature_keeps_apart_what_the_build_keeps_apart(
+    setting, first, second
+):
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("vcu118")
+    links = [adijif.ad9680()]
+
+    setattr(fpga, setting, first)
+    before = (
+        fpga._configuration_signature(),
+        fpga._configuration_signature(links),
+    )
+    setattr(fpga, setting, second)
+
+    assert fpga._configuration_signature() != before[0]
+    assert fpga._configuration_signature(links) != before[1]
+
+
+@pytest.mark.parametrize(
+    "setting, pin, unset",
+    [
+        ("force_cpll", True, False),
+        ("force_qpll", True, False),
+        ("force_qpll1", True, False),
+        ("disable_qpll1", True, False),
+        ("sys_clk_select", "XCVR_CPLL", None),
+        ("qpll_clkout_rate", 2, None),
+    ],
+)
+def test_signature_of_a_per_link_setting_is_what_each_link_gets(
+    setting, pin, unset
+):
+    # With the links of the system known, a dict is read as the build
+    # reads it: link by link, a link left out getting the unset value
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zcu102")
+    adc, dac = adijif.ad9680(), adijif.ad9144()
+    links = [adc, dac]
+
+    def signature(value):
+        setattr(fpga, setting, value)
+        return fpga._configuration_signature(links)
+
+    assert signature(unset) == signature({}) == signature({adc: unset})
+    assert signature(pin) == signature({adc: pin, dac: pin})
+    assert signature({adc: pin}) == signature({adc: pin, dac: unset})
+    assert signature({adc: pin}) != signature(pin)
+    assert signature({adc: pin}) != signature({dac: pin})
+    assert signature({adc: pin}) != signature(unset)
+    # A key that is no link makes the build raise, whatever its value
+    assert signature({adijif.ad9680(): unset}) != signature(unset)
+    assert signature({adc: pin, adijif.ad9680(): pin}) != signature({adc: pin})
+
+
+def test_signature_of_out_clk_select_is_what_each_link_gets():
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zcu102")
+    adc, dac = adijif.ad9680(), adijif.ad9144()
+    links = [adc, dac]
+
+    def signature(value):
+        fpga.out_clk_select = value
+        return fpga._configuration_signature(links)
+
+    one = "XCVR_REFCLK"
+    assert signature(one) == signature({adc: one, dac: [one]})
+    # Its dict has to name every link: the build raises for this one
+    assert signature({adc: one}) != signature(one)
+    assert signature({adc: one}) != signature({adc: one, dac: one})
