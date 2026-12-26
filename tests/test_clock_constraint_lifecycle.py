@@ -387,6 +387,39 @@ def test_persisted_constraint_on_a_clock_that_is_gone_is_reported():
     assert "clear_clock_constraints" in str(excinfo.value)
 
 
+@pytest.mark.parametrize("how", ["reset", "pll", "fpga setting"])
+@pytest.mark.parametrize("initialized_again", [False, True])
+def test_bundle_of_a_discarded_model_refuses_constraints(
+    how, initialized_again
+):
+    """Its clocks are expressions of a model the system no longer solves."""
+    sys = _daq2("hmc7044")
+    clocks = sys.initialize()
+    clocks.constrain("AD9680_ref_clk", min=1e9, persistent=True)
+    if how == "reset":
+        sys._model_reset()
+    elif how == "pll":
+        sys.add_pll_sysref("adf4030", 125e6, sys.converter, sys.fpga)
+    else:
+        sys.fpga.force_qpll = True
+    if initialized_again or how == "fpga setting":
+        assert sys.initialize() is not clocks
+
+    with pytest.raises(RuntimeError, match="discarded") as excinfo:
+        clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
+    assert "initialize()" in str(excinfo.value)
+    with pytest.raises(RuntimeError, match="discarded"):
+        clocks.clear_constraints()
+
+    assert [(c.name, c.kind) for c in sys._clock_constraints] == [
+        ("AD9680_ref_clk", "min")
+    ]
+    # Reading it is left alone, and the current bundle works
+    assert "AD9680_sysref" in clocks
+    sys.initialize().constrain("AD9680_sysref", equal_to=7.8125e6)
+    assert len(sys._clock_constraints) == 2
+
+
 # -- names -------------------------------------------------------------------
 
 

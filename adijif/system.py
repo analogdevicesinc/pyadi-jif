@@ -2,6 +2,7 @@
 
 import os
 import shutil  # noqa: F401
+import warnings
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -166,8 +167,26 @@ class system(SystemPLL, system_draw):
         for name in getattr(component, "_nested", []) or []:
             self._rebind_component(getattr(component, name))
 
-    def _model_reset(self) -> None:
-        """Rebuild solver state while preserving the configured topology."""
+    def _model_reset(
+        self,
+        reason: Optional[str] = None,
+        keep_clock_constraints: bool = False,
+    ) -> None:
+        """Rebuild solver state while preserving the configured topology.
+
+        Called without arguments this is the reset a caller asks for: the
+        clock constraints that were not added as persistent go with the
+        model, so that other constraints can be added to the next one.
+
+        Args:
+            reason: Why the system starts a new model on its own, for the
+                warning about what cannot follow to it. Leave it out for a
+                reset the caller asked for, which drops without a word.
+            keep_clock_constraints: Keep every clock constraint for the
+                next model, not only the persistent ones. A constraint
+                whose value is a solver expression belongs to the model
+                that is discarded and is dropped all the same.
+        """
         self.model = self._new_solver_model()
         components = [self.clock, self.fpga]
         components.extend(
@@ -185,11 +204,31 @@ class system(SystemPLL, system_draw):
         self._last_clocks = None
         # A clock constraint goes with the model unless it was added as
         # persistent: those belong to the system and move to the next model.
-        self._clock_constraints = [
-            record for record in self._clock_constraints if record.persistent
-        ]
+        # When the system rebuilds on its own, all that can move do.
+        kept, lost = [], []
         for record in self._clock_constraints:
+            if record.persistent or (
+                keep_clock_constraints and not record.is_model_bound
+            ):
+                kept.append(record)
+            elif keep_clock_constraints:
+                lost.append(record)
+        self._clock_constraints = kept
+        for record in kept:
             record.applied = []
+        if lost:
+            warnings.warn(
+                "The solver model is built again"
+                + (f" ({reason}). " if reason else ". ")
+                + f"{len(lost)} clock constraint(s) are not in the new "
+                + "model, because their value is a solver expression of "
+                + "the old one: "
+                + ", ".join(f"{r.kind} on '{r.name}'" for r in lost)
+                + ". Add them again through the bundle initialize() "
+                + "returns now, unless a constrain callback of this "
+                + "solve() does.",
+                stacklevel=4,
+            )
 
     def clear_clock_constraints(self) -> None:
         """Remove every clock constraint added through a clocks bundle.
@@ -469,8 +508,12 @@ class system(SystemPLL, system_draw):
         The solver model of the first call is kept for the next ones, with
         the constraints added to it. It is built again when a PLL was
         added, a converter profile changed or a setting of ``self.fpga``
-        changed since; constraints that were not added as persistent are
-        gone then.
+        changed since. After a changed FPGA setting the clock constraints
+        are added to the new model as well; after an added PLL or a
+        changed converter profile the ones that were not added as
+        persistent are gone. What was written to ``self.model`` directly
+        is gone with any rebuild, and a :class:`ClocksBundle` returned
+        before it no longer takes constraints.
 
         Args:
             out_clock_constraints: Optional dict of exact target rates keyed by
@@ -637,6 +680,12 @@ class system(SystemPLL, system_draw):
         after a solve would otherwise be ignored without notice. An
         unchanged system keeps its model, and with it the constraints that
         live with the model.
+
+        A changed FPGA setting leaves the clocks and their rates as they
+        were, so the clock constraints move to the new model: the caller
+        did not ask for a reset. A changed converter profile drops the
+        ones that are not persistent, as it always did; it can change the
+        rates and the links the constraints were written for.
         """
         converters = (
             self.converter
@@ -650,14 +699,43 @@ class system(SystemPLL, system_draw):
             for conv in converters
         )
         fpga_signature = self._fpga_configuration_signature()
-        if self._initialized and (
-            signature != getattr(self, "_converter_signature", signature)
-            or fpga_signature
-            != getattr(self, "_fpga_signature", fpga_signature)
-        ):
-            self._model_reset()
+        built_with = getattr(self, "_fpga_signature", fpga_signature)
+        if self._initialized:
+            if signature != getattr(self, "_converter_signature", signature):
+                self._model_reset()
+            elif fpga_signature != built_with:
+                changed = self._changed_fpga_settings(
+                    built_with, fpga_signature
+                )
+                self._model_reset(
+                    reason="FPGA setting changed: " + ", ".join(changed),
+                    keep_clock_constraints=True,
+                )
         self._converter_signature = signature
         self._fpga_signature = fpga_signature
+
+    @staticmethod
+    def _changed_fpga_settings(
+        before: Optional[tuple], after: Optional[tuple]
+    ) -> List[str]:
+        """Name the FPGA settings that differ between two signatures.
+
+        Args:
+            before: Signature the model was built with.
+            after: Signature of the settings as they are now.
+
+        Returns:
+            List[str]: Names of the settings whose value differs, in the
+            order of the signature.
+        """
+        old, new = dict(before or ()), dict(after or ())
+        names = list(new) + [name for name in old if name not in new]
+        missing = object()
+        return [
+            name
+            for name in names
+            if old.get(name, missing) != new.get(name, missing)
+        ]
 
     def _links(self) -> List[convc]:
         """List the converter object of every link, in build order.
@@ -707,8 +785,9 @@ class system(SystemPLL, system_draw):
         When the wiring raises, for example on an FPGA setting the board
         cannot do, the model is reset before the error is passed on. The
         system is then as it was before the call: correct the setting and
-        solve again on the same object. Persistent clock constraints stay,
-        as for any reset.
+        solve again on the same object. The clock constraints the wiring
+        started with stay: the persistent ones, and after a changed FPGA
+        setting the others as well.
 
         Args:
             out_clock_constraints: Dict of exact target rates of generated
@@ -734,8 +813,10 @@ class system(SystemPLL, system_draw):
             clocks = self._wire_model()
         except Exception:
             # Leave an unwired model behind, not a half-wired one: wiring
-            # it a second time would fail on the variables already in it
-            self._model_reset()
+            # it a second time would fail on the variables already in it.
+            # The constraints on record are the ones this wiring was to
+            # carry, so they wait for the next one.
+            self._model_reset(keep_clock_constraints=True)
             raise
 
         self._last_clocks = clocks
@@ -970,7 +1051,8 @@ class system(SystemPLL, system_draw):
             config, owner=self, solution_names=self._clock_solution_names
         )
 
-        # Persistent constraints of an earlier bundle outlive a model reset
+        # The constraints an earlier model handed on: the persistent ones,
+        # and all that could move when the system rebuilt on its own
         clocks._restore()
         return clocks
 

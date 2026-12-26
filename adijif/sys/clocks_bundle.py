@@ -108,7 +108,13 @@ class ClocksBundle(dict):
     Every solve checks the returned rates against the constraints added
     with :meth:`constrain`. A constraint lasts as long as the solver model,
     so a model reset drops it; one added with ``persistent=True`` belongs to
-    the system and is added again when the model is rebuilt.
+    the system and is added again when the model is rebuilt. When the
+    system rebuilds the model because an FPGA setting changed, every
+    constraint is added again, persistent or not.
+
+    A bundle belongs to the model it was made for. Once the system has
+    discarded that model, :meth:`constrain` on the old bundle raises:
+    call ``initialize()`` again for the bundle of the current model.
 
     Example:
         clocks = sys.initialize()
@@ -136,6 +142,7 @@ class ClocksBundle(dict):
         """
         super().__init__(items)
         self._owner = owner
+        self._model = owner.model
         self._solution_names: Dict[str, str] = dict(solution_names or {})
         self._aliases: Dict[str, str] = {
             reported: name
@@ -216,6 +223,28 @@ class ClocksBundle(dict):
         """Constraint records of the owning system."""
         return self._owner._clock_constraints
 
+    def _check_current(self) -> None:
+        """Refuse to change the constraints through an outdated bundle.
+
+        The clocks of this bundle are expressions of one solver model. In
+        another model they are variables nothing ties to the clock chip,
+        and a solve with them ends in an unrelated error.
+
+        Raises:
+            RuntimeError: The system has discarded the model this bundle
+                was made for.
+        """
+        if self._owner.model is not self._model:
+            raise RuntimeError(
+                "This ClocksBundle belongs to a solver model the system "
+                "has discarded: the model was reset, a PLL was added, or "
+                "a converter or FPGA setting changed since initialize() "
+                "returned the bundle. Constraints cannot be changed "
+                "through it. Call initialize() on the system for the "
+                "bundle of the current model, or pass a constrain "
+                "callback to solve(), which is handed the current one."
+            )
+
     def _add_to_model(self, record: ClockConstraint) -> None:
         """Add the constraint of ``record`` to the current solver model.
 
@@ -285,7 +314,13 @@ class ClocksBundle(dict):
             self._add_to_model(record)
 
     def clear_constraints(self) -> None:
-        """Remove every constraint added through this bundle."""
+        """Remove every constraint added through this bundle.
+
+        Raises:
+            RuntimeError: The system has discarded the solver model this
+                bundle was made for.
+        """
+        self._check_current()
         records = self._records()
         for record in records:
             self._remove_from_model(record)
@@ -328,10 +363,12 @@ class ClocksBundle(dict):
             replace: Remove every constraint added earlier on this clock
                 through the bundle before adding the new ones.
             persistent: Keep the constraint when the solver model is
-                rebuilt (a topology or converter profile change), so that
-                it has to be added only once, as a board preset does. By
-                default the constraint lasts as long as the model, and a
-                reset followed by other constraints starts from none.
+                rebuilt (a reset, a topology or converter profile change),
+                so that it has to be added only once, as a board preset
+                does. By default the constraint lasts as long as the
+                model, and a reset followed by other constraints starts
+                from none. A rebuild after a changed FPGA setting keeps
+                the constraint either way.
                 Persistent constraints add up over resets until
                 ``replace=True`` or ``clear_clock_constraints()`` on the
                 system removes them. Repeating a recorded constraint with
@@ -346,7 +383,10 @@ class ClocksBundle(dict):
                 different numeric equality and ``replace`` is not set.
             NotImplementedError: ``choices`` was passed with a non-CPLEX
                 solver backend.
+            RuntimeError: The system has discarded the solver model this
+                bundle was made for.
         """
+        self._check_current()
         name = self.resolve_name(name)
 
         if range is not None:

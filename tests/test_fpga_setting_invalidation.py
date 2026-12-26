@@ -375,14 +375,44 @@ def test_unpinned_entry_for_a_foreign_converter_is_still_refused():
         system.solve()
 
 
-def test_changed_fpga_setting_drops_constraints_that_live_with_the_model():
-    # As for every rebuild; a persistent constraint stays
+# -- the clock constraints follow the system to the new model ---------------
+
+
+def test_changed_fpga_setting_keeps_the_clock_constraints():
+    # The rebuild is the system's own doing, so what was asked of the
+    # clocks still holds; only a reset that was asked for drops it
     skip_solver("CPLEX")
     system = _ad9680()
     clocks = system.initialize()
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6, persistent=True)
     clocks.constrain("AD9680_ref_clk", min=1e9)
     system.solve()
+    records = list(system._clock_constraints)
+
+    system.fpga.force_qpll = True
+    cfg = system.solve()
+
+    assert _fpga(cfg)["sys_clk_select"] == "XCVR_QPLL0"
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+    assert system._clock_constraints == records
+    assert [record.persistent for record in records] == [True, False]
+    # Each one is in the new model
+    expressions = system.model.get_all_expressions()
+    for record in records:
+        assert len(record.applied) == 1
+        assert any(record.applied[0] is expr for expr, _ in expressions)
+
+    system._model_reset()
+    assert system._clock_constraints == records[:1]
+
+
+def test_constraint_added_before_the_first_solve_survives_a_changed_setting():
+    # initialize(), a constraint, a pin, solve(): the solve used to
+    # return a sysref of 31.25 MHz without a word
+    skip_solver("CPLEX")
+    system = _ad9680()
+    clocks = system.initialize()
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
 
     system.fpga.force_qpll = True
     cfg = system.solve()
@@ -390,8 +420,115 @@ def test_changed_fpga_setting_drops_constraints_that_live_with_the_model():
     assert _fpga(cfg)["sys_clk_select"] == "XCVR_QPLL0"
     assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
     assert [
-        (record.name, record.kind) for record in system._clock_constraints
-    ] == [("AD9680_sysref", "equal_to")]
+        (record.name, record.kind, record.value)
+        for record in system._clock_constraints
+    ] == [("AD9680_sysref", "equal_to", 7.8125e6)]
+
+
+def test_rate_passed_to_solve_survives_a_changed_setting():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    assert (
+        _rates(system.solve({"AD9680_sysref": 7.8125e6}))["AD9680_sysref"]
+        == 7.8125e6
+    )
+
+    system.fpga.out_clk_select = "XCVR_PROGDIV_CLK"
+    cfg = system.solve()
+
+    assert _fpga(cfg)["out_clk_select"] == "XCVR_PROGDIV_CLK"
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+    assert len(system._clock_constraints) == 1
+    # As on a model that was kept, another rate for the clock is refused
+    with pytest.raises(ValueError, match="already constrained"):
+        system.solve({"AD9680_sysref": 1.953125e6})
+
+
+def test_constraints_survive_a_pin_error_and_its_correction():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve({"AD9680_sysref": 7.8125e6})
+    system._last_clocks.constrain("AD9680_ref_clk", min=1e9)
+
+    system.fpga.qpll_clkout_rate = 1
+    with pytest.raises(ValueError, match="qpll_clkout_rate 1.*GTHE4"):
+        system.solve()
+    assert [record.kind for record in system._clock_constraints] == [
+        "equal_to",
+        "min",
+    ]
+    assert all(not record.applied for record in system._clock_constraints)
+
+    system.fpga.qpll_clkout_rate = None
+    assert _rates(system.solve())["AD9680_sysref"] == 7.8125e6
+    assert all(record.applied for record in system._clock_constraints)
+
+
+def test_constraint_callback_runs_on_the_rebuilt_model():
+    skip_solver("CPLEX")
+    system = _ad9680()
+
+    def pin(clocks):
+        clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
+
+    system.solve(constrain=pin)
+    system.fpga.force_qpll = True
+    cfg = system.solve(constrain=pin)
+
+    assert _fpga(cfg)["sys_clk_select"] == "XCVR_QPLL0"
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+    assert len(system._clock_constraints) == 1
+
+
+def test_constraint_on_a_solver_expression_is_reported_when_it_is_lost():
+    # Its value is made of variables of the model that is discarded
+    skip_solver("CPLEX")
+    system = _ad9680()
+    clocks = system.initialize()
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
+    clocks.constrain("AD9680_sysref", max=clocks["AD9680_ref_clk"])
+    system.solve()
+
+    system.fpga.force_qpll = True
+    with pytest.warns(UserWarning) as caught:
+        cfg = system.solve()
+
+    message = "\n".join(str(warning.message) for warning in caught)
+    assert "force_qpll" in message
+    assert "max on 'AD9680_sysref'" in message
+    assert "equal_to" not in message
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+    assert [record.kind for record in system._clock_constraints] == ["equal_to"]
+
+
+def test_changed_setting_with_plain_constraints_warns_of_nothing(recwarn):
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve({"AD9680_sysref": 7.8125e6})
+
+    system.fpga.force_qpll = True
+    system.solve()
+
+    assert [str(w.message) for w in recwarn if w.category is UserWarning] == []
+
+
+def test_bundle_from_before_a_changed_setting_refuses_constraints():
+    # It holds the clocks of the model that was discarded; a constraint
+    # through it used to end in an AssertionError out of the next solve
+    skip_solver("CPLEX")
+    system = _ad9680()
+    clocks = system.initialize()
+    system.fpga.force_qpll = True
+    system.solve()
+
+    with pytest.raises(RuntimeError, match=r"initialize\(\)"):
+        clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
+
+    assert system._clock_constraints == []
+    system.initialize().constrain("AD9680_sysref", equal_to=7.8125e6)
+    cfg = system.solve()
+    assert _fpga(cfg)["sys_clk_select"] == "XCVR_QPLL0"
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
 
 
 # -- the signature -----------------------------------------------------------
