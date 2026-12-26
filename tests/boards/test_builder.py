@@ -8,21 +8,10 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, roles
-from adijif.boards.types import (
-    BoardSpec,
-    ClockNode,
-    ConverterSlot,
-    Deviation,
-    KuiperEntry,
-    LinkSetup,
-    Reference,
-    RefLink,
-    RefOut,
-    Val,
-    Variant,
-)
+from adijif.boards.types import ClockNode, Deviation, Val
 
 from ..common import skip_solver
+from . import synthetic
 
 SOLVER = "CPLEX"
 
@@ -396,124 +385,10 @@ def test_transceiver_pll_names():
 
 
 # --- a converter that holds its links in parts, shared outputs, and an
-# --- upstream clock chip. Not a board of the release: no value here is a
-# --- claim about hardware.
+# --- upstream clock chip: the invented boards of tests/boards/synthetic.py
 
-_FRAMING = {
-    "jesd_class": "jesd204b", "M": 8, "L": 4, "F": 4, "S": 1, "Np": 16, "K": 32, "sample_rate_hz": 250e6
-}  # fmt: skip
-
-_BENCH = BoardSpec(
-    name="bench_mxfe",
-    title="Synthetic AD9081 bench",
-    converters=(
-        ConverterSlot(
-            "mxfe", "ad9081", attrs={"clocking_option": "integrated_pll"}
-        ),
-    ),
-    clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
-    upstream=(
-        ClockNode(
-            "ext",
-            "hmc7044",
-            vcxo_hz=122.88e6,
-            outputs={"som_ref": 122.88e6, "aux": 30.72e6},
-        ),
-    ),
-    carriers={
-        "zcu102": (
-            Variant(
-                "default",
-                links=(
-                    LinkSetup(
-                        "rx",
-                        "mxfe",
-                        "adc",
-                        datapath={
-                            "cddc_decimations": [4, 4, 4, 4],
-                            "fddc_decimations": [4] * 8,
-                            "fddc_enabled": [True] * 8,
-                        },
-                        xcvr_pll="XCVR_QPLL",
-                        out_clk="XCVR_REFCLK",
-                        **_FRAMING,
-                    ),
-                    LinkSetup(
-                        "tx",
-                        "mxfe",
-                        "dac",
-                        datapath={
-                            "cduc_interpolation": 8,
-                            "fduc_interpolation": 6,
-                            "fduc_enabled": [True] * 8,
-                        },
-                        xcvr_pll="XCVR_QPLL1",
-                        out_clk="XCVR_REFCLK",
-                        **_FRAMING,
-                    ),
-                ),
-                shared=(
-                    ("rx.sysref", "tx.sysref"),
-                    ("rx.fpga-ref", "tx.fpga-ref"),
-                ),
-            ),
-        )
-    },
-)
-
-
-def _bench_reference():
-    def jesd():
-        values = {"M": 8, "L": 4, "F": 4, "S": 1, "Np": 16, "K": 32}
-        found = {key: Val(v, "dt", cite="test") for key, v in values.items()}
-        found["subclass"] = Val(1, "dt", cite="test")
-        found["jesd_class"] = Val("jesd204b", "hdl", cite="test")
-        return found
-
-    def link(name, pll):
-        return RefLink(
-            name,
-            jesd=jesd(),
-            sample_rate_hz=Val(250e6, "dt", cite="test"),
-            lane_rate_hz=Val(10e9, "hdl", cite="test"),
-            xcvr_pll=Val(pll, "dt", cite="test"),
-            out_clk=Val("XCVR_REFCLK", "dt", cite="test"),
-        )
-
-    return Reference(
-        links=(link("rx", "XCVR_QPLL"), link("tx", "XCVR_QPLL1")),
-        outputs=(
-            RefOut(
-                "DEV_REFCLK",
-                2,
-                ("mxfe.device-clock",),
-                Val(500e6, "dt", cite="test"),
-            ),
-            RefOut(
-                "FPGA_REFCLK",
-                8,
-                ("rx.fpga-ref", "tx.fpga-ref"),
-                Val(250e6, "dt", cite="test"),
-            ),
-            RefOut(
-                "SYSREF",
-                3,
-                ("rx.sysref", "tx.sysref"),
-                Val(1953125.0, "runtime", cite="test"),
-            ),
-        ),
-        model_only=("rx.fpga-link", "tx.fpga-link"),
-    )
-
-
-def _bench(reference=False):
-    entry = None
-    if reference:
-        entry = KuiperEntry(
-            "test", "zynqmp", "bench", "zcu102", "bench", "bench_mxfe",
-            "zcu102", "default", _bench_reference(),
-        )  # fmt: skip
-    return registry.make_preset(_BENCH, "zcu102", "default", entry)
+_BENCH = synthetic.BENCH_MXFE
+_bench = synthetic.bench_mxfe
 
 
 def test_nested_converter_free_solve_with_shared_outputs():
@@ -540,15 +415,17 @@ def test_nested_converter_pinned_to_a_reference():
     assert report.ok
     assert {row.verdict for row in report.rows} == {"match"}
     clocks = solution.config["clock"]["output_clocks"]
-    assert clocks["AD9081_ref_clk"]["rate"] == 500e6
-    assert clocks["adc_sysref"]["rate"] == 1953125.0
-    assert clocks["dac_sysref"]["rate"] == 1953125.0
-    assert clocks["zcu102_adc_ref_clk"]["rate"] == 250e6
+    assert clocks["AD9081_ref_clk"] == {"rate": 500e6, "divider": 6}
+    assert clocks["adc_sysref"] == {"rate": 1953125.0, "divider": 1536}
+    assert clocks["dac_sysref"] == {"rate": 1953125.0, "divider": 1536}
+    assert clocks["zcu102_adc_ref_clk"] == {"rate": 250e6, "divider": 12}
     assert solution.config["fpga_adc"]["sys_clk_select"] == "XCVR_QPLL0"
     assert solution.config["fpga_dac"]["sys_clk_select"] == "XCVR_QPLL1"
     assert solution.config["fpga_dac"]["out_clk_select"] == "XCVR_REFCLK"
     assert report.row("outputs.SYSREF.tx.sysref.rate_hz").actual == 1953125.0
     assert report.row("rx.jesd.M").actual == 8
+    assert report.row("rx.jesd.N").actual == 16
+    assert report.row("clock.vco").actual == 3e9
 
 
 def test_upstream_clock_chips_are_solved_on_their_own():

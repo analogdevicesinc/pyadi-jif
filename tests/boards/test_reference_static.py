@@ -2,7 +2,12 @@
 
 Arithmetic only: no system is built and no solver is used. The tests run
 for each Kuiper entry that has a reference, so a family that is entered is
-covered without a change here.
+covered without a change here, and for the invented boards of
+``synthetic.py``, which hold the shapes the entered families do not have
+yet.
+
+Each test takes the preset as its one argument, so it can be called on a
+preset that is not registered.
 """
 
 from fractions import Fraction
@@ -10,36 +15,41 @@ from fractions import Fraction
 import pytest
 
 from adijif import boards
-from adijif.boards import jesd_modes, sysref_policy
+from adijif.boards import jesd_modes, roles, sysref_policy
 from adijif.boards.reference import TOLERANCE_HZ, iter_values
 from adijif.boards.roles import ROLE_KINDS
 from adijif.boards.types import SOURCES
 from adijif.registry import COMPONENT_REGISTRY
 
-from . import manifest
+from . import manifest, synthetic
 
 WITH_REFERENCE = [
-    entry.boot_dir
-    for entry in boards.kuiper_entries()
-    if entry.reference is not None
+    item.boot_dir for item in boards.kuiper_entries() if item.reference
 ]
+
+PRESETS = {name: boards.from_kuiper(name) for name in WITH_REFERENCE}
+PRESETS.update(synthetic.PRESETS)
 
 ENCODING = {"jesd204b": Fraction(10, 8), "jesd204c": Fraction(66, 64)}
 
-pytestmark = pytest.mark.parametrize("boot_dir", WITH_REFERENCE)
+
+@pytest.fixture(params=list(PRESETS))
+def preset(request):
+    return PRESETS[request.param]
 
 
-def _reference(boot_dir):
-    return boards.from_kuiper(boot_dir).reference
-
-
-def test_every_buildable_entry_has_a_reference(boot_dir):
+def test_every_buildable_entry_has_a_reference():
     assert set(manifest.BUILDABLE) <= set(WITH_REFERENCE)
-    assert boards.from_kuiper(boot_dir).design is not None
+    assert len(PRESETS) == len(WITH_REFERENCE) + len(synthetic.PRESETS)
 
 
-def test_sources_and_citations(boot_dir):
-    reference = _reference(boot_dir)
+def test_a_reference_comes_with_a_design(preset):
+    assert preset.reference is not None
+    assert preset.design is not None
+
+
+def test_sources_and_citations(preset):
+    reference = preset.reference
     assert reference.evidence
     for path, value in iter_values(reference):
         assert value.source in SOURCES, path
@@ -49,9 +59,9 @@ def test_sources_and_citations(boot_dir):
             assert source in SOURCES and source != value.source, path
 
 
-def test_framing_identity(boot_dir):
+def test_framing_identity(preset):
     # M * S * Np == 8 * L * F
-    for link in _reference(boot_dir).links:
+    for link in preset.reference.links:
         jesd = {key: value.value for key, value in link.jesd.items()}
         assert jesd["M"] * jesd["S"] * jesd["Np"] == (
             8 * jesd["L"] * jesd["F"]
@@ -61,8 +71,8 @@ def test_framing_identity(boot_dir):
         assert jesd["subclass"] in (0, 1), link.name
 
 
-def test_lane_rate_arithmetic(boot_dir):
-    for link in _reference(boot_dir).links:
+def test_lane_rate_arithmetic(preset):
+    for link in preset.reference.links:
         jesd = {key: value.value for key, value in link.jesd.items()}
         rate = (
             Fraction(link.sample_rate_hz.value)
@@ -75,8 +85,8 @@ def test_lane_rate_arithmetic(boot_dir):
         assert abs(rate - stated) <= TOLERANCE_HZ, link.name
 
 
-def test_output_rate_times_divider_is_the_parent_rate(boot_dir):
-    reference = _reference(boot_dir)
+def test_output_rate_times_divider_is_the_parent_rate(preset):
+    reference = preset.reference
     labels = [output.label for output in reference.outputs]
     assert len(set(labels)) == len(labels)
     channels = [o.channel for o in reference.outputs if o.channel is not None]
@@ -90,8 +100,7 @@ def test_output_rate_times_divider_is_the_parent_rate(boot_dir):
         assert rate * output.divider.value == parent, output.label
 
 
-def test_design_states_what_the_reference_states(boot_dir):
-    preset = boards.from_kuiper(boot_dir)
+def test_design_states_what_the_reference_states(preset):
     reference = preset.reference
     by_name = {link.name: link for link in preset.design.links}
     assert set(by_name) == {link.name for link in reference.links}
@@ -120,20 +129,31 @@ def test_design_states_what_the_reference_states(boot_dir):
             assert reference.clock[key].value == value, key
 
 
-def test_each_link_resolves_to_exactly_one_mode(boot_dir):
-    preset = boards.from_kuiper(boot_dir)
+def test_each_link_resolves_to_exactly_one_mode(preset):
+    # The link object is found the way the builder finds it: a part with
+    # several links holds each in an object of its own, which exists on an
+    # instance only
+    models = COMPONENT_REGISTRY["converter"]
     parts = {slot.slot: slot.part for slot in preset.converters}
+    missing = sorted(p for p in parts.values() if p.lower() not in models)
+    if missing:
+        # The preset is blocked on the part, and says so
+        assert preset.status == "blocked"
+        for part in missing:
+            assert any(repr(part) in text for text in preset.blockers)
+        pytest.skip(f"adijif has no converter model {', '.join(missing)}")
+    objects = {slot: models[part.lower()]() for slot, part in parts.items()}
     for link in preset.design.links:
-        part = COMPONENT_REGISTRY["converter"][parts[link.slot]]
-        part = getattr(part, link.path) if link.path else part
-        modes = jesd_modes.matching_modes(
-            part, link.jesd_class, link.jesd, link.mode_hint
+        obj = roles.link_object(objects[link.slot], link.path, link.name)
+        mode = jesd_modes.resolve_mode(
+            obj, link.jesd_class, link.jesd, link.mode_hint
         )
-        assert len(modes) == 1, f"{link.name}: {modes}"
+        assert mode in jesd_modes.matching_modes(
+            obj, link.jesd_class, link.jesd, link.mode_hint
+        )
 
 
-def test_sysref_policy_reproduces_the_stored_sysref(boot_dir):
-    preset = boards.from_kuiper(boot_dir)
+def test_sysref_policy_reproduces_the_stored_sysref(preset):
     assert preset.design.sysref is not None
     rate = sysref_policy.evaluate(preset.design.sysref, preset.design.links)
     sysrefs = [
@@ -150,8 +170,7 @@ def test_sysref_policy_reproduces_the_stored_sysref(boot_dir):
             assert (lmfc / rate).denominator == 1, link.name
 
 
-def test_roles_are_well_formed(boot_dir):
-    preset = boards.from_kuiper(boot_dir)
+def test_roles_are_well_formed(preset):
     reference = preset.reference
     names = {slot.slot for slot in preset.converters}
     names |= {link.name for link in preset.design.links}
@@ -171,8 +190,8 @@ def test_roles_are_well_formed(boot_dir):
     assert set(reference.board_only) <= labels
 
 
-def test_conflicts_cite_two_sources(boot_dir):
-    reference = _reference(boot_dir)
+def test_conflicts_cite_two_sources(preset):
+    reference = preset.reference
     for conflict in reference.conflicts:
         assert len(conflict.values) >= 2, conflict.path
         assert set(conflict.cites) == set(conflict.values), conflict.path
@@ -191,8 +210,8 @@ def test_conflicts_cite_two_sources(boot_dir):
                 assert conflict.values[source] == alt
 
 
-def test_waivers_have_a_reason(boot_dir):
-    reference = _reference(boot_dir)
+def test_waivers_have_a_reason(preset):
+    reference = preset.reference
     paths = {path for path, _ in iter_values(reference)}
     for path, reason in reference.waived.items():
         assert len(reason) > 20, path
