@@ -25,7 +25,7 @@ from adijif.converters.converter import converter as convc
 from adijif.optimization import Objective, apply_objectives, collect_objectives
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
-from adijif.sys.clocks_bundle import ClockConstraint, ClocksBundle
+from adijif.sys.clocks_bundle import ClockConstraint, ClocksBundle, _is_number
 from adijif.sys.s_plls import SystemPLL
 from adijif.sys.verification import (
     DEFAULT_CHECKS,
@@ -532,7 +532,11 @@ class system(SystemPLL, system_draw):
         types are skipped with a printed warning. This preserves the
         pre-existing behavior of the ``out_clock_constraints`` kwarg. With
         ``strict_clock_constraints`` set, both raise instead, and a key may
-        also be the name a clock has in a solution's ``output_clocks``.
+        also be the name a clock has in a solution's ``output_clocks``. A
+        rate is then any real number (numpy scalars included, ``bool``
+        excluded), bare or under ``"rate"``; without strict mode a bare
+        value has to be a ``float`` or an ``int`` and the value under
+        ``"rate"`` is not looked at.
 
         The constraints last as long as the solver model, as they always
         did; use :meth:`ClocksBundle.constrain` with ``persistent=True`` for
@@ -564,16 +568,15 @@ class system(SystemPLL, system_draw):
                 print(f"Input constraint {occ} not used")
                 continue
 
-            if isinstance(value, dict) and "rate" in value:
-                rate = value["rate"]
-            elif type(value) in [float, int]:
-                rate = value
-            elif strict:
-                raise ValueError(
-                    f"Clock constraint for '{occ}' must be a rate or a dict "
-                    f"with a 'rate' key, got {value!r}"
-                )
-            else:
+            in_dict = isinstance(value, dict) and "rate" in value
+            rate = value["rate"] if in_dict else value
+            if strict:
+                if not _is_number(rate):
+                    raise ValueError(
+                        f"Clock constraint for '{occ}' must be a rate in "
+                        f"hertz or a dict whose 'rate' is one, got {value!r}"
+                    )
+            elif not in_dict and type(value) not in [float, int]:
                 print(f"Input constraint {occ} ignored. Bad type")
                 continue
             rates.append((name, rate))

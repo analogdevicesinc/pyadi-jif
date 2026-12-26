@@ -141,7 +141,8 @@ add an expression to `sys.model` using the solver's native API.
   reported name of a clock. To pass the `output_clocks` of an earlier solve
   back into `sys.solve(...)`, set `sys.strict_clock_constraints = True`: every
   key must then name a clock, and an unknown key raises `KeyError` with the
-  valid names instead of being printed and skipped.
+  valid names instead of being printed and skipped. Every value must be a
+  number, bare or as `{"rate": number}`; anything else raises `ValueError`.
 
 ## Step 3: Inspect active objectives
 

@@ -1,5 +1,6 @@
 """Clock pins: conflicts, persistence across model resets, strict keys."""
 
+import numpy as np
 import pytest
 
 import adijif
@@ -365,6 +366,64 @@ def test_strict_bad_value_raises():
         sys.solve({"AD9680_sysref": {"divider": 4}})
     with pytest.raises(ValueError, match="AD9680_sysref"):
         sys.solve({"AD9680_sysref": "7.8125e6"})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"rate": "AD9680_ref_clk"},  # a clock name is not a rate
+        {"rate": "abc"},
+        {"rate": None},
+        {"rate": True},
+        {"rate": [7.8125e6]},
+        True,
+        None,
+    ],
+    ids=repr,
+)
+def test_strict_rate_must_be_a_number(value):
+    sys = _daq2()
+    sys.strict_clock_constraints = True
+
+    with pytest.raises(ValueError, match="'AD9680_sysref' must be a rate"):
+        sys.solve({"AD9680_ref_clk": 1e9, "AD9680_sysref": value})
+
+    # not even the good entry was added
+    assert sys._clock_constraints == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        np.float64(7.8125e6),
+        np.int64(7812500),
+        {"rate": np.float64(7.8125e6)},
+        {"rate": np.int64(7812500)},
+        {"rate": 7812500, "divider": 128},
+    ],
+    ids=repr,
+)
+def test_strict_accepts_any_real_number_as_rate(value):
+    sys = _daq2()
+    sys.strict_clock_constraints = True
+
+    cfg = sys.solve({"AD9680_sysref": value})
+
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+    assert [c.name for c in sys._clock_constraints] == ["AD9680_sysref"]
+
+
+def test_numpy_rate_is_still_skipped_by_default(capsys):
+    """Outside strict mode only float and int count, as they always did."""
+    sys = _daq2()
+
+    cfg = sys.solve({"AD9680_sysref": np.float64(7.8125e6)})
+
+    assert "Input constraint AD9680_sysref ignored. Bad type" in (
+        capsys.readouterr().out
+    )
+    assert sys._clock_constraints == []
+    assert _rates(cfg)["AD9680_sysref"] == 31.25e6
 
 
 def test_strict_accepts_a_previous_solution():
