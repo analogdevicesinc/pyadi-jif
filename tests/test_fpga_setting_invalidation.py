@@ -342,6 +342,7 @@ TRACKED_SETTINGS = [
     ("ref_clock_min", 70000000),
     ("ref_clock_max", 700000000),
     ("max_serdes_lanes", 4),
+    ("_out_clk_selections", ["XCVR_REFCLK"]),
     ("ref_clock_constraint", "Unconstrained"),
     ("out_clk_select", "XCVR_REFCLK"),
     ("out_clk_select", ["XCVR_REFCLK", "XCVR_PROGDIV_CLK"]),
@@ -371,6 +372,13 @@ def test_signature_changes_with_every_setting_the_build_reads(setting, value):
     setattr(fpga, setting, value)
 
     assert fpga._configuration_signature() != before
+
+
+def test_every_setting_of_the_signature_has_a_value_to_test_it_with():
+    # A name taken out of _model_settings has to fail the test above
+    assert {setting for setting, _ in TRACKED_SETTINGS} == set(
+        adijif.xilinx._model_settings
+    )
 
 
 @pytest.mark.parametrize(
