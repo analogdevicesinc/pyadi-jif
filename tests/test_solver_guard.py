@@ -34,6 +34,23 @@ def _set_guard(monkeypatch, value):
         monkeypatch.setenv(GUARD, value)
 
 
+def _outcome(solver):
+    """What skip_solver does: ("pass" | "skip" | "fail", message).
+
+    pytest.raises(pytest.fail.Exception) must not be used to expect a failure
+    here. A skip raised inside it passes straight through, and pytest then
+    reports the calling test as skipped, so a skip_solver that always skips
+    would leave the run green.
+    """
+    try:
+        common.skip_solver(solver)
+    except pytest.skip.Exception as exc:
+        return "skip", str(exc)
+    except pytest.fail.Exception as exc:
+        return "fail", str(exc)
+    return "pass", ""
+
+
 def test_guard_variable_name():
     assert common.REQUIRE_SOLVER_ENV == GUARD
 
@@ -56,11 +73,11 @@ def test_missing_solver_fails_with_guard(monkeypatch, solver, named, value):
     _set_solvers(monkeypatch, cplex=False, gekko=False)
     _set_guard(monkeypatch, value)
 
-    with pytest.raises(pytest.fail.Exception) as excinfo:
-        common.skip_solver(solver)
+    outcome, message = _outcome(solver)
 
-    assert named in str(excinfo.value)
-    assert "ADIJIF_REQUIRE_SOLVER" in str(excinfo.value)
+    assert outcome == "fail"
+    assert named in message
+    assert "ADIJIF_REQUIRE_SOLVER" in message
 
 
 @pytest.mark.parametrize("solver", ["CPLEX", "gekko"])
@@ -69,17 +86,17 @@ def test_present_solver_passes(monkeypatch, solver, value):
     _set_solvers(monkeypatch, cplex=True, gekko=True)
     _set_guard(monkeypatch, value)
 
-    assert common.skip_solver(solver) is None
+    assert _outcome(solver) == ("pass", "")
 
 
 def test_guard_can_require_cplex_only(monkeypatch):
     _set_solvers(monkeypatch, cplex=False, gekko=False)
     _set_guard(monkeypatch, "CPLEX")
 
-    with pytest.raises(pytest.fail.Exception, match="CPLEX"):
-        common.skip_solver("CPLEX")
-    with pytest.raises(pytest.skip.Exception):
-        common.skip_solver("gekko")
+    outcome, message = _outcome("CPLEX")
+    assert outcome == "fail"
+    assert "CPLEX" in message
+    assert _outcome("gekko")[0] == "skip"
     assert common.missing_required_solvers() == ["cplex"]
 
 
@@ -87,10 +104,10 @@ def test_guard_can_require_gekko_only(monkeypatch):
     _set_solvers(monkeypatch, cplex=False, gekko=False)
     _set_guard(monkeypatch, "gekko")
 
-    with pytest.raises(pytest.fail.Exception, match="Gekko"):
-        common.skip_solver("gekko")
-    with pytest.raises(pytest.skip.Exception):
-        common.skip_solver("CPLEX")
+    outcome, message = _outcome("gekko")
+    assert outcome == "fail"
+    assert "Gekko" in message
+    assert _outcome("CPLEX")[0] == "skip"
     assert common.missing_required_solvers() == ["gekko"]
 
 
