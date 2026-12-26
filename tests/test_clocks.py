@@ -134,6 +134,45 @@ def test_ad9523_1_daq2_validate(solver):
 
 
 @pytest.mark.parametrize("solver", ["gekko", "CPLEX"])
+def test_ad9523_1_reports_vco_and_m1_output(solver):
+    """'vco' is the PLL2 VCO rate; the M1 divider output has its own key.
+
+    DAQ2: 125 MHz VCXO, R2 = 1, N2 = 24 -> VCO 3 GHz, M1 = 3 -> 1 GHz into
+    the channel dividers (device tree adi,pll2-m1-freq = 1000000000).
+    """
+    skip_solver(solver)
+    clk = adijif.ad9523_1(solver=solver)
+    clk.n2 = 24
+    clk.use_vcxo_double = False
+
+    clk.set_requested_clocks(
+        125000000, [1e9, 500e6, 7.8125e6], ["ADC", "FPGA", "SYSREF"]
+    )
+    clk.solve()
+    o = clk.get_config()
+
+    assert o["m1"] == 3
+    assert o["vco"] == 3000000000.0
+    assert clk.vco_min <= o["vco"] <= clk.vco_max
+    assert o["m1_out"] == 1000000000.0
+    assert o["m1_out"] == o["vco"] / o["m1"]
+    for out in o["output_clocks"].values():
+        assert out["rate"] == o["m1_out"] / out["divider"]
+
+
+def test_ad9523_1_system_reports_vco():
+    """The system-level clock config carries the same two rates."""
+    sys = adijif.system("ad9680", "ad9523_1", "xilinx", 125e6, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("zc706")
+
+    clk = sys.solve()["clock"]
+
+    assert sys.clock.vco_min <= clk["vco"] <= sys.clock.vco_max
+    assert clk["vco"] == clk["vcxo"] / clk["r2"] * clk["n2"]
+    assert clk["m1_out"] == clk["vco"] / clk["m1"]
+
+
+@pytest.mark.parametrize("solver", ["gekko", "CPLEX"])
 def test_ad9523_1_daq2_validate_fail(solver):
     skip_solver(solver)
     msg = r"Solution Not Found"
