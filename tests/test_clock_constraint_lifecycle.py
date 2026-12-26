@@ -426,6 +426,22 @@ def test_numpy_rate_is_still_skipped_by_default(capsys):
     assert _rates(cfg)["AD9680_sysref"] == 31.25e6
 
 
+@pytest.mark.parametrize("rate", ["AD9680_fpga_device_clk", "abc", None])
+def test_rate_that_is_not_a_number_is_left_to_the_solver_by_default(rate):
+    """Outside strict mode the solver refuses it, as it always did.
+
+    In particular a string is not read as the name of another clock: the
+    two FPGA clocks here are equal in the unconstrained solve, so tying
+    them together would go through without any error.
+    """
+    sys = _daq2()
+
+    with pytest.raises(Exception, match="Impossible to build an array expr"):
+        sys.solve({"AD9680_fpga_ref_clk": {"rate": rate}})
+
+    assert sys._clock_constraints == []
+
+
 def test_strict_accepts_a_previous_solution():
     sys = _daq2()
     first = sys.solve(

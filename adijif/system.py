@@ -536,7 +536,8 @@ class system(SystemPLL, system_draw):
         rate is then any real number (numpy scalars included, ``bool``
         excluded), bare or under ``"rate"``; without strict mode a bare
         value has to be a ``float`` or an ``int`` and the value under
-        ``"rate"`` is not looked at.
+        ``"rate"`` is not looked at: one that is not a number goes to the
+        solver as it is.
 
         The constraints last as long as the solver model, as they always
         did; use :meth:`ClocksBundle.constrain` with ``persistent=True`` for
@@ -583,7 +584,13 @@ class system(SystemPLL, system_draw):
 
         # Nothing is added when strict mode rejects an entry
         for name, rate in rates:
-            clocks.constrain(name, equal_to=rate, persistent=False)
+            if _is_number(rate):
+                clocks.constrain(name, equal_to=rate, persistent=False)
+            else:
+                # Only without strict mode. Hand it to the solver, which
+                # refuses it as it always did; constrain() would read a
+                # string as the name of another clock.
+                self.clock._add_equation([clocks[name] == rate])
 
     def _invalidate_changed_converter_configuration(self) -> None:
         """Rebuild for converters that explicitly track editable profile state."""
