@@ -1,0 +1,588 @@
+"""Turn a preset into a wired ``adijif.system``.
+
+The builder goes through the public, validated interface of the models
+only: converter properties, the FPGA pin setters keyed by converter object,
+public clock chip and PLL attributes, and ``ClocksBundle.constrain`` with
+``persistent=True``. A setting that has no public attribute is an error
+here, not something to reach around.
+
+Two pin levels:
+
+``reference``
+    the transceiver PLL and output clock of every link, the clock chip, PLL
+    and FPGA attributes of the variant, and the asserted clock rates of the
+    release reference are fixed.
+``topology``
+    the board is wired (parts, carrier, links, framing, rates, shared
+    outputs) and the solver chooses the rest.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import warnings
+from fractions import Fraction
+from typing import Any, Mapping
+
+from adijif.boards import roles
+from adijif.boards.jesd_modes import JESD_KEYS, resolve_mode
+from adijif.boards.types import (
+    PINS,
+    BoardContext,
+    BoardNotBuildable,
+    LinkSetup,
+    Preset,
+)
+from adijif.fpgas.carriers import get_carrier
+from adijif.registry import COMPONENT_REGISTRY
+
+OVERRIDE_KEYS = (
+    "vcxo",
+    "<link>.sample_rate",
+    "<link>.jesd",
+    "<link>.datapath.<attr>",
+    "<link>.xcvr_pll",
+    "<link>.out_clk",
+    "clock.<attr>",
+    "pll.<name>.<attr>",
+    "fpga.<attr>",
+)
+"""The forms an override key can take."""
+
+
+def _number(value: Any) -> Any:
+    """Convert a value of the board data for the model.
+
+    Board data is exact and frozen; the models take floats and lists.
+
+    Args:
+        value: Number, possibly a ``Fraction``, or a sequence of them.
+
+    Returns:
+        Any: An integer for a whole ``Fraction``, a float for any other
+        ``Fraction``, a list for a tuple or list (items converted), the
+        value itself otherwise.
+    """
+    if isinstance(value, Fraction):
+        return int(value) if value.denominator == 1 else float(value)
+    if isinstance(value, (tuple, list)):
+        return [_number(item) for item in value]
+    return value
+
+
+def _set(obj: Any, attr: str, value: Any, what: str) -> None:
+    """Set a public attribute that the object already has.
+
+    Args:
+        obj: Converter, clock, PLL or FPGA object.
+        attr: Attribute name.
+        value: New value.
+        what: Name of the object for the error message.
+
+    Raises:
+        ValueError: The attribute is private or the object does not have
+            it.
+    """
+    if attr.startswith("_") or not hasattr(obj, attr):
+        raise ValueError(
+            f"{what} has no public attribute {attr!r}, so the setting"
+            f" {attr}={value!r} cannot be applied"
+        )
+    setattr(obj, attr, _number(value))
+
+
+@dataclasses.dataclass
+class _Plan:
+    """A design with the overrides folded in."""
+
+    vcxo: Any
+    links: list[LinkSetup]
+    xcvr_pll: dict[str, str]
+    out_clk: dict[str, str]
+    clock: dict[str, Any]
+    plls: dict[str, dict[str, Any]]
+    fpga: dict[str, Any]
+
+
+def _contradicts(preset: Preset, key: str, value: Any, pinned: Any) -> None:
+    """Refuse an override that changes a value the reference pins.
+
+    Args:
+        preset: The preset.
+        key: Override key.
+        value: Override value.
+        pinned: Value the preset pins.
+
+    Raises:
+        ValueError: The values differ.
+    """
+    if _number(value) != _number(pinned):
+        raise ValueError(
+            f"Override {key}={value!r} contradicts the pin {key}={pinned!r}"
+            f" of {preset.name} under pin='reference'. Build with"
+            " pin='topology' to change it"
+        )
+
+
+def _link_override(
+    preset: Preset,
+    plan: _Plan,
+    index: int,
+    key: str,
+    rest: str,
+    value: Any,
+    strict: bool,
+) -> None:
+    """Fold one ``<link>.`` override into the plan.
+
+    Args:
+        preset: The preset.
+        plan: Plan to change.
+        index: Index of the link in the plan.
+        key: Whole override key.
+        rest: Key without the link name.
+        value: Override value.
+        strict: True under ``pin="reference"``.
+
+    Raises:
+        ValueError: Unknown key, or a contradiction with a pin.
+    """
+    link = plan.links[index]
+    if rest == "sample_rate":
+        if strict:
+            _contradicts(preset, key, value, link.sample_rate_hz)
+        link = dataclasses.replace(link, sample_rate_hz=value)
+    elif rest == "jesd":
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Override {key} takes a dict of JESD values")
+        allowed = (*JESD_KEYS, "jesd_class")
+        unknown = [name for name in value if name not in allowed]
+        if unknown:
+            raise ValueError(
+                f"Override {key} has unknown name {unknown[0]!r}."
+                f" Choices: {', '.join(allowed)}"
+            )
+        if strict:
+            for name, item in value.items():
+                _contradicts(preset, f"{key}.{name}", item, getattr(link, name))
+        link = dataclasses.replace(link, **dict(value))
+    elif rest.startswith("datapath.") and rest != "datapath.":
+        datapath = dict(link.datapath)
+        datapath[rest[len("datapath.") :]] = value
+        link = dataclasses.replace(link, datapath=datapath)
+    elif rest in ("xcvr_pll", "out_clk"):
+        pinned = getattr(link, rest)
+        if strict and pinned is not None:
+            if rest == "xcvr_pll":
+                same = roles.normalize_xcvr_pll(value) == (
+                    roles.normalize_xcvr_pll(pinned)
+                )
+                if not same:
+                    _contradicts(preset, key, value, pinned)
+            else:
+                _contradicts(preset, key, value, pinned)
+        (plan.xcvr_pll if rest == "xcvr_pll" else plan.out_clk)[link.name] = (
+            value
+        )
+    else:
+        raise ValueError(
+            f"Unknown override key {key!r}. Forms: {', '.join(OVERRIDE_KEYS)}"
+        )
+    plan.links[index] = link
+
+
+def _make_plan(
+    preset: Preset, pin: str, overrides: Mapping[str, Any] | None
+) -> _Plan:
+    """Fold the overrides into the design of a preset.
+
+    Args:
+        preset: Preset with a design.
+        pin: Pin level.
+        overrides: Override values by key.
+
+    Returns:
+        _Plan: Effective links and attribute settings.
+
+    Raises:
+        ValueError: Unknown key, or under ``pin="reference"`` a value that
+            contradicts a pin.
+    """
+    design = preset.design
+    spec = preset.board
+    strict = pin == "reference"
+    clock_vcxo = spec.clock.vcxo_hz if spec.clock else None
+    vcxo = design.vcxo_hz if design.vcxo_hz is not None else clock_vcxo
+    plan = _Plan(vcxo, list(design.links), {}, {}, {}, {}, {})
+    names = [link.name for link in plan.links]
+    pll_names = [node.name for node in spec.plls]
+    for key, value in (overrides or {}).items():
+        head, _, rest = str(key).partition(".")
+        if key == "vcxo":
+            if strict:
+                _contradicts(preset, key, value, vcxo)
+            plan.vcxo = value
+        elif head in names and rest:
+            index = names.index(head)
+            _link_override(preset, plan, index, key, rest, value, strict)
+        elif head == "clock" and rest:
+            if strict and rest in design.clock_attrs:
+                _contradicts(preset, key, value, design.clock_attrs[rest])
+            plan.clock[rest] = value
+        elif head == "fpga" and rest:
+            if strict and rest in design.fpga_attrs:
+                _contradicts(preset, key, value, design.fpga_attrs[rest])
+            plan.fpga[rest] = value
+        elif head == "pll" and "." in rest:
+            name, _, attr = rest.partition(".")
+            if name not in pll_names:
+                raise ValueError(
+                    f"Override {key!r} names no PLL of {preset.name}."
+                    f" Choices: {', '.join(pll_names) or 'none'}"
+                )
+            pinned = design.pll_attrs.get(name, {})
+            if strict and attr in pinned:
+                _contradicts(preset, key, value, pinned[attr])
+            plan.plls.setdefault(name, {})[attr] = value
+        else:
+            raise ValueError(
+                f"Unknown override key {key!r} for {preset.name}."
+                f" Forms: {', '.join(OVERRIDE_KEYS)}."
+                f" Links: {', '.join(names)}"
+            )
+    return plan
+
+
+def _configure_link(binding: roles.LinkBinding, link: LinkSetup) -> None:
+    """Apply the datapath, rate and framing of a link to its object.
+
+    Args:
+        binding: Link bound to the system.
+        link: Effective settings of the link.
+
+    Raises:
+        BoardNotBuildable: The link is subclass 0 and the model cannot turn
+            its SYSREF request off.
+    """
+    obj = binding.link
+    for attr, value in link.datapath.items():
+        datapath = getattr(obj, "datapath", None)
+        on_datapath = datapath is not None and hasattr(datapath, attr)
+        target = datapath if on_datapath else obj
+        _set(target, attr, value, f"Link {link.name!r} ({obj.name})")
+    obj.sample_clock = _number(link.sample_rate_hz)
+    mode = resolve_mode(obj, link.jesd_class, link.jesd, link.mode_hint)
+    obj.set_quick_configuration_mode(mode, link.jesd_class)
+    for name in ("K", "N", "CS", "HD"):
+        value = getattr(link, name)
+        if value is not None and getattr(obj, name) != value:
+            setattr(obj, name, value)
+    if link.subclass == 0:
+        if not hasattr(obj, "sysref_source"):
+            raise BoardNotBuildable(
+                f"link {link.name}",
+                ("subclass 0 needs a way to turn the SYSREF request off",),
+            )
+        obj.sysref_source = "none"
+
+
+def _reference_value(value: Any, vcxo: Any) -> Any:
+    """Resolve the reference of a PLL node.
+
+    Args:
+        value: Rate in hertz, or ``"vcxo"``.
+        vcxo: Reference of the clock chip.
+
+    Returns:
+        Any: Rate in hertz.
+
+    Raises:
+        ValueError: A name other than ``"vcxo"``.
+    """
+    if isinstance(value, str):
+        if value != "vcxo":
+            raise ValueError(
+                f"Unknown PLL reference {value!r}. Give a rate or 'vcxo'"
+            )
+        return _number(vcxo)
+    return _number(value)
+
+
+def _add_plls(system: Any, preset: Preset, vcxo: Any) -> dict[str, Any]:
+    """Add the PLL nodes of a board to a system.
+
+    Args:
+        system: System under construction.
+        preset: The preset.
+        vcxo: Reference of the clock chip.
+
+    Returns:
+        dict[str, Any]: PLL objects by node name.
+
+    Raises:
+        ValueError: A node drives a slot the board does not have.
+    """
+    slots = roles.slot_objects(system, preset)
+    found = {}
+    for node in preset.board.plls:
+        unknown = [n for n in node.drives if n != "fpga" and n not in slots]
+        if unknown:
+            raise ValueError(
+                f"PLL {node.name!r} drives unknown slot {unknown[0]!r}."
+                f" Choices: {', '.join(slots)}, fpga"
+            )
+        targets = [slots[name] for name in node.drives if name != "fpga"]
+        ref = _reference_value(node.ref, vcxo)
+        if node.kind == "inline":
+            for converter in targets:
+                system.add_pll_inline(node.part, ref, converter)
+            pll = system.plls[-1]
+        else:
+            bsync = node.bsync_ref
+            if bsync is not None:
+                bsync = _reference_value(bsync, vcxo)
+            system.add_pll_sysref(
+                node.part,
+                ref,
+                targets[0] if targets else None,
+                system.fpga if "fpga" in node.drives else None,
+                bsync,
+            )
+            pll = system.plls_sysref[-1]
+        for attr, value in node.attrs.items():
+            _set(pll, attr, value, f"PLL {node.name!r}")
+        found[node.name] = pll
+    return found
+
+
+def _pin_transceivers(
+    system: Any,
+    bindings: Mapping[str, roles.LinkBinding],
+    xcvr_pll: Mapping[str, str],
+    out_clk: Mapping[str, str],
+) -> None:
+    """Fix the transceiver PLL and the output clock per link.
+
+    Args:
+        system: System under construction.
+        bindings: Link bindings by link name.
+        xcvr_pll: Transceiver PLL by link name.
+        out_clk: ``out_clk_select`` by link name.
+
+    Raises:
+        ValueError: ``out_clk`` is given for some links and not for all.
+    """
+    if xcvr_pll:
+        system.fpga.sys_clk_select = {
+            bindings[name].link: roles.normalize_xcvr_pll(value)
+            for name, value in xcvr_pll.items()
+        }
+    if out_clk:
+        missing = [name for name in bindings if name not in out_clk]
+        if missing:
+            raise ValueError(
+                "out_clk has to be given for every link or for none."
+                f" Missing: {', '.join(missing)}"
+            )
+        system.fpga.out_clk_select = {
+            bindings[name].link: value for name, value in out_clk.items()
+        }
+
+
+def _apply_attr_key(
+    system: Any, plls: Mapping[str, Any], key: str, value: Any
+) -> None:
+    """Apply a ``clock.``, ``pll.`` or ``fpga.`` setting by key.
+
+    Args:
+        system: System under construction.
+        plls: PLL objects by node name.
+        key: ``clock.<attr>``, ``pll.<name>.<attr>`` or ``fpga.<attr>``.
+        value: Value to set.
+
+    Raises:
+        ValueError: The key has another form or names an unknown PLL.
+    """
+    head, _, rest = key.partition(".")
+    if head == "clock" and rest:
+        _set(system.clock, rest, value, "The clock chip")
+    elif head == "fpga" and rest:
+        _set(system.fpga, rest, value, "The FPGA")
+    elif head == "pll" and rest.partition(".")[0] in plls:
+        name, _, attr = rest.partition(".")
+        _set(plls[name], attr, value, f"PLL {name!r}")
+    else:
+        raise ValueError(
+            f"Setting {key!r} is not clock.<attr>, pll.<name>.<attr> or"
+            " fpga.<attr>"
+        )
+
+
+def _constrain_clocks(system: Any, preset: Preset, pin: str) -> None:
+    """Add the shared-output and reference rate constraints.
+
+    Args:
+        system: System with ``system.board`` attached.
+        preset: The preset.
+        pin: Pin level.
+    """
+    clocks = system.board.clocks
+    for group in preset.design.shared:
+        keys = [roles.clock_key(role, system) for role in group]
+        for other in keys[1:]:
+            clocks.constrain(other, equal_to=keys[0], persistent=True)
+    reference = preset.reference
+    if pin != "reference" or reference is None:
+        return
+    for output in reference.outputs:
+        if not output.rate_hz.asserted:
+            continue
+        for role in output.roles:
+            try:
+                key = roles.clock_key(role, system)
+            except roles.RoleNotModelled:
+                continue
+            rate = _number(Fraction(output.rate_hz.value))
+            clocks.constrain(key, equal_to=rate, persistent=True)
+
+
+def build_preset(
+    preset: Preset,
+    *,
+    pin: str = "reference",
+    overrides: Mapping[str, Any] | None = None,
+    solver: str = "CPLEX",
+) -> Any:
+    """Build the system of a preset.
+
+    Args:
+        preset: Preset to build.
+        pin: ``"reference"`` or ``"topology"``.
+        overrides: Values that replace settings of the design, by key. The
+            forms are in :data:`OVERRIDE_KEYS`.
+        solver: Solver name.
+
+    Returns:
+        adijif.system: Initialized system, with the preset and its link
+        bindings attached as ``system.board``.
+
+    Raises:
+        BoardNotBuildable: The preset is blocked.
+        ValueError: Unknown pin level or override key, an override that
+            contradicts a pin, or board data the models reject.
+    """
+    from adijif.system import system as system_class
+
+    if pin not in PINS:
+        raise ValueError(f"Unknown pin {pin!r}. Choices: {', '.join(PINS)}")
+    if preset.blockers or preset.design is None:
+        blockers = preset.blockers or ("no design is entered",)
+        raise BoardNotBuildable(preset.name, blockers)
+    design = preset.design
+    spec = preset.board
+    plan = _make_plan(preset, pin, overrides)
+    if plan.vcxo is None:
+        raise ValueError(f"{preset.name} states no VCXO rate")
+
+    parts = [slot.part for slot in preset.converters]
+    system = system_class(
+        parts[0] if len(parts) == 1 else parts,
+        spec.clock.part,
+        get_carrier(preset.carrier).fpga_model,
+        _number(plan.vcxo),
+        solver=solver,
+    )
+    system.fpga.setup_by_dev_kit_name(preset.carrier)
+    if preset.provisional:
+        warnings.warn(
+            f"{preset.name}: the limits of carrier {preset.carrier} are not"
+            " confirmed, so the result is provisional",
+            stacklevel=3,
+        )
+
+    slots = roles.slot_objects(system, preset)
+    for slot in preset.converters:
+        converter = slots[slot.slot]
+        if slot.instances != 1:
+            _set(converter, "instances", slot.instances, f"Slot {slot.slot!r}")
+        for attr, value in slot.attrs.items():
+            _set(converter, attr, value, f"Slot {slot.slot!r}")
+    bindings = roles.bind_links(system, preset)
+    for link in plan.links:
+        _configure_link(bindings[link.name], link)
+    plls = _add_plls(system, preset, plan.vcxo)
+    for attr, value in spec.clock.attrs.items():
+        _set(system.clock, attr, value, "The clock chip")
+    if design.configure is not None:
+        design.configure(system, preset)
+    for deviation in design.deviations:
+        _apply_attr_key(system, plls, deviation.key, deviation.value)
+
+    xcvr_pll = dict(plan.xcvr_pll)
+    out_clk = dict(plan.out_clk)
+    if pin == "reference":
+        system.fpga.ref_clock_constraint = "Unconstrained"
+        for link in plan.links:
+            if link.xcvr_pll is not None:
+                xcvr_pll.setdefault(link.name, link.xcvr_pll)
+            if link.out_clk is not None:
+                out_clk.setdefault(link.name, link.out_clk)
+    _pin_transceivers(system, bindings, xcvr_pll, out_clk)
+    if pin == "reference":
+        for attr, value in design.fpga_attrs.items():
+            _set(system.fpga, attr, value, "The FPGA")
+        for attr, value in design.clock_attrs.items():
+            _set(system.clock, attr, value, "The clock chip")
+        for name, attrs in design.pll_attrs.items():
+            for attr, value in attrs.items():
+                _apply_attr_key(system, plls, f"pll.{name}.{attr}", value)
+    for attr, value in plan.fpga.items():
+        _set(system.fpga, attr, value, "The FPGA")
+    for attr, value in plan.clock.items():
+        _set(system.clock, attr, value, "The clock chip")
+    for name, attrs in plan.plls.items():
+        for attr, value in attrs.items():
+            _set(plls[name], attr, value, f"PLL {name!r}")
+
+    clocks = system.initialize()
+    system.board = BoardContext(
+        preset=preset,
+        pin=pin,
+        links=bindings,
+        plls=plls,
+        overrides=dict(overrides or {}),
+        clocks=clocks,
+    )
+    _constrain_clocks(system, preset, pin)
+    return system
+
+
+def solve_upstream(preset: Preset, solver: str = "CPLEX") -> dict[str, Any]:
+    """Solve the upstream clock chips of a board, each on its own.
+
+    Args:
+        preset: The preset.
+        solver: Solver name.
+
+    Returns:
+        dict[str, Any]: Configuration of each chip, by node name.
+
+    Raises:
+        ValueError: A node states no reference rate or no outputs.
+    """
+    found = {}
+    for node in preset.board.upstream:
+        if node.vcxo_hz is None or not node.outputs:
+            raise ValueError(
+                f"Upstream chip {node.name!r} needs vcxo_hz and outputs"
+            )
+        part: Any = COMPONENT_REGISTRY["clock"][node.part.lower()]
+        chip = part(solver=solver)
+        for attr, value in node.attrs.items():
+            _set(chip, attr, value, f"Upstream chip {node.name!r}")
+        names = list(node.outputs)
+        rates = [_number(Fraction(node.outputs[name])) for name in names]
+        chip.set_requested_clocks(_number(node.vcxo_hz), rates, names)
+        chip.solve()
+        found[node.name] = chip.get_config()
+    return found

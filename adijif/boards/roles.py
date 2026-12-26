@@ -1,0 +1,290 @@
+"""Map role ids of board data onto the clocks of a system.
+
+Board data never uses the clock names of the model. It names a clock by the
+part it serves, in the vocabulary of the ``adi.jif-dt`` contract:
+
+==========================  ==========================================
+role id                     clock
+==========================  ==========================================
+``<slot>.device-clock``     converter clock of a converter slot
+``<link>.sysref``           SYSREF of a link (or of a slot with one link)
+``<link>.fpga-ref``         transceiver reference clock of a link
+``<link>.fpga-link``        link (device) clock of a link, into the FPGA
+``<link>.fpga-sysref``      SYSREF of a link into the FPGA
+``<pll>.ref``               reference into a PLL
+``<pll>.bsync``             BSYNC reference of a SYSREF PLL
+==========================  ==========================================
+
+This module is the only place that knows how those translate into
+``ClocksBundle`` keys. The lookup is strict: a role that does not resolve
+raises and lists what would.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from adijif.boards.types import Preset
+
+ROLE_KINDS = (
+    "device-clock",
+    "sysref",
+    "fpga-ref",
+    "fpga-link",
+    "fpga-sysref",
+    "ref",
+    "bsync",
+)
+
+XCVR_PLLS = {
+    "cpll": "XCVR_CPLL",
+    "qpll": "XCVR_QPLL0",
+    "qpll0": "XCVR_QPLL0",
+    "qpll1": "XCVR_QPLL1",
+}
+
+
+class RoleNotModelled(ValueError):
+    """The role is valid and the model has no clock for it."""
+
+
+@dataclass(frozen=True)
+class LinkBinding:
+    """A link of a design bound to the objects of a system."""
+
+    name: str
+    """Link name of the design."""
+
+    slot: str
+    """Slot name of the converter."""
+
+    converter: Any
+    """Converter object of the slot."""
+
+    link: Any
+    """Object that carries the JESD settings of the link: the converter
+    itself, or its ``adc`` / ``dac`` part."""
+
+    prefix: str
+    """Name the system uses for the link in clock and configuration keys."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+def normalize_xcvr_pll(name: str) -> str:
+    """Spell a transceiver PLL the way the FPGA model reports it.
+
+    Args:
+        name: ``XCVR_CPLL``, ``XCVR_QPLL`` (device tree spelling of QPLL0),
+            ``XCVR_QPLL0``, ``XCVR_QPLL1``, or the short forms ``cpll``,
+            ``qpll``, ``qpll0`` and ``qpll1``, in any case.
+
+    Returns:
+        str: ``XCVR_CPLL``, ``XCVR_QPLL0`` or ``XCVR_QPLL1``.
+
+    Raises:
+        ValueError: Unknown name.
+    """
+    key = str(name).lower()
+    if key.startswith("xcvr_"):
+        key = key[len("xcvr_") :]
+    if key not in XCVR_PLLS:
+        raise ValueError(
+            f"Unknown transceiver PLL {name!r}."
+            " Choices: XCVR_CPLL, XCVR_QPLL, XCVR_QPLL0, XCVR_QPLL1"
+        )
+    return XCVR_PLLS[key]
+
+
+def slot_objects(system: Any, preset: Preset) -> dict[str, Any]:
+    """Converter object of every slot of a preset.
+
+    Args:
+        system: System built for the preset.
+        preset: The preset.
+
+    Returns:
+        dict[str, Any]: Converter objects by slot name.
+    """
+    slots = preset.converters
+    if isinstance(system.converter, list):
+        objects = list(system.converter)
+        return {slot.slot: objects[i] for i, slot in enumerate(slots)}
+    return {slots[0].slot: system.converter}
+
+
+def bind_links(system: Any, preset: Preset) -> dict[str, LinkBinding]:
+    """Bind every link of a preset's design to its objects in a system.
+
+    Args:
+        system: System built for the preset.
+        preset: Preset with a design.
+
+    Returns:
+        dict[str, LinkBinding]: Bindings by link name.
+
+    Raises:
+        ValueError: A link names a slot the board does not have, or a path
+            the converter does not have.
+    """
+    slots = slot_objects(system, preset)
+    found = {}
+    links = preset.design.links if preset.design else ()
+    for link in links:
+        if link.slot not in slots:
+            raise ValueError(
+                f"Link {link.name!r} names slot {link.slot!r}."
+                f" Choices: {', '.join(slots)}"
+            )
+        converter = slots[link.slot]
+        nested = list(getattr(converter, "_nested", None) or [])
+        if link.path:
+            if link.path not in nested:
+                raise ValueError(
+                    f"Link {link.name!r}: {converter.name} has no part"
+                    f" {link.path!r}. Choices: {', '.join(nested) or 'none'}"
+                )
+            obj, prefix = getattr(converter, link.path), link.path
+        elif nested:
+            raise ValueError(
+                f"Link {link.name!r}: {converter.name} holds its links in"
+                f" parts. Set path to one of: {', '.join(nested)}"
+            )
+        else:
+            obj, prefix = converter, converter.name
+        found[link.name] = LinkBinding(
+            link.name, link.slot, converter, obj, prefix
+        )
+    return found
+
+
+def _split(role: str) -> tuple[str, str]:
+    """Split a role id into the name and the kind.
+
+    Args:
+        role: Role id. Ex: ``"adc.device-clock"``.
+
+    Returns:
+        tuple[str, str]: Name and kind.
+
+    Raises:
+        ValueError: The id has no known kind.
+    """
+    name, _, kind = role.rpartition(".")
+    if not name or kind not in ROLE_KINDS:
+        raise ValueError(
+            f"Unknown role {role!r}. A role is '<name>.<kind>' with kind"
+            f" one of: {', '.join(ROLE_KINDS)}"
+        )
+    return name, kind
+
+
+def _candidates(
+    role: str,
+    slots: Mapping[str, Any],
+    links: Mapping[str, LinkBinding],
+    plls: Mapping[str, Any],
+) -> list[str]:
+    """Bundle keys a role can have, most specific first.
+
+    Args:
+        role: Role id.
+        slots: Converter objects by slot name.
+        links: Link bindings by link name.
+        plls: PLL objects by the name the board gives them.
+
+    Returns:
+        list[str]: Candidate keys.
+
+    Raises:
+        RoleNotModelled: The model has no clock of that kind.
+        ValueError: The role names no slot, link or PLL of the preset.
+    """
+    name, kind = _split(role)
+    if kind == "fpga-sysref":
+        if name not in links:
+            raise ValueError(
+                f"Role {role!r} names no link. Choices: {', '.join(links)}"
+            )
+        raise RoleNotModelled(
+            f"Role {role!r}: the model requests no SYSREF for the FPGA"
+        )
+    if kind == "device-clock":
+        if name not in slots:
+            raise ValueError(
+                f"Role {role!r} names no slot. Choices: {', '.join(slots)}"
+            )
+        part = slots[name].name
+        return [f"{part}_ref_clk_from_ext_pll", f"{part}_ref_clk"]
+    if kind in ("ref", "bsync"):
+        if name not in plls:
+            raise ValueError(
+                f"Role {role!r} names no PLL."
+                f" Choices: {', '.join(plls) or 'none'}"
+            )
+        suffix = "_ref_clk" if kind == "ref" else "_bsync_reference"
+        return [plls[name].name + suffix]
+    if name in links:
+        prefix = links[name].prefix
+    elif kind == "sysref" and name in slots:
+        prefix = slots[name].name
+    else:
+        raise ValueError(
+            f"Role {role!r} names no link. Choices: {', '.join(links)}"
+        )
+    suffix = {
+        "sysref": "_sysref",
+        "fpga-ref": "_fpga_ref_clk",
+        "fpga-link": "_fpga_device_clk",
+    }[kind]
+    return [prefix + suffix]
+
+
+def clock_key(role: str, system: Any) -> str:
+    """Key of a role's clock in the ``ClocksBundle`` of a built preset.
+
+    Args:
+        role: Role id.
+        system: System returned by ``adijif.boards.build``.
+
+    Returns:
+        str: Key for ``clocks.constrain`` and ``clocks.solution_name``.
+
+    Raises:
+        ValueError: The role does not resolve. ``RoleNotModelled`` when the
+            role is valid and the model has no such clock.
+    """
+    board = system.board
+    slots = slot_objects(system, board.preset)
+    for key in _candidates(role, slots, board.links, board.plls):
+        if key in board.clocks:
+            return key
+    raise ValueError(
+        f"Role {role!r} has no clock in this system."
+        f" Clocks: {', '.join(sorted(board.clocks.keys()))}"
+    )
+
+
+def model_roles(system: Any) -> dict[str, str]:
+    """Every role the model has a clock for, with its bundle key.
+
+    Args:
+        system: System returned by ``adijif.boards.build``.
+
+    Returns:
+        dict[str, str]: Bundle key by role id.
+    """
+    board = system.board
+    roles = [f"{slot.slot}.device-clock" for slot in board.preset.converters]
+    for link in board.links:
+        roles += [f"{link}.sysref", f"{link}.fpga-ref", f"{link}.fpga-link"]
+    for pll in board.plls:
+        roles += [f"{pll}.ref", f"{pll}.bsync"]
+    found = {}
+    for role in roles:
+        try:
+            found[role] = clock_key(role, system)
+        except ValueError:
+            continue
+    return found

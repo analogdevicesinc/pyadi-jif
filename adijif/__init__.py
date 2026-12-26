@@ -6,6 +6,7 @@ __version__ = "0.1.8"
 
 import adijif.solvers
 import adijif.utils
+from adijif import boards
 from adijif.clocks.ad9523 import ad9523_1
 from adijif.clocks.ad9528 import ad9528
 from adijif.clocks.ad9545 import ad9545

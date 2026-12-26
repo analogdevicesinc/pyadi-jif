@@ -1,0 +1,841 @@
+"""Data types of the board presets.
+
+A board is described in two parts that live in different modules:
+
+- the **design** (``adijif/boards/designs``): what is on the board and how a
+  configuration of it is wired and framed. These are the solver inputs:
+  :class:`BoardSpec`, :class:`Variant`, :class:`LinkSetup`.
+- the **reference** (``adijif/boards/releases/<release>``): what one release
+  ships for the board, value by value, each with the source it was read
+  from: :class:`KuiperEntry`, :class:`Reference`, :class:`Val`.
+
+All of them are frozen dataclasses built from Python literals. Mappings are
+wrapped read-only and sequences become tuples, so a value cannot change after
+it is registered. The classes compare by value and are deliberately not
+hashable: they hold mappings, and nothing in the package keys on them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields, is_dataclass
+from fractions import Fraction
+from types import MappingProxyType
+from typing import Any, Callable, Mapping, Union
+
+Number = Union[int, float, Fraction]
+
+SOURCES = ("dt", "runtime", "hdl", "profile", "derived")
+"""Where an expected value comes from.
+
+``dt``
+    the device tree the release ships.
+``runtime``
+    a value a Linux driver computes when it starts, read from the driver
+    source. It wins over the device tree where the two disagree.
+``hdl``
+    a parameter of the HDL project or its ``make_parameters``.
+``profile``
+    a device profile file.
+``derived``
+    worked out from the other values. It is reported and never compared.
+"""
+
+STATUSES = ("ready", "partial", "blocked")
+PINS = ("reference", "topology")
+
+
+def _frozen(value: Any) -> Any:
+    """Return a read-only copy of a literal.
+
+    Args:
+        value: Mapping, list, tuple or scalar.
+
+    Returns:
+        Any: Mappings as ``MappingProxyType``, lists and tuples as tuples,
+        both applied to nested values as well. Everything else unchanged.
+    """
+    if isinstance(value, Mapping):
+        return MappingProxyType({k: _frozen(v) for k, v in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_frozen(v) for v in value)
+    return value
+
+
+def _freeze_fields(obj: Any) -> None:
+    """Make the mapping and sequence fields of a frozen dataclass read-only.
+
+    Args:
+        obj: Instance under construction (called from ``__post_init__``).
+    """
+    for item in fields(obj):
+        value = getattr(obj, item.name)
+        if isinstance(value, (Mapping, list, tuple)):
+            object.__setattr__(obj, item.name, _frozen(value))
+
+
+@dataclass(frozen=True)
+class Val:
+    """One expected value and where it comes from.
+
+    A bare literal in a reference means ``Val(literal, "dt")``.
+    """
+
+    value: Any
+    """The value: an integer, a rate in hertz (float or ``Fraction``) or a
+    name."""
+
+    source: str = "dt"
+    """One of :data:`SOURCES`."""
+
+    alt: Mapping[str, Any] = field(default_factory=dict)
+    """Values of the sources that disagree with ``value``, by source name.
+    Ex: ``{"hdl": "QPLL0"}``."""
+
+    cite: str = ""
+    """File and line the value was read from."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Check the source name and freeze ``alt``.
+
+        Raises:
+            ValueError: Unknown source name.
+        """
+        if self.source not in SOURCES:
+            raise ValueError(
+                f"Unknown source {self.source!r}. Choices: {', '.join(SOURCES)}"
+            )
+        _freeze_fields(self)
+
+    @property
+    def asserted(self) -> bool:
+        """Whether a solved value is compared with this one."""
+        return self.source != "derived"
+
+
+def as_val(value: Any) -> Val:
+    """Wrap a bare literal as a device tree value.
+
+    Args:
+        value: A :class:`Val` or a literal.
+
+    Returns:
+        Val: ``value`` itself when it already is one.
+    """
+    return value if isinstance(value, Val) else Val(value)
+
+
+def _vals(mapping: Mapping[str, Any]) -> Mapping[str, Val]:
+    """Wrap every value of a mapping with :func:`as_val`.
+
+    Args:
+        mapping: Values by name.
+
+    Returns:
+        Mapping[str, Val]: Read-only mapping.
+    """
+    return MappingProxyType({k: as_val(v) for k, v in mapping.items()})
+
+
+@dataclass(frozen=True)
+class ConverterSlot:
+    """One converter part on the board."""
+
+    slot: str
+    """Name the links and roles use for the part. Ex: ``"adc"``."""
+
+    part: str
+    """adijif converter name. Ex: ``"ad9680"``."""
+
+    instances: int = 1
+    """Identical chips that share the slot (fmcomms8 has two)."""
+
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    """Attributes set on the converter object for every build.
+    Ex: ``{"clocking_option": "integrated_pll"}``."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the mapping fields."""
+        _freeze_fields(self)
+
+
+@dataclass(frozen=True)
+class ClockNode:
+    """A clock chip, or a fixed clock source."""
+
+    name: str
+    """Name on the board. Ex: ``"clk0"``."""
+
+    part: str
+    """adijif clock name. Ex: ``"ad9523_1"``."""
+
+    vcxo_hz: Number | None = None
+    """Reference into the chip in hertz. A variant can replace it."""
+
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    """Attributes set on the clock object for every build."""
+
+    outputs: Mapping[str, Number] = field(default_factory=dict)
+    """Output rates by name, for an upstream chip or a fixed source."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the mapping fields."""
+        _freeze_fields(self)
+
+
+@dataclass(frozen=True)
+class PllNode:
+    """A PLL between the clock chip and a converter or the FPGA."""
+
+    name: str
+    """Name on the board, used in ``pll.<name>.<attr>`` and role ids."""
+
+    part: str
+    """adijif PLL name. Ex: ``"adf4382"``."""
+
+    kind: str
+    """``"inline"`` (makes a device clock) or ``"sysref"`` (makes SYSREF)."""
+
+    ref: Any
+    """Reference into the PLL: a rate in hertz, or ``"vcxo"`` for the
+    reference of the clock chip."""
+
+    drives: tuple[str, ...] = ()
+    """Slots the PLL drives, plus ``"fpga"`` for a SYSREF PLL that also
+    serves the FPGA."""
+
+    bsync_ref: Any = None
+    """BSYNC reference of a SYSREF PLL, in the form of ``ref``."""
+
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    """Attributes set on the PLL object for every build."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Check the kind and freeze the fields.
+
+        Raises:
+            ValueError: Unknown kind.
+        """
+        if self.kind not in ("inline", "sysref"):
+            raise ValueError(
+                f"Unknown PLL kind {self.kind!r}. Choices: inline, sysref"
+            )
+        _freeze_fields(self)
+
+
+@dataclass(frozen=True)
+class LinkSetup:
+    """One JESD204 link: its framing, rate and transceiver settings."""
+
+    name: str
+    """Link name, used in role ids and override keys. Ex: ``"rx"``."""
+
+    slot: str
+    """Slot of the converter the link belongs to."""
+
+    path: str
+    """Attribute of the converter object that holds the link, or ``""`` when
+    the converter object is the link. Ex: ``"adc"`` on an ``ad9081``."""
+
+    jesd_class: str
+    """``"jesd204b"`` or ``"jesd204c"``."""
+
+    M: int
+    L: int
+    F: int
+    S: int
+    Np: int
+    K: int
+
+    sample_rate_hz: Number
+    """Sample rate of the link in hertz. A ``Fraction`` is kept exact in the
+    data and becomes a float when it is handed to the model."""
+
+    N: int | None = None
+    CS: int | None = None
+    HD: int | None = None
+
+    subclass: int = 1
+    """JESD204 subclass. 0 turns the SYSREF request off."""
+
+    datapath: Mapping[str, Any] = field(default_factory=dict)
+    """Attributes set before the rate, on the link's ``datapath`` object when
+    it has the attribute and on the link object otherwise.
+    Ex: ``{"decimation": 1}``."""
+
+    xcvr_pll: str | None = None
+    """Transceiver PLL the release uses, in device tree spelling
+    (``"XCVR_CPLL"``, ``"XCVR_QPLL"``, ``"XCVR_QPLL1"``). A pin."""
+
+    out_clk: str | None = None
+    """``adi,out-clk-select`` the release uses. Ex: ``"XCVR_REFCLK_DIV2"``.
+    A pin."""
+
+    mode_hint: Mapping[str, Any] = field(default_factory=dict)
+    """Extra columns of the part's mode table that pick one mode when the
+    JESD parameters match more than one. Ex: ``{"DualLink": False}``."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the mapping fields."""
+        _freeze_fields(self)
+
+    @property
+    def encoding(self) -> Fraction:
+        """Line encoding overhead: 10/8 for 204B, 66/64 for 204C."""
+        if self.jesd_class == "jesd204b":
+            return Fraction(10, 8)
+        return Fraction(66, 64)
+
+    @property
+    def lane_rate_hz(self) -> Fraction:
+        """Lane rate in hertz, exact: ``fs * M * Np * encoding / L``."""
+        rate = Fraction(self.sample_rate_hz) * self.M * self.Np
+        return rate * self.encoding / self.L
+
+    @property
+    def jesd(self) -> dict[str, Any]:
+        """The JESD parameters that are set, by name."""
+        names = ("M", "L", "F", "S", "Np", "K", "N", "CS", "HD")
+        values = {name: getattr(self, name) for name in names}
+        return {k: v for k, v in values.items() if v is not None}
+
+
+@dataclass(frozen=True)
+class Deviation:
+    """A setting of the shipped board that the model's defaults forbid."""
+
+    key: str
+    """Override key the value is applied through. Ex: ``"fpga.speed_grade"``."""
+
+    value: Any
+
+    reason: str
+    """Why the board is allowed to do it, with the source."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True)
+class ProfileRef:
+    """A device profile the numbers of a variant were taken from.
+
+    The file itself is not shipped with adijif.
+    """
+
+    name: str
+    sha256: str = ""
+    source: str = ""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True)
+class SysrefPolicy:
+    """Which driver rule gives the SYSREF rate, and its inputs."""
+
+    rule: str
+    """Name of a rule in :mod:`adijif.boards.sysref_policy`."""
+
+    params: Mapping[str, Any] = field(default_factory=dict)
+    """Inputs of the rule, as the device tree states them."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the mapping fields."""
+        _freeze_fields(self)
+
+
+@dataclass(frozen=True)
+class Variant:
+    """One configuration of a board on one carrier."""
+
+    name: str
+    """Variant name. The first variant of a carrier is its default."""
+
+    links: tuple[LinkSetup, ...]
+
+    vcxo_hz: Number | None = None
+    """Reference of the clock chip when it differs from the board's."""
+
+    clock_attrs: Mapping[str, Any] = field(default_factory=dict)
+    """Clock chip attributes the release uses. Pins."""
+
+    pll_attrs: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    """PLL attributes the release uses, by PLL name. Pins."""
+
+    fpga_attrs: Mapping[str, Any] = field(default_factory=dict)
+    """FPGA attributes the release uses. Pins."""
+
+    shared: tuple[tuple[str, ...], ...] = ()
+    """Groups of roles that one physical clock output serves. Wiring: it
+    holds at both pin levels."""
+
+    sysref: SysrefPolicy | None = None
+    """How the SYSREF rate is decided at run time."""
+
+    configure: Callable[[Any, Any], None] | None = None
+    """``configure(system, preset)``: called after the links are set, at both
+    pin levels, for wiring the fields above cannot express."""
+
+    deviations: tuple[Deviation, ...] = ()
+
+    requires: tuple[str, ...] = ()
+    """Capabilities the variant needs, as ``"module:attribute.path"``. The
+    preset is blocked while one does not resolve.
+    Ex: ``"adijif.converters.converter:converter.instances"``."""
+
+    profile: ProfileRef | None = None
+
+    same_as: str | None = None
+    """Another variant of the carrier with the same clocking and framing."""
+
+    converters: tuple[ConverterSlot, ...] | None = None
+    """Converter slots when they differ from the board's (a board that
+    takes one of two parts)."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the fields and check the link names.
+
+        Raises:
+            ValueError: Two links share a name.
+        """
+        _freeze_fields(self)
+        names = [link.name for link in self.links]
+        if len(set(names)) != len(names):
+            raise ValueError(f"Variant {self.name!r} repeats a link name")
+
+
+@dataclass(frozen=True)
+class BoardSpec:
+    """A board: its parts, and its variants per carrier."""
+
+    name: str
+    """Registry name. Ex: ``"daq2"``."""
+
+    title: str
+    """Product name. Ex: ``"AD-FMCDAQ2-EBZ"``."""
+
+    aliases: tuple[str, ...] = ()
+
+    hdl_project: str = ""
+    """Directory under ``projects/`` of the HDL repository."""
+
+    converters: tuple[ConverterSlot, ...] = ()
+
+    clock: ClockNode | None = None
+    """The clock chip the system solves."""
+
+    plls: tuple[PllNode, ...] = ()
+
+    upstream: tuple[ClockNode, ...] = ()
+    """Clock chips that feed ``clock``. They are solved on their own."""
+
+    carriers: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
+    """Variants by adijif carrier name."""
+
+    notes: str = ""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the fields and check the variant names.
+
+        Raises:
+            ValueError: Two variants of a carrier share a name.
+        """
+        _freeze_fields(self)
+        for carrier, variants in self.carriers.items():
+            names = [variant.name for variant in variants]
+            if len(set(names)) != len(names):
+                raise ValueError(
+                    f"Board {self.name!r} repeats a variant name on {carrier}"
+                )
+
+
+@dataclass(frozen=True)
+class RefOut:
+    """One physical clock output of the shipped configuration."""
+
+    label: str
+    """Name of the output in the device tree. Ex: ``"ADC_SYSREF"``."""
+
+    channel: int | None
+    """Channel number on the clock chip."""
+
+    roles: tuple[str, ...]
+    """Role ids the output serves. Ex: ``("adc.device-clock",)``. Empty for
+    an output the model does not request (listed in ``board_only``)."""
+
+    rate_hz: Val
+    divider: Val | None = None
+
+    parent: str = ""
+    """Key in :attr:`Reference.clock` of the rate the divider divides.
+    Ex: ``"m1_out"``."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Wrap bare literals and freeze the fields."""
+        object.__setattr__(self, "rate_hz", as_val(self.rate_hz))
+        if self.divider is not None:
+            object.__setattr__(self, "divider", as_val(self.divider))
+        _freeze_fields(self)
+
+
+@dataclass(frozen=True)
+class RefLink:
+    """The shipped settings of one JESD204 link."""
+
+    name: str
+    """Name of the :class:`LinkSetup` it describes."""
+
+    jesd: Mapping[str, Val]
+    """Expected JESD parameters. Keys: ``M L F S K Np N CS HD``,
+    ``jesd_class`` and ``subclass``."""
+
+    sample_rate_hz: Val
+    lane_rate_hz: Val
+    xcvr_pll: Val | None = None
+    out_clk: Val | None = None
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Wrap bare literals and freeze the fields."""
+        object.__setattr__(self, "jesd", _vals(self.jesd))
+        for name in ("sample_rate_hz", "lane_rate_hz", "xcvr_pll", "out_clk"):
+            value = getattr(self, name)
+            if value is not None:
+                object.__setattr__(self, name, as_val(value))
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """A value two sources state differently, and which one is used."""
+
+    path: str
+    """Report path of the value. Ex: ``"rx.xcvr_pll"``."""
+
+    chosen: str
+    """Source whose value is used."""
+
+    values: Mapping[str, Any]
+    """Value per source. At least two."""
+
+    cites: Mapping[str, str]
+    """File and line per source."""
+
+    note: str = ""
+    """Why the chosen source wins."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the mapping fields."""
+        _freeze_fields(self)
+
+
+@dataclass(frozen=True)
+class Reference:
+    """Everything one release ships for one preset."""
+
+    links: tuple[RefLink, ...]
+
+    clock: Mapping[str, Val] = field(default_factory=dict)
+    """Expected clock chip values, by their name in the solved
+    configuration. Ex: ``{"m1": 3, "m1_out": 1e9}``."""
+
+    outputs: tuple[RefOut, ...] = ()
+
+    plls: Mapping[str, Mapping[str, Val]] = field(default_factory=dict)
+    """Expected PLL values, by PLL name."""
+
+    model_only: tuple[str, ...] = ()
+    """Roles the model asks the clock chip for that the board does not
+    have."""
+
+    board_only: tuple[str, ...] = ()
+    """Output labels of the board that the model does not request."""
+
+    not_modelled: tuple[str, ...] = ()
+    """Report paths the model cannot produce a value for. A preset with one
+    is ``partial``."""
+
+    waived: Mapping[str, str] = field(default_factory=dict)
+    """Report paths that are known to differ, with the reason. A preset
+    with one is ``partial``."""
+
+    conflicts: tuple[Conflict, ...] = ()
+    evidence: tuple[str, ...] = ()
+    """Files and lines the values were read from."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Wrap bare literals and freeze the fields."""
+        object.__setattr__(self, "clock", _vals(self.clock))
+        plls = {name: _vals(values) for name, values in self.plls.items()}
+        object.__setattr__(self, "plls", MappingProxyType(plls))
+        for name in ("links", "outputs", "conflicts"):
+            object.__setattr__(self, name, tuple(getattr(self, name)))
+        for name in ("model_only", "board_only", "not_modelled", "evidence"):
+            object.__setattr__(self, name, tuple(getattr(self, name)))
+        object.__setattr__(self, "waived", _frozen(self.waived))
+
+
+@dataclass(frozen=True)
+class KuiperEntry:
+    """One boot directory of a Kuiper Linux release."""
+
+    release: str
+    """Release name. Ex: ``"kuiper_2026_r1"``."""
+
+    arch: str
+    """Kuiper architecture: ``zynqmp``, ``zynq``, ``versal``, ``arria10``."""
+
+    kuiper_name: str
+    """Project name in the release's project table."""
+
+    kuiper_carrier: str
+    """Carrier name in the release's project table."""
+
+    boot_dir: str
+    """Directory of the device tree, below ``/boot``."""
+
+    board: str
+    """Name of the :class:`BoardSpec`."""
+
+    carrier: str
+    """adijif carrier name."""
+
+    variant: str
+    """Variant name. Unique per board and carrier."""
+
+    reference: Reference | None = None
+    """What the release ships. ``None`` until it is entered."""
+
+    blockers: tuple[str, ...] = ()
+    """What still stops adijif from reproducing the entry, in words. The
+    preset stays ``blocked`` while this is not empty."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Freeze the sequence fields."""
+        object.__setattr__(self, "blockers", tuple(self.blockers))
+
+
+@dataclass(frozen=True)
+class Preset:
+    """A board on a carrier in one variant, resolved against a release."""
+
+    board: BoardSpec
+    carrier: str
+    variant: str
+
+    design: Variant | None
+    """Solver inputs. ``None`` when no design is entered."""
+
+    entry: KuiperEntry | None
+    """The Kuiper entry the preset reproduces, if it is one."""
+
+    status: str
+    """``ready``, ``partial`` or ``blocked``. Worked out from the data
+    without running the solver."""
+
+    blockers: tuple[str, ...] = ()
+    """Why the preset is blocked."""
+
+    provisional: bool = False
+    """True when a limit of the carrier still needs to be confirmed."""
+
+    family: str = ""
+    """Name of the family module that declares the board."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+    @property
+    def name(self) -> str:
+        """``board/carrier/variant``."""
+        return f"{self.board.name}/{self.carrier}/{self.variant}"
+
+    @property
+    def reference(self) -> Reference | None:
+        """Expected values of the release, when they are entered."""
+        return self.entry.reference if self.entry else None
+
+    @property
+    def converters(self) -> tuple[ConverterSlot, ...]:
+        """Converter slots of this preset."""
+        if self.design is not None and self.design.converters is not None:
+            return self.design.converters
+        return self.board.converters
+
+
+@dataclass(frozen=True)
+class ReportRow:
+    """One compared or reported value."""
+
+    path: str
+    """Where the value sits. Ex: ``"outputs.ADC_SYSREF.rate_hz"``."""
+
+    expected: Any
+    actual: Any
+    source: str
+    """Source of the expected value."""
+
+    verdict: str
+    """``match``, ``mismatch``, ``reported`` (not compared), ``differs``
+    (a free solve chose another value), ``waived`` or ``not_modelled``."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True)
+class ReferenceReport:
+    """Outcome of comparing a solved system with a reference."""
+
+    rows: tuple[ReportRow, ...] = ()
+
+    __hash__ = None  # type: ignore[assignment]
+
+    @property
+    def mismatches(self) -> tuple[ReportRow, ...]:
+        """Rows whose asserted value was not reproduced."""
+        return tuple(row for row in self.rows if row.verdict == "mismatch")
+
+    @property
+    def ok(self) -> bool:
+        """True when no asserted value differs."""
+        return not self.mismatches
+
+    def row(self, path: str) -> ReportRow:
+        """Row at a path.
+
+        Args:
+            path: Report path. Ex: ``"clock.m1"``.
+
+        Returns:
+            ReportRow: The row.
+
+        Raises:
+            KeyError: No row has the path.
+        """
+        for row in self.rows:
+            if row.path == path:
+                return row
+        raise KeyError(path)
+
+    def __str__(self) -> str:
+        """Render one line per row."""
+        lines = [
+            f"{row.verdict:<12} {row.path}: expected {row.expected!r}"
+            f" ({row.source}), got {row.actual!r}"
+            for row in self.rows
+        ]
+        return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class BoardSolution:
+    """A solved preset."""
+
+    system: Any
+    """The ``adijif.system`` that was solved."""
+
+    config: Mapping[str, Any]
+    """Configuration ``system.solve()`` returned."""
+
+    upstream: Mapping[str, Any] = field(default_factory=dict)
+    """Configuration of each upstream clock chip, by its name."""
+
+    report: ReferenceReport = field(default_factory=ReferenceReport)
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True)
+class BoardContext:
+    """What ``build`` attaches to the system as ``system.board``."""
+
+    preset: Preset
+    pin: str
+    links: Mapping[str, Any]
+    """Link bindings by link name (:class:`adijif.boards.roles.LinkBinding`)."""
+
+    plls: Mapping[str, Any] = field(default_factory=dict)
+    """PLL objects by the name the board gives them."""
+
+    overrides: Mapping[str, Any] = field(default_factory=dict)
+    clocks: Any = None
+    """The ``ClocksBundle`` the build initialised."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+class BoardNotBuildable(NotImplementedError):
+    """The preset cannot be built with this version of adijif."""
+
+    def __init__(self, name: str, blockers: tuple[str, ...]) -> None:
+        self.name = name
+        self.blockers = tuple(blockers)
+        listing = "\n".join(f"  - {blocker}" for blocker in self.blockers)
+        super().__init__(f"{name} is blocked:\n{listing}")
+
+
+class ReferenceMismatch(AssertionError):
+    """A solved value differs from the value the release ships."""
+
+    def __init__(self, name: str, report: ReferenceReport) -> None:
+        self.name = name
+        self.report = report
+        self.rows = report.mismatches
+        listing = "\n".join(
+            f"  - {row.path}: expected {row.expected!r} ({row.source}),"
+            f" got {row.actual!r}"
+            for row in self.rows
+        )
+        super().__init__(f"{name} does not reproduce its reference:\n{listing}")
+
+
+def to_jsonable(value: Any) -> Any:
+    """Convert board data to JSON-safe values.
+
+    Args:
+        value: A dataclass of this module, a container or a scalar.
+
+    Returns:
+        Any: Dictionaries, lists, strings, numbers, booleans and ``None``.
+        A ``Fraction`` becomes an integer when it is one and a float
+        otherwise; a callable becomes its qualified name.
+    """
+    if is_dataclass(value) and not isinstance(value, type):
+        return {
+            item.name: to_jsonable(getattr(value, item.name))
+            for item in fields(value)
+        }
+    if isinstance(value, Mapping):
+        return {str(k): to_jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_jsonable(v) for v in value]
+    if isinstance(value, Fraction):
+        return int(value) if value.denominator == 1 else float(value)
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if callable(value):
+        module = getattr(value, "__module__", "")
+        return f"{module}.{getattr(value, '__qualname__', repr(value))}"
+    return repr(value)
