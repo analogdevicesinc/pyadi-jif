@@ -271,12 +271,24 @@ class LinkSetup:
     Ex: ``{"decimation": 1}``."""
 
     xcvr_pll: str | None = None
-    """Transceiver PLL the release uses, in device tree spelling
-    (``"XCVR_CPLL"``, ``"XCVR_QPLL"``, ``"XCVR_QPLL1"``). A pin."""
+    """Transceiver PLL the release uses. A pin.
+
+    On a Zynq or ZynqMP carrier this is ``adi,sys-clk-select`` of the
+    ``axi-adxcvr`` node, in device tree spelling (``"XCVR_CPLL"``,
+    ``"XCVR_QPLL"``, ``"XCVR_QPLL1"``). A Versal design has no such node:
+    the PLL is a parameter of the HDL project, written ``"XCVR_LCPLL"`` or
+    ``"XCVR_RPLL"``. On an Intel carrier leave it ``None``: the transmit
+    side always uses the ATX PLL and the receive side the CDR, so there is
+    nothing to select. The names are those of
+    :func:`adijif.boards.roles.normalize_xcvr_pll`."""
 
     out_clk: str | None = None
-    """``adi,out-clk-select`` the release uses. Ex: ``"XCVR_REFCLK_DIV2"``.
-    A pin."""
+    """Output clock select of the transceiver the release uses. A pin.
+
+    ``adi,out-clk-select`` on Zynq and ZynqMP, the HDL parameter on
+    Versal. Ex: ``"XCVR_REFCLK_DIV2"``. ``None`` on an Intel carrier,
+    which has no such select. Given for every link of a variant or for
+    none."""
 
     mode_hint: Mapping[str, Any] = field(default_factory=dict)
     """Extra columns of the part's mode table that pick one mode when the

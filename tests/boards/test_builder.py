@@ -380,8 +380,66 @@ def test_transceiver_pll_names():
         assert roles.normalize_xcvr_pll(name) == "XCVR_QPLL0"
     assert roles.normalize_xcvr_pll("XCVR_CPLL") == "XCVR_CPLL"
     assert roles.normalize_xcvr_pll("qpll1") == "XCVR_QPLL1"
-    with pytest.raises(ValueError, match="Choices"):
-        roles.normalize_xcvr_pll("XCVR_LCPLL")
+    # The two PLLs of a Versal transceiver, as a solve reports them
+    assert roles.normalize_xcvr_pll("XCVR_LCPLL") == "XCVR_LCPLL"
+    assert roles.normalize_xcvr_pll("lcpll") == "XCVR_LCPLL"
+    assert roles.normalize_xcvr_pll("XCVR_RPLL") == "XCVR_RPLL"
+    with pytest.raises(ValueError, match="Choices") as info:
+        roles.normalize_xcvr_pll("XCVR_ZPLL")
+    assert "XCVR_LCPLL" in str(info.value)
+
+
+def _bench_on_vck190(xcvr_pll):
+    """The AD9081 bench on a Versal carrier, with the PLL of both links."""
+    variant = _BENCH.carriers["zcu102"][0]
+    links = tuple(
+        dataclasses.replace(link, xcvr_pll=xcvr_pll, out_clk=None)
+        for link in variant.links
+    )
+    variant = dataclasses.replace(variant, links=links)
+    spec = dataclasses.replace(_BENCH, carriers={"vck190": (variant,)})
+    reference = synthetic.BENCH_MXFE_REFERENCE
+    reference = dataclasses.replace(
+        reference,
+        links=tuple(
+            dataclasses.replace(
+                link, xcvr_pll=Val("XCVR_LCPLL", "hdl", cite="x"), out_clk=None
+            )
+            for link in reference.links
+        ),
+    )
+    return synthetic.preset(spec, "vck190", reference=reference)
+
+
+def test_versal_transceiver_pll_in_a_reference():
+    # A reference can state the PLL of a Versal link, and check() compares
+    # it with the PLL the solve reports
+    preset = _bench_on_vck190(None)
+    assert preset.status == "ready"
+    solution = boards.solve_preset(preset, pin="topology")
+    for name, prefix in (("rx", "adc"), ("tx", "dac")):
+        row = solution.report.row(f"{name}.xcvr_pll")
+        chosen = solution.config[f"fpga_{prefix}"]["sys_clk_select"]
+        assert chosen in ("XCVR_LCPLL", "XCVR_RPLL")
+        assert (row.expected, row.actual) == ("XCVR_LCPLL", chosen)
+        assert row.verdict == ("match" if chosen == "XCVR_LCPLL" else "differs")
+
+
+def test_a_pll_pin_the_fpga_model_cannot_apply_blocks_the_preset():
+    # xilinx.sys_clk_select does not take the Versal names yet. The preset
+    # says so instead of failing in the build.
+    preset = _bench_on_vck190("XCVR_LCPLL")
+    assert preset.status == "blocked"
+    assert any(
+        "XCVR_LCPLL" in text and "sys_clk_select" in text
+        for text in preset.blockers
+    )
+    with pytest.raises(boards.BoardNotBuildable, match="XCVR_LCPLL"):
+        boards.build_preset(preset)
+    # A name that is no transceiver PLL at all
+    preset = _bench_on_vck190("ATX")
+    assert any("Unknown transceiver PLL 'ATX'" in t for t in preset.blockers)
+    assert boards.get_preset("daq2", "zcu102").blockers == ()
 
 
 # --- a converter that holds its links in parts, shared outputs, and an

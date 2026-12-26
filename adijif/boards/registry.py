@@ -21,6 +21,7 @@ import re
 import sys
 from typing import Any, Iterable
 
+from adijif.boards import roles
 from adijif.boards.types import (
     STATUSES,
     BoardSpec,
@@ -447,6 +448,41 @@ def _part_blockers(
     return found
 
 
+def _pin_blockers(carrier: str, links: Iterable[Any]) -> list[str]:
+    """Blockers that come from a transceiver PLL the design pins.
+
+    Args:
+        carrier: adijif carrier name.
+        links: Links of the design.
+
+    Returns:
+        list[str]: One sentence per link whose ``xcvr_pll`` is no PLL name,
+        or is one the FPGA model of the carrier cannot be pinned to.
+    """
+    try:
+        model = get_carrier(carrier).fpga_model
+    except ValueError:
+        return []
+    fpga = COMPONENT_REGISTRY["fpga"].get(model)
+    takes = tuple(getattr(fpga, "sys_clk_selections", ()))
+    found = []
+    for link in links:
+        if link.xcvr_pll is None:
+            continue
+        try:
+            name = roles.normalize_xcvr_pll(link.xcvr_pll)
+        except ValueError as error:
+            found.append(f"link {link.name!r}: {error}")
+            continue
+        if name not in takes:
+            found.append(
+                f"link {link.name!r} pins the transceiver PLL {name}, which"
+                f" the FPGA model {model!r} cannot be pinned to"
+                f" (sys_clk_select takes: {_choices(takes) or 'nothing'})"
+            )
+    return found
+
+
 def find_blockers(
     spec: BoardSpec,
     carrier: str,
@@ -485,6 +521,7 @@ def find_blockers(
             f" {variant!r} (adijif/boards/designs/{where})"
         )
     else:
+        found.extend(_pin_blockers(carrier, design.links))
         for token in design.requires:
             if not _capability(token):
                 found.append(f"adijif lacks the capability {token}")

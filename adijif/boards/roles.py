@@ -42,7 +42,14 @@ XCVR_PLLS = {
     "qpll": "XCVR_QPLL0",
     "qpll0": "XCVR_QPLL0",
     "qpll1": "XCVR_QPLL1",
+    "lcpll": "XCVR_LCPLL",
+    "rpll": "XCVR_RPLL",
 }
+"""Transceiver PLL names of the Xilinx FPGA model, by their short form.
+
+``XCVR_LCPLL`` and ``XCVR_RPLL`` are the two PLLs of a Versal transceiver.
+An Intel transceiver has no such choice (the transmit side uses the ATX
+PLL, the receive side the CDR), so an Intel link states no PLL here."""
 
 
 class RoleNotModelled(ValueError):
@@ -77,11 +84,13 @@ def normalize_xcvr_pll(name: str) -> str:
 
     Args:
         name: ``XCVR_CPLL``, ``XCVR_QPLL`` (device tree spelling of QPLL0),
-            ``XCVR_QPLL0``, ``XCVR_QPLL1``, or the short forms ``cpll``,
-            ``qpll``, ``qpll0`` and ``qpll1``, in any case.
+            ``XCVR_QPLL0``, ``XCVR_QPLL1``, ``XCVR_LCPLL``, ``XCVR_RPLL``,
+            or the short forms (``cpll``, ``qpll``, ``qpll0``, ``qpll1``,
+            ``lcpll``, ``rpll``), in any case.
 
     Returns:
-        str: ``XCVR_CPLL``, ``XCVR_QPLL0`` or ``XCVR_QPLL1``.
+        str: ``XCVR_CPLL``, ``XCVR_QPLL0``, ``XCVR_QPLL1``, ``XCVR_LCPLL``
+        or ``XCVR_RPLL``.
 
     Raises:
         ValueError: Unknown name.
@@ -90,9 +99,9 @@ def normalize_xcvr_pll(name: str) -> str:
     if key.startswith("xcvr_"):
         key = key[len("xcvr_") :]
     if key not in XCVR_PLLS:
+        choices = ["XCVR_QPLL", *dict.fromkeys(XCVR_PLLS.values())]
         raise ValueError(
-            f"Unknown transceiver PLL {name!r}."
-            " Choices: XCVR_CPLL, XCVR_QPLL, XCVR_QPLL0, XCVR_QPLL1"
+            f"Unknown transceiver PLL {name!r}. Choices: {', '.join(choices)}"
         )
     return XCVR_PLLS[key]
 
