@@ -51,6 +51,7 @@ from adijif.jif_dt import (
 from adijif.plls.adf4030 import adf4030
 from adijif.plls.adf4371 import adf4371
 from adijif.plls.adf4382 import adf4382
+from adijif.sys.verification import SolutionVerificationError
 from adijif.system import system
 from adijif.types import range
 

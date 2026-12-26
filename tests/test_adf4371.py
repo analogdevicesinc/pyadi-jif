@@ -1,7 +1,9 @@
 # flake8: noqa
+import io
 import pprint
 
 import pytest
+from docplex.cp.config import context as docplex_context
 
 import adijif
 
@@ -193,6 +195,39 @@ def test_adf4371_touch_all_properties():
     assert rf_div == 2
     assert int(vco) == int(2112.8e6 * rf_div)
     assert int(vco / rf_div) == int(output_clocks)
+
+
+def test_adf4371_standalone_solve_is_quiet(capsys):
+    """A standalone PLL solve prints neither the model nor a solver log."""
+    pll = adijif.adf4371()
+    pll._MOD2 = 1536
+    pll.rf_div = 2
+    pll.mode = "fractional"
+
+    pll.set_requested_clocks(int(122.88e6), int(2112.8e6))
+    capsys.readouterr()  # drop anything printed while building the model
+
+    # docplex binds its log stream to the sys.stdout object it saw at import,
+    # so the solver log never reaches capsys. Give it a stream we can read.
+    # The docplex context keeps its attributes as items and has no way to
+    # delete one, which monkeypatch may try on undo, so swap it by hand.
+    solver_log = io.StringIO()
+    saved_log_output = docplex_context.log_output
+    docplex_context.log_output = solver_log
+    try:
+        pll.solve()
+
+        captured = capsys.readouterr()
+        assert captured.out == ""  # model export
+        assert captured.err == ""
+        assert solver_log.getvalue() == ""  # CP Optimizer search log
+        assert pll.get_config()["rf_div"] == 2
+
+        # Control: the stream above is the one a verbose solve writes to
+        pll.model.solve(LogVerbosity="Verbose")
+        assert "CP Optimizer" in solver_log.getvalue()
+    finally:
+        docplex_context.log_output = saved_log_output
 
 
 def test_wrong_solver():

@@ -51,6 +51,26 @@ Where `<session>` is the name of the session defined in the `noxfile.py`. For ex
 nox -s tests
 ```
 
+### Tests and the solvers
+
+Most tests solve a model and need a solver: CPLEX (the CP Optimizer executable `cpoptimizer`, which the `cplex` extra installs) or GEKKO. A test whose solver is missing is skipped, unless the environment variable `ADIJIF_REQUIRE_SOLVER` says that the solver is required. Then the run stops before the first test and names the solver that is missing, so that a machine without its solver cannot report a green run that solved nothing.
+
+| `ADIJIF_REQUIRE_SOLVER` | Meaning |
+| --- | --- |
+| unset, empty, `0`, `false`, `no` | Guard off: a test whose solver is missing is skipped |
+| `1`, `true`, `yes`, `all` | CPLEX and GEKKO are both required |
+| `cplex` or `gekko` | Only that solver is required |
+| `cplex,gekko` | A comma separated list of the names above |
+
+Any other value is an error. The nox sessions `tests`, `testsp` and `testsnb` set the variable to `1` unless it is already set, and so does everything that runs through them (`make test`, `make testp`, CI). To run them on a machine without one of the solvers, set it yourself:
+
+```bash
+ADIJIF_REQUIRE_SOLVER=0 nox -s tests      # skip what cannot be solved here
+ADIJIF_REQUIRE_SOLVER=cplex nox -s tests  # gekko is left out on purpose
+```
+
+A plain `pytest` run does not set the variable, so there the guard is off.
+
 ## Using make
 
 Make is muscle memory for most developers so it is a driver of **pyadi-jif** development if you want to use it. Running `make help` provides the possible operations. Note that the Makefile wraps most commands in nox calls so you do not necessarily need to have tools installed globally.

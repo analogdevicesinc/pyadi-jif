@@ -2,6 +2,7 @@
 
 import os
 import shutil  # noqa: F401
+import warnings
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -25,8 +26,19 @@ from adijif.converters.converter import converter as convc
 from adijif.optimization import Objective, apply_objectives, collect_objectives
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
-from adijif.sys.clocks_bundle import ClocksBundle
+from adijif.sys.clocks_bundle import (
+    ClockConstraint,
+    ClocksBundle,
+    _EqualityConflict,
+    _is_number,
+)
 from adijif.sys.s_plls import SystemPLL
+from adijif.sys.verification import (
+    DEFAULT_CHECKS,
+    SolutionCheck,
+    SolutionVerificationError,
+    Violation,
+)
 from adijif.system_draw import system_draw as system_draw
 from adijif.types import arb_source as arb_sourcec
 from adijif.types import range as rangec
@@ -50,6 +62,14 @@ class system(SystemPLL, system_draw):
     Debug_Solver = False
     solver = "CPLEX"
     _solution = None
+
+    strict_clock_constraints = False
+    """Raise when a clock-constraint dict passed to :meth:`solve` or
+    :meth:`initialize` holds a key that names no clock or a value that is
+    not a rate. Off by default: such entries are reported with ``print`` and
+    skipped. When on, the names a solution uses for the FPGA clocks (e.g.
+    ``zcu102_adc_ref_clk``) are accepted as well, so the ``output_clocks`` of
+    an earlier solve can be passed back in."""
 
     _plls = []
     _initialized = False
@@ -76,7 +96,19 @@ class system(SystemPLL, system_draw):
         """Register a system-level optimization objective.
 
         Layered on top of the built-in objectives that components register
-        during ``initialize``. Persists across re-solves.
+        during ``initialize``. Persists across re-solves of one solver
+        model.
+
+        An objective registered before the model is built (a constant, a
+        variable of your own) stays with the system and goes into every
+        model it builds. One registered on an initialized system is made
+        of variables of that model, such as ``sys.clock.config`` entries
+        or the clocks of the bundle, and lasts as long as the model: when
+        the model is built again it is dropped and has to be registered
+        again after ``initialize()``. A rebuild the system starts on its
+        own (a changed FPGA setting or converter profile, an added PLL)
+        says so in a ``UserWarning`` that names the objective;
+        ``_model_reset()`` drops it without one.
 
         Args:
             expr: Solver expression to optimize.
@@ -85,11 +117,12 @@ class system(SystemPLL, system_draw):
             weight: Within-tier multiplier when summing.
             name: Optional debug identifier.
         """
-        self._user_objectives.append(
-            Objective(
-                expr=expr, sense=sense, tier=tier, weight=weight, name=name
-            )
+        objective = Objective(
+            expr=expr, sense=sense, tier=tier, weight=weight, name=name
         )
+        self._user_objectives.append(objective)
+        if self._initialized:
+            self._model_objectives.append(objective)
 
     def list_objectives(self) -> List[Objective]:
         """Return all currently-registered objectives across components.
@@ -122,7 +155,7 @@ class system(SystemPLL, system_draw):
     def _prepare_topology_change(self) -> None:
         """Discard cached wiring before changing an initialized topology."""
         if self._initialized:
-            self._model_reset()
+            self._model_reset(reason="a PLL was added")
 
     def _new_solver_model(self) -> Any:
         """Create an empty model for the configured solver backend."""
@@ -147,8 +180,29 @@ class system(SystemPLL, system_draw):
         for name in getattr(component, "_nested", []) or []:
             self._rebind_component(getattr(component, name))
 
-    def _model_reset(self) -> None:
-        """Rebuild solver state while preserving the configured topology."""
+    def _model_reset(
+        self,
+        reason: Optional[str] = None,
+        keep_clock_constraints: bool = False,
+    ) -> None:
+        """Rebuild solver state while preserving the configured topology.
+
+        Called without arguments this is the reset a caller asks for: the
+        clock constraints that were not added as persistent go with the
+        model, so that other constraints can be added to the next one.
+
+        The objectives that :meth:`add_objective` took on the initialized
+        system always go with the model: they are made of its variables.
+
+        Args:
+            reason: Why the system starts a new model on its own, for the
+                warning about what cannot follow to it. Leave it out for a
+                reset the caller asked for, which drops without a word.
+            keep_clock_constraints: Keep every clock constraint for the
+                next model, not only the persistent ones. A constraint
+                whose value is a solver expression belongs to the model
+                that is discarded and is dropped all the same.
+        """
         self.model = self._new_solver_model()
         components = [self.clock, self.fpga]
         components.extend(
@@ -164,6 +218,88 @@ class system(SystemPLL, system_draw):
         self._solution = None
         self._initialized = False
         self._last_clocks = None
+        # A clock constraint goes with the model unless it was added as
+        # persistent: those belong to the system and move to the next model.
+        # When the system rebuilds on its own, all that can move do.
+        kept, lost = [], []
+        for record in self._clock_constraints:
+            if record.persistent or (
+                keep_clock_constraints and not record.is_model_bound
+            ):
+                kept.append(record)
+            elif keep_clock_constraints:
+                lost.append(record)
+        self._clock_constraints = kept
+        for record in kept:
+            record.applied = []
+        # An objective taken on the initialized model is an expression of
+        # its variables. In the next model those are strangers: the solve
+        # returns values for them that get_config reads as its own.
+        dropped = self._model_objectives
+        self._model_objectives = []
+        self._user_objectives = [
+            objective
+            for objective in self._user_objectives
+            if not any(objective is other for other in dropped)
+        ]
+        if dropped and reason:
+            warnings.warn(
+                f"The solver model is built again ({reason}). "
+                + f"{len(dropped)} objective(s) that add_objective() took "
+                + "on the initialized system are made of variables of the "
+                + "old model and are dropped: "
+                + ", ".join(o.name or "(no name)" for o in dropped)
+                + ". Add them again after initialize().",
+                stacklevel=4,
+            )
+        if lost:
+            warnings.warn(
+                "The solver model is built again"
+                + (f" ({reason}). " if reason else ". ")
+                + f"{len(lost)} clock constraint(s) are not in the new "
+                + "model, because their value is a solver expression of "
+                + "the old one: "
+                + ", ".join(f"{r.kind} on '{r.name}'" for r in lost)
+                + ". Add them again through the bundle initialize() "
+                + "returns now, unless a constrain callback of this "
+                + "solve() does.",
+                stacklevel=4,
+            )
+
+    def clear_clock_constraints(self) -> None:
+        """Remove every clock constraint added through a clocks bundle.
+
+        Covers constraints added with :meth:`ClocksBundle.constrain` and
+        the ones passed as ``out_clock_constraints``. Constraints written
+        to ``self.model`` directly are not tracked and stay.
+        """
+        if self._last_clocks is not None:
+            self._last_clocks.clear_constraints()
+        self._clock_constraints = []
+
+    def verify_solution(self, config: Dict) -> None:
+        """Check a solved configuration against the rules it has to obey.
+
+        Runs every check in ``solution_checks`` on the values in
+        ``config``. :meth:`do_solve` calls this on each result, because the
+        CPLEX engine can return a solution for a model that holds two
+        contradicting equalities on one clock. Set ``solution_checks`` to an
+        empty list to skip the checks, or append a callable
+        ``check(system, config) -> List[Violation]`` to add one.
+
+        Args:
+            config: Configuration as returned by :meth:`solve`.
+
+        Raises:
+            SolutionVerificationError: A returned value breaks a rule. The
+                message names each clock with the expected and the returned
+                rate.
+        """
+        violations: List[Violation] = []
+        for check in self.solution_checks:
+            violations.extend(check(self, config))
+        if violations:
+            raise SolutionVerificationError(violations)
 
     def __init__(
         self,
@@ -196,6 +332,11 @@ class system(SystemPLL, system_draw):
         self._initialized = False
         self._last_clocks = None
         self._user_objectives: List[Objective] = []
+        # The ones of _user_objectives that belong to the current model
+        self._model_objectives: List[Objective] = []
+        self._clock_constraints: List[ClockConstraint] = []
+        self._clock_solution_names: Dict[str, str] = {}
+        self.solution_checks: List[SolutionCheck] = list(DEFAULT_CHECKS)
 
         # Validate arb_source compatibility with solver
         if isinstance(vcxo, arb_sourcec) and self.solver == "gekko":
@@ -402,6 +543,16 @@ class system(SystemPLL, system_draw):
         :meth:`initialize`. Or call :meth:`initialize` yourself, add
         constraints, then call :meth:`do_solve`.
 
+        The solver model of the first call is kept for the next ones, with
+        the constraints added to it. It is built again when a PLL was
+        added, a converter profile changed or a setting of ``self.fpga``
+        changed since. After a changed FPGA setting the clock constraints
+        are added to the new model as well; after an added PLL or a
+        changed converter profile the ones that were not added as
+        persistent are gone. What was written to ``self.model`` directly
+        is gone with any rebuild, and a :class:`ClocksBundle` returned
+        before it no longer takes constraints.
+
         Args:
             out_clock_constraints: Optional dict of exact target rates keyed by
                 clock name (the keys exposed by :meth:`initialize`). Values may
@@ -415,7 +566,7 @@ class system(SystemPLL, system_draw):
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
         """
-        self._invalidate_changed_converter_configuration()
+        self._invalidate_changed_configuration()
         if not self._initialized:
             clocks = self.initialize(out_clock_constraints)
         else:
@@ -471,27 +622,109 @@ class system(SystemPLL, system_draw):
 
         Unknown clock names are skipped with a printed warning. Unknown value
         types are skipped with a printed warning. This preserves the
-        pre-existing behavior of the ``out_clock_constraints`` kwarg.
+        pre-existing behavior of the ``out_clock_constraints`` kwarg. With
+        ``strict_clock_constraints`` set, both raise instead, and a key may
+        also be the name a clock has in a solution's ``output_clocks``. A
+        rate is then any real number (numpy scalars included, ``bool``
+        excluded), bare or under ``"rate"``; without strict mode a bare
+        value has to be a ``float`` or an ``int`` and the value under
+        ``"rate"`` is not looked at: one that is not a number goes to the
+        solver as it is.
+
+        The constraints last as long as the solver model, as they always
+        did; use :meth:`ClocksBundle.constrain` with ``persistent=True`` for
+        constraints that have to outlive a model reset.
+
+        Args:
+            clocks: Clocks of the initialized system.
+            out_clock_constraints: Target rate per clock name.
+
+        Raises:
+            KeyError: Strict mode and a key names no clock.
+            ValueError: Strict mode and a value is not a rate, or a clock
+                already has a different equality. The message names
+                :meth:`clear_clock_constraints` and a model reset as the
+                ways to solve with the new rate.
         """
-        for occ in out_clock_constraints:
-            if occ in clocks.keys():
-                if isinstance(out_clock_constraints[occ], dict):
-                    d = out_clock_constraints[occ]
-                    if "rate" in d:
-                        self.clock._add_equation([clocks[occ] == d["rate"]])
-                    else:
-                        print(f"Input constraint {occ} ignored. Bad type")
-                elif type(out_clock_constraints[occ]) in [float, int]:
-                    self.clock._add_equation(
-                        [clocks[occ] == out_clock_constraints[occ]]
-                    )
-                else:
-                    print(f"Input constraint {occ} ignored. Bad type")
+        strict = self.strict_clock_constraints
+        rates: List[Tuple[str, Union[int, float]]] = []
+        for occ, value in out_clock_constraints.items():
+            if strict:
+                try:
+                    name = clocks.resolve_name(occ)
+                except KeyError:
+                    raise KeyError(
+                        f"Unknown clock name '{occ}' in clock constraints. "
+                        f"Valid names: {clocks.valid_names()}"
+                    ) from None
+            elif occ in clocks.keys():
+                name = occ
             else:
                 print(f"Input constraint {occ} not used")
+                continue
 
-    def _invalidate_changed_converter_configuration(self) -> None:
-        """Rebuild for converters that explicitly track editable profile state."""
+            in_dict = isinstance(value, dict) and "rate" in value
+            rate = value["rate"] if in_dict else value
+            if strict:
+                if not _is_number(rate):
+                    raise ValueError(
+                        f"Clock constraint for '{occ}' must be a rate in "
+                        f"hertz or a dict whose 'rate' is one, got {value!r}"
+                    )
+            elif not in_dict and type(value) not in [float, int]:
+                print(f"Input constraint {occ} ignored. Bad type")
+                continue
+            rates.append((name, rate))
+
+        # Nothing is added when strict mode rejects an entry
+        for name, rate in rates:
+            if _is_number(rate):
+                try:
+                    clocks.constrain(name, equal_to=rate, persistent=False)
+                except _EqualityConflict as conflict:
+                    # constrain() points to its replace argument, which
+                    # solve() and initialize() do not have
+                    if conflict.existing.persistent:
+                        advice = (
+                            "The earlier constraint is persistent and "
+                            "stays with the system. Call "
+                            "clear_clock_constraints() on the system, "
+                            "which removes every clock constraint, before "
+                            "solving with the new rate."
+                        )
+                    else:
+                        advice = (
+                            "The earlier constraint is still in the "
+                            "solver model, which is kept from one solve "
+                            "to the next. Before solving with the new "
+                            "rate call clear_clock_constraints() on the "
+                            "system, which removes every clock "
+                            "constraint, or _model_reset(), which starts "
+                            "a new model and keeps only the persistent "
+                            "ones."
+                        )
+                    raise ValueError(f"{conflict.statement} {advice}") from None
+            else:
+                # Only without strict mode. Hand it to the solver, which
+                # refuses it as it always did; constrain() would read a
+                # string as the name of another clock.
+                self.clock._add_equation([clocks[name] == rate])
+
+    def _invalidate_changed_configuration(self) -> None:
+        """Rebuild the model when a setting it was built from has changed.
+
+        Covers converters that track editable profile state, and the FPGA
+        settings: they are read while the model is built, so one changed
+        after a solve would otherwise be ignored without notice. An
+        unchanged system keeps its model, and with it the constraints that
+        live with the model.
+
+        A changed FPGA setting leaves the clocks and their rates as they
+        were, so the clock constraints move to the new model: the caller
+        did not ask for a reset. A changed converter profile drops the
+        ones that are not persistent, as it always did; it can change the
+        rates and the links the constraints were written for.
+        """
         converters = (
             self.converter
             if isinstance(self.converter, list)
@@ -503,11 +736,75 @@ class system(SystemPLL, system_draw):
             else None
             for conv in converters
         )
-        if self._initialized and signature != getattr(
-            self, "_converter_signature", signature
-        ):
-            self._model_reset()
+        fpga_signature = self._fpga_configuration_signature()
+        built_with = getattr(self, "_fpga_signature", fpga_signature)
+        if self._initialized:
+            if signature != getattr(self, "_converter_signature", signature):
+                self._model_reset(reason="a converter profile changed")
+            elif fpga_signature != built_with:
+                changed = self._changed_fpga_settings(
+                    built_with, fpga_signature
+                )
+                self._model_reset(
+                    reason="FPGA setting changed: " + ", ".join(changed),
+                    keep_clock_constraints=True,
+                )
         self._converter_signature = signature
+        self._fpga_signature = fpga_signature
+
+    @staticmethod
+    def _changed_fpga_settings(
+        before: Optional[tuple], after: Optional[tuple]
+    ) -> List[str]:
+        """Name the FPGA settings that differ between two signatures.
+
+        Args:
+            before: Signature the model was built with.
+            after: Signature of the settings as they are now.
+
+        Returns:
+            List[str]: Names of the settings whose value differs, in the
+            order of the signature.
+        """
+        old, new = dict(before or ()), dict(after or ())
+        names = list(new) + [name for name in old if name not in new]
+        missing = object()
+        return [
+            name
+            for name in names
+            if old.get(name, missing) != new.get(name, missing)
+        ]
+
+    def _links(self) -> List[convc]:
+        """List the converter object of every link, in build order.
+
+        Returns:
+            List[convc]: The converters of the system, with a part that
+            has several links replaced by its sub-converters.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        links: List[convc] = []
+        for conv in converters:
+            if conv._nested:
+                links += [getattr(conv, name) for name in conv._nested]
+            else:
+                links.append(conv)
+        return links
+
+    def _fpga_configuration_signature(self) -> Optional[tuple]:
+        """Snapshot of the FPGA settings as the model build reads them.
+
+        Returns:
+            Optional[tuple]: Signature of ``self.fpga`` for the links of
+            this system, or None for an FPGA object that has none.
+        """
+        if not hasattr(self.fpga, "_configuration_signature"):
+            return None
+        return self.fpga._configuration_signature(self._links())
 
     def initialize(self, out_clock_constraints: dict = None) -> ClocksBundle:
         """Wire all inter-component clock constraints into the solver model.
@@ -523,6 +820,13 @@ class system(SystemPLL, system_draw):
         from the first call is returned. Use :meth:`solve` instead if you
         want a single end-to-end call.
 
+        When the wiring raises, for example on an FPGA setting the board
+        cannot do, the model is reset before the error is passed on. The
+        system is then as it was before the call: correct the setting and
+        solve again on the same object. The clock constraints the wiring
+        started with stay: the persistent ones, and after a changed FPGA
+        setting the others as well.
+
         Args:
             out_clock_constraints: Dict of exact target rates of generated
                 clocks. Must be dict of values or dict of dicts that contain
@@ -535,7 +839,7 @@ class system(SystemPLL, system_draw):
         Raises:
             Exception: FPGA and Converter disabled
         """
-        self._invalidate_changed_converter_configuration()
+        self._invalidate_changed_configuration()
         if self._initialized and self._last_clocks is not None:
             if out_clock_constraints:
                 self._apply_out_clock_constraints(
@@ -543,6 +847,38 @@ class system(SystemPLL, system_draw):
                 )
             return self._last_clocks
 
+        try:
+            clocks = self._wire_model()
+        except Exception:
+            # Leave an unwired model behind, not a half-wired one: wiring
+            # it a second time would fail on the variables already in it.
+            # The constraints on record are the ones this wiring was to
+            # carry, so they wait for the next one.
+            self._model_reset(keep_clock_constraints=True)
+            raise
+
+        self._last_clocks = clocks
+        self._initialized = True
+
+        # Add user explicit constraints
+        if out_clock_constraints:
+            self._apply_out_clock_constraints(clocks, out_clock_constraints)
+
+        return clocks
+
+    def _wire_model(self) -> ClocksBundle:
+        """Write the constraints of every component into the solver model.
+
+        The model is half wired when this raises; :meth:`initialize` resets
+        it then.
+
+        Returns:
+            ClocksBundle: Clocks that flow between the components, with the
+            persistent constraints of an earlier model applied.
+
+        Raises:
+            Exception: FPGA and Converter disabled
+        """
         if not self.enable_converter_clocks and not self.enable_fpga_clocks:
             raise Exception("Converter and/or FPGA clocks must be enabled")
 
@@ -564,12 +900,18 @@ class system(SystemPLL, system_draw):
 
         clock_names: List[str] = []
         config = {}
+        self._clock_solution_names = {}
         if self.enable_converter_clocks:
             convs: List[convc] = (
                 self.converter
                 if isinstance(self.converter, list)
                 else [self.converter]
             )
+
+            # A per-converter FPGA setting keyed by anything but a link of
+            # this system would be ignored by every link. Checked before
+            # anything is written to the model.
+            self.fpga._check_link_settings(self._links())
 
             # Setup clock chip
             self.clock.setup_constraints(self.vcxo)
@@ -743,25 +1085,63 @@ class system(SystemPLL, system_draw):
 
             apply_objectives(self.model, self.solver, collect_objectives(self))
 
-        clocks = ClocksBundle(config, owner=self)
+        clocks = ClocksBundle(
+            config, owner=self, solution_names=self._clock_solution_names
+        )
 
-        # Add user explicit constraints
-        if out_clock_constraints:
-            self._apply_out_clock_constraints(clocks, out_clock_constraints)
-
-        self._last_clocks = clocks
-        self._initialized = True
+        # The constraints an earlier model handed on: the persistent ones,
+        # and all that could move when the system rebuilt on its own
+        clocks._restore()
         return clocks
+
+    def _check_fpga_settings_of_the_model(self) -> None:
+        """Refuse to solve a model that was built from other FPGA settings.
+
+        The model is not built again here: between :meth:`initialize` and
+        :meth:`do_solve` the caller adds to it, and a rebuild would lose
+        that.
+
+        Raises:
+            RuntimeError: A setting of ``self.fpga`` that the model build
+                reads was changed since :meth:`initialize` built the model.
+        """
+        built_with = getattr(self, "_fpga_signature", None)
+        if not self._initialized or built_with is None:
+            return
+        now = self._fpga_configuration_signature()
+        if now == built_with:
+            return
+        changed = self._changed_fpga_settings(built_with, now)
+        raise RuntimeError(
+            "FPGA setting changed after initialize() built the solver "
+            f"model: {', '.join(changed)}. do_solve() solves that model as "
+            "it is, so the change would not be in the result. Call "
+            "initialize() again and then do_solve(), or call solve(): "
+            "both build the model again and keep the clock constraints. "
+            "Objectives, and anything written to the model directly, "
+            "have to be added again."
+        )
 
     def do_solve(self) -> Dict:
         """Solve actual solver on model which has been fully configured.
+
+        The model is solved as :meth:`initialize` built it. An FPGA
+        setting changed since then is not in it, so this raises instead of
+        returning a result without the change.
 
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
 
         Raises:
             Exception: Solver invalid
+            RuntimeError: A setting of ``self.fpga`` was changed after
+                :meth:`initialize` built the model. Call
+                :meth:`initialize` or :meth:`solve` again.
+            SolutionVerificationError: The returned solution breaks a clock
+                rule; raised by :meth:`verify_solution`.
         """
+        self._check_fpga_settings_of_the_model()
+
         # Call solvers
         if self.solver == "gekko":
             self._solve_gekko()
@@ -770,8 +1150,10 @@ class system(SystemPLL, system_draw):
         else:
             raise Exception("Unknown solver {}".format(self.solver))
 
-        # Organize data
-        return self._get_configs()
+        # Organize data, then make sure the engine kept to the rules
+        config = self._get_configs()
+        self.verify_solution(config)
+        return config
 
     def determine_clocks(self) -> List:
         """Defined clocking requirements and search over all possible dividers.

@@ -110,6 +110,68 @@ and `{converter}_fpga_device_clk`.
 For shapes not covered by these helpers, index the bundle directly and
 add an expression to `sys.model` using the solver's native API.
 
+### What happens to a constraint after it is added
+
+- **It lasts as long as the solver model.** The model is rebuilt after a PLL
+  is added or a converter profile changes, and by `sys._model_reset()`; the
+  constraints added before that are gone, so a reset followed by other
+  constraints starts from none. The same holds for rates passed as
+  `sys.solve({...})`. A system that is solved again with nothing changed
+  keeps its model and the constraints in it.
+- **A changed FPGA setting keeps it.** When a setting of `sys.fpga` changes
+  (a development kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin) the next
+  `sys.solve()` or `sys.initialize()` also builds the model again, but that
+  is no reset you asked for: every clock constraint is added to the new
+  model, also when an error in the new setting has to be corrected first.
+  Two things cannot follow. A constraint whose value is a solver expression
+  (`equal_to=clocks[...]`) belongs to the old model; it is dropped with a
+  `UserWarning` that names it. Anything written to `sys.model` directly is
+  not tracked and is lost without notice, so add it again.
+- **A bundle belongs to its model.** After any rebuild the `ClocksBundle`
+  you hold is out of date: `constrain` on it raises `RuntimeError`. Call
+  `sys.initialize()` again for the current bundle, or pass a `constrain`
+  callback to `sys.solve()`, which is always handed the current one.
+- **An objective goes with its model as well.** An objective that
+  `sys.add_objective(...)` takes after `sys.initialize()` (Steps 4 and 5) is
+  made of variables of that model, so every rebuild drops it, the one
+  after a changed FPGA setting included: call `sys.initialize()` and
+  `sys.add_objective(...)` again. A rebuild you did not ask for names each
+  dropped objective in a `UserWarning`; `sys._model_reset()` drops them
+  without one. An objective added before the first `sys.initialize()` or
+  `sys.solve()`, which can only be a constant or a variable of your own,
+  stays with the system.
+- **`persistent=True` keeps it with the system.** A constraint added with
+  `clocks.constrain(..., persistent=True)` is added again to every rebuilt
+  model, so it has to be added only once. Persistent constraints add up:
+  remove one with `replace=True` on its clock, or all constraints with
+  `sys.clear_clock_constraints()`.
+- **One equality per clock.** A second `equal_to` with a different rate on
+  the same clock raises `ValueError`; pass `replace=True` to swap the earlier
+  constraints on that clock for the new ones.
+- **Every solve is checked.** After the solver returns, the rates in the
+  result are compared with your constraints, with the clock chip's own
+  arithmetic, and with the FPGA reference rules (`ref_clock_constraint` and
+  the reported `out_clk_select`). A result that breaks one of them raises
+  `adijif.SolutionVerificationError`, which names the clock, the expected
+  rate and the returned rate. Its `violations` attribute holds one
+  `adijif.sys.Violation` per broken rule, with the fields `clock`,
+  `expected`, `actual`, `rule` and `relation`. The usual cause is a pin
+  that contradicts a built-in rule: with the default
+  `sys.fpga.ref_clock_constraint = "CORE_CLOCK"` the FPGA reference must be
+  the lane rate / 40 (or / 66), so set it to `"Unconstrained"` before
+  pinning the reference to another rate.
+  The checks are the functions in `sys.solution_checks`, and
+  `sys.verify_solution(config)` runs them again on a configuration, for
+  example one that was stored or edited after the solve.
+- **Names from a solution work too.** A solve reports the FPGA clocks as
+  `{fpga}_{converter}_ref_clk` and `{fpga}_{converter}_device_clk`.
+  `constrain` accepts those names, and `clocks.solution_name(name)` gives the
+  reported name of a clock. To pass the `output_clocks` of an earlier solve
+  back into `sys.solve(...)`, set `sys.strict_clock_constraints = True`: every
+  key must then name a clock, and an unknown key raises `KeyError` with the
+  valid names instead of being printed and skipped. Every value must be a
+  number, bare or as `{"rate": number}`; anything else raises `ValueError`.
+
 ## Step 3: Inspect active objectives
 
 Constraints rule out invalid configurations; *objectives* rank the
@@ -189,6 +251,10 @@ pprint.pprint(cfg["clock"])
 The `user.vco_min` objective sits at tier 0, ahead of every built-in
 (which start at tier 1). Compare the resulting `vco` field against
 Step 1—it should be lower or equal.
+
+The expression is made of variables of the model that `sys.initialize()`
+built, so the objective lasts as long as that model; see "What happens to
+a constraint after it is added" in Step 2.
 
 ## Step 5: Optimize over inter-component clocks
 

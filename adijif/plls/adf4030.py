@@ -211,7 +211,10 @@ class adf4030(pll, adf4030_drawer):
     vco_freq_min = int(2.5e9 * 0.95)
     vco_freq_max = int(2.5e9 * 1.05)
 
-    bsync_freq_min = int(1e6)
+    # ADF4030 data sheet Rev. A, Table 1 (Specifications), "BSYNC Frequency":
+    # 0.65 MHz min, 200 MHz max. The ADI Linux driver uses the same limits
+    # (drivers/iio/frequency/adf4030.c, ADI_ADF4030_BSYNC_FREQ_MIN/_MAX).
+    bsync_freq_min = int(650e3)
     bsync_freq_max = int(200e6)
 
     _r = [*range(1, 31 + 1)]
