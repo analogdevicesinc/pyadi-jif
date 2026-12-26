@@ -17,6 +17,17 @@ class fpga(core, gekko_translation, metaclass=ABCMeta):
     """
     requires_separate_link_layer_out_clock: bool = False
 
+    def _check_link_settings(self, links: List[conv]) -> None:
+        """Check the per-converter settings against the links of a system.
+
+        Called by the system before the model is built. FPGA classes with
+        settings keyed by converter override it; there are none here.
+
+        Args:
+            links (List[conv]): Converter object of every link of the
+                system, the sub-converters of a part with several links.
+        """
+
     @abstractmethod
     def determine_cpll(self, bit_clock: int, fpga_ref_clock: int) -> Dict:
         """Try to use CPLL for clocking.

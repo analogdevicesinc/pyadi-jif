@@ -127,7 +127,7 @@ sys.solve()
 
 ```
 
-The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names: any other key is an error. **out_clk_select** needs an entry for every link. For **force_cpll**, **force_qpll**, **force_qpll1**, **sys_clk_select**, **disable_qpll1** and **qpll_clkout_rate** a link that is left out is not pinned.
+The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names: any other key is an error, and so is a converter object that is not a link of the system being solved. **out_clk_select** needs an entry for every link. For **force_cpll**, **force_qpll**, **force_qpll1**, **sys_clk_select**, **disable_qpll1** and **qpll_clkout_rate** a link that is left out is not pinned.
 
 ### Separate SYSREF Sources
 

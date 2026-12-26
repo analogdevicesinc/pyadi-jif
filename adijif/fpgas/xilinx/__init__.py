@@ -32,7 +32,8 @@ class xilinx(xilinx_bf, xilinx_draw):
     pinned. All of these take one value for every link, or a dict keyed by
     the converter object of a link (``sys.converter``, or
     ``sys.converter.adc`` for a part with several links); links left out of
-    a dict are not pinned:
+    a dict are not pinned, and a key that is not a link of the system is an
+    error:
 
     - ``force_cpll``, ``force_qpll``, ``force_qpll1``: use that PLL.
     - ``sys_clk_select``: the PLL, or list of PLLs to choose from, by name
@@ -260,6 +261,17 @@ class xilinx(xilinx_bf, xilinx_draw):
         the solver every rate the transceiver has. See the qpll_clkout_rate
         property """
     _qpll_clkout_rate = None
+
+    """ Settings that take a {converter: value} dict in which a link may be
+        left out. out_clk_select is not one: its dict names every link """
+    _per_converter_settings = (
+        "force_cpll",
+        "force_qpll",
+        "force_qpll1",
+        "disable_qpll1",
+        "sys_clk_select",
+        "qpll_clkout_rate",
+    )
 
     """ Force all transceiver sources to be from a single PLL quad.
         This will try to leverage the output dividers of the PLLs
@@ -489,6 +501,12 @@ class xilinx(xilinx_bf, xilinx_draw):
             Exception: Invalid out_clk_select selection.
         """
         is_list = isinstance(value, (list, tuple))
+        if is_list and not value:
+            # Nothing for the link to choose from
+            raise Exception(
+                f"Invalid out_clk_select {value}, "
+                + f"options are {self._out_clk_selections}"
+            )
         for item in value if is_list else [value]:
             if item not in self._out_clk_selections:
                 raise Exception(
@@ -758,7 +776,9 @@ class xilinx(xilinx_bf, xilinx_draw):
                 )
             pll.QPLL_CLKOUTRATE = selection
 
-    def _check_converter_keys(self, name: str, value: Dict) -> None:
+    def _check_converter_keys(
+        self, name: str, value: Dict, links: Optional[List[conv]] = None
+    ) -> None:
         """Check that a per-converter setting is keyed by link converters.
 
         The model handles one link at a time and looks a setting up by the
@@ -768,27 +788,62 @@ class xilinx(xilinx_bf, xilinx_draw):
         Args:
             name (str): Name of the setting, for the error message.
             value (Dict): Setting keyed by converter.
+            links (List[conv]): Converter objects of the links of the
+                system, when they are known. Every key then has to be one
+                of them.
 
         Raises:
-            ValueError: A key is not a converter object, or is a part that
-                has several links.
+            ValueError: A key is not a converter object, is a part that
+                has several links, or is not a link of the system.
         """
+        valid = ""
+        if links is not None:
+            valid = ". The links of this system are: " + ", ".join(
+                link.name for link in links
+            )
         for key in value:
             if not isinstance(key, conv):
                 raise ValueError(
                     f"{name} key {key!r} is not a converter object. Key the "
                     + "dict by the converter itself: sys.converter, or "
                     + "sys.converter.adc for one link of a part with several"
+                    + valid
                 )
             if key._nested:
-                links = ", ".join(
+                nested = ", ".join(
                     f"{link} ({getattr(key, link).name})"
                     for link in key._nested
                 )
                 raise ValueError(
                     f"{name} key {key.name} is a part with several links. "
-                    + f"Key the dict by a link of it instead: {links}"
+                    + f"Key the dict by a link of it instead: {nested}"
                 )
+            if links is not None and not any(key is link for link in links):
+                raise ValueError(
+                    f"{name} key {key.name} is another converter object, "
+                    + "not one this system has a link for. Key the dict by "
+                    + "the converters of the system itself"
+                    + valid
+                )
+
+    def _check_link_settings(self, links: List[conv]) -> None:
+        """Check the per-converter settings against the links of a system.
+
+        A setting keyed by a converter object that is not one of the links
+        would be left out of every link without notice.
+
+        Args:
+            links (List[conv]): Converter object of every link of the
+                system, the sub-converters of a part with several links.
+
+        Raises:
+            ValueError: A per-converter setting has a key that is not one
+                of the links.
+        """
+        for name in self._per_converter_settings:
+            value = getattr(self, name)
+            if isinstance(value, dict):
+                self._check_converter_keys(name, value, links)
 
     def _get_for_converter(
         self, name: str, converter: conv, default: Any = None

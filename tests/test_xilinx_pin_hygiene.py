@@ -219,6 +219,11 @@ def test_out_clk_select_keeps_its_own_copy():
         lambda c: {c: ["XCVR_REFCLK", "XCVR_REFCLK_DIV4"]},
         lambda c: {c: 1},
         lambda c: 1,
+        # No selection at all used to get as far as the solve, which
+        # failed with a bare IndexError.
+        lambda c: [],
+        lambda c: (),
+        lambda c: {c: []},
     ],
     ids=[
         "str",
@@ -228,6 +233,9 @@ def test_out_clk_select_keeps_its_own_copy():
         "dict-list",
         "dict-int",
         "int",
+        "empty-list",
+        "empty-tuple",
+        "dict-empty-list",
     ],
 )
 def test_out_clk_select_rejects_unknown_selections(make_value):
@@ -308,6 +316,8 @@ def test_force_pll_dict_key_that_is_not_a_converter_is_an_error(flag, key):
 
     assert repr(key) in str(error.value)
     assert "converter object" in str(error.value)
+    # ... and the keys that would have worked
+    assert "ADRV9009_RX, ADRV9009_TX" in str(error.value)
 
 
 @pytest.mark.parametrize("flag", FORCE_FLAGS)
@@ -362,6 +372,82 @@ def test_force_pll_dict_may_leave_a_link_out():
 
     assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_CPLL"
     assert cfg["fpga_adc"]["sys_clk_select"] in adijif.xilinx.sys_clk_selections
+
+
+# Every setting that takes a {converter: value} dict, with a valid value
+PER_CONVERTER_PINS = [
+    ("force_cpll", True),
+    ("force_qpll", True),
+    ("force_qpll1", True),
+    ("disable_qpll1", True),
+    ("sys_clk_select", "XCVR_CPLL"),
+    ("qpll_clkout_rate", 2),
+]
+
+
+@pytest.mark.parametrize("pin, value", PER_CONVERTER_PINS)
+def test_per_converter_pin_keyed_by_another_part_is_an_error(pin, value):
+    # A converter object that is no link of this system (a dict made for
+    # another system, say) never matched a link, so the pin did nothing.
+    system = _adrv9009()
+    setattr(system.fpga, pin, {adijif.ad9680(): value})
+
+    with pytest.raises(ValueError, match=pin) as error:
+        system.solve()
+
+    assert "AD9680" in str(error.value)
+    assert "ADRV9009_RX, ADRV9009_TX" in str(error.value)
+
+
+@pytest.mark.parametrize("pin, value", PER_CONVERTER_PINS)
+def test_per_converter_pin_keyed_by_another_systems_link_is_an_error(
+    pin, value
+):
+    # Same part and same name, but not the object this system solves for
+    system = _adrv9009()
+    setattr(system.fpga, pin, {_adrv9009().converter.adc: value})
+
+    with pytest.raises(ValueError, match=pin) as error:
+        system.solve()
+
+    assert "another converter object" in str(error.value)
+    assert "ADRV9009_RX, ADRV9009_TX" in str(error.value)
+
+
+def test_per_converter_pin_error_names_the_link_of_a_one_link_system():
+    system = _ad9680()
+    system.fpga.force_cpll = {adijif.ad9144(): True}
+
+    with pytest.raises(ValueError, match="force_cpll.*AD9144.*AD9680"):
+        system.solve()
+
+
+@pytest.mark.parametrize("pin, value", PER_CONVERTER_PINS)
+def test_per_converter_pin_keyed_by_the_links_of_the_system_is_fine(pin, value):
+    system = _adrv9009()
+    setattr(
+        system.fpga,
+        pin,
+        {system.converter.adc: value, system.converter.dac: value},
+    )
+
+    system.initialize()
+
+
+def test_out_clk_select_dict_is_not_a_per_link_pin():
+    # out_clk_select has to name every link, so no link can be left
+    # without its value by a key that does not match; other keys are
+    # ignored as before.
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.fpga.out_clk_select = {
+        system.converter: "XCVR_REFCLK",
+        adijif.ad9144(): "XCVR_REFCLK_DIV2",
+    }
+
+    cfg = system.solve()
+
+    assert cfg["fpga_AD9680"]["out_clk_select"] == "XCVR_REFCLK"
 
 
 # --------------------------------------------------------------------------

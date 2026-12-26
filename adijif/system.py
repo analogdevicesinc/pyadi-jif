@@ -574,6 +574,16 @@ class system(SystemPLL, system_draw):
             # Setup clock chip
             self.clock.setup_constraints(self.vcxo)
 
+            # A per-converter FPGA setting keyed by anything but a link of
+            # this system would be ignored by every link
+            links: List[convc] = []
+            for conv in convs:
+                if conv._nested:
+                    links += [getattr(conv, name) for name in conv._nested]
+                else:
+                    links.append(conv)
+            self.fpga._check_link_settings(links)
+
             # Initialize loop variables for clock constraints
             self.fpga.configs = []  # reset
             serdes_used_tx: int = 0
