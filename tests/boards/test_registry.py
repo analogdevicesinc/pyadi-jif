@@ -335,6 +335,77 @@ def test_register_rejects_a_taken_name():
     assert boards.get_board("fmcdaq2").title == "AD-FMCDAQ2-EBZ"
 
 
+def _fresh(code):
+    """Run code in a new interpreter and return what it prints."""
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.splitlines()
+
+
+_USER_BOARD = (
+    "from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot\n"
+    "def board(name, alias):\n"
+    "    return BoardSpec(name=name, title=name, aliases=(alias,),\n"
+    "        converters=(ConverterSlot('adc', 'ad9680'),),\n"
+    "        clock=ClockNode('clk', 'ad9523_1'))\n"
+)
+
+
+def test_the_registry_does_not_depend_on_what_was_imported_first():
+    # A design module imported before the first lookup is the same module
+    # the registry would have loaded: same family, same order of boards.
+    report = (
+        "from adijif import boards\n"
+        "from adijif.boards import registry\n"
+        "print(boards.get_preset('daq2', 'zcu102').family)\n"
+        "print(registry.family_of(boards.get_board('daq3')))\n"
+        "print([t for t in boards.get_preset('daq3', 'zcu102').blockers"
+        " if 'no design is entered' in t][0])\n"
+        "print(','.join(boards.list_boards()))\n"
+        "print(','.join(b['family'] for b in boards.catalog()['boards']))\n"
+    )
+    plain = _fresh(report)
+    assert plain[:2] == ["daq", "daq"]
+    assert "adijif/boards/designs/daq.py" in plain[2]
+    for module in (
+        "designs.daq",
+        "designs.mxfe",
+        "releases.kuiper_2026_r1.daq",
+    ):
+        assert _fresh(f"import adijif.boards.{module}\n" + report) == plain
+
+
+def test_a_board_registered_before_the_first_lookup_is_checked():
+    # The built-in boards are loaded first, so the board that comes second
+    # is the one refused, at once, and nothing is lost afterwards.
+    code = _USER_BOARD + (
+        "from adijif import boards\n"
+        "try:\n"
+        "    boards.register(board('mine', 'fmcdaq2'))\n"
+        "except ValueError as error:\n"
+        "    print(error)\n"
+        "print(len(boards.list_boards()), 'mine' in boards.list_boards())\n"
+        "print(boards.get_board('fmcdaq2').name)\n"
+        "boards.register(board('mine', 'my-bench'))\n"
+        "print(boards.list_boards()[-1], len(boards.list_boards()))\n"
+        "from adijif.boards import registry\n"
+        "print(repr(registry.family_of(boards.get_board('my_bench'))))\n"
+        "print(len(boards.kuiper_entries()))\n"
+    )
+    assert _fresh(code) == [
+        "Board name 'fmcdaq2' of 'mine' is already used by board 'daq2'",
+        "22 False",
+        "daq2",
+        "mine 23",
+        "''",
+        "62",
+    ]
+
+
 def test_make_preset_for_a_board_that_is_not_registered():
     spec = BoardSpec(
         name="bench",

@@ -16,6 +16,7 @@ board data.
 from __future__ import annotations
 
 import importlib
+import inspect
 import pkgutil
 import re
 import sys
@@ -73,11 +74,34 @@ def _choices(names: Iterable[str]) -> str:
     return ", ".join(names)
 
 
+def _design_module() -> str:
+    """Name of the design module that is being run, if any.
+
+    Returns:
+        str: Family name of the innermost design module on the call stack,
+        or ``""`` when the call does not come from one.
+    """
+    prefix = _DESIGNS + "."
+    frame = inspect.currentframe()
+    while frame is not None:
+        name = frame.f_globals.get("__name__", "")
+        if name.startswith(prefix):
+            return name[len(prefix) :].split(".")[0]
+        frame = frame.f_back
+    return ""
+
+
 def register(spec: BoardSpec) -> BoardSpec:
     """Add a board to the registry.
 
+    A design module calls this when it is imported, and its boards belong
+    to its family whether the registry imports the module or someone else
+    does first. Any other caller adds a board of its own: the built-in
+    boards are loaded first, so that a name they use is refused here and
+    not at a later lookup.
+
     Args:
-        spec: Board to add. Called from a design module.
+        spec: Board to add.
 
     Returns:
         BoardSpec: ``spec``.
@@ -85,6 +109,9 @@ def register(spec: BoardSpec) -> BoardSpec:
     Raises:
         ValueError: The name or an alias is taken by another board.
     """
+    family = _state["loading"] or _design_module()
+    if not family:
+        load()
     if _BOARDS.get(spec.name) == spec:
         return spec
     for name in (spec.name, *spec.aliases):
@@ -97,7 +124,7 @@ def register(spec: BoardSpec) -> BoardSpec:
     for name in (spec.name, *spec.aliases):
         _NAMES[normalize(name)] = spec.name
     _BOARDS[spec.name] = spec
-    _BOARD_FAMILY[spec.name] = _state["loading"]
+    _BOARD_FAMILY[spec.name] = family
     return spec
 
 
@@ -186,6 +213,12 @@ def load() -> None:
             _state["loading"] = info.name
             importlib.import_module(f"{_DESIGNS}.{info.name}")
         _state["loading"] = ""
+        # Family by family, whatever was imported before the registry
+        ordered = sorted(
+            _BOARDS.items(), key=lambda item: _BOARD_FAMILY[item[0]]
+        )
+        _BOARDS.clear()
+        _BOARDS.update(ordered)
         for release in _modules(_RELEASES):
             if not release.ispkg:
                 continue
