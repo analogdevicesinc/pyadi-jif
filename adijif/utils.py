@@ -380,15 +380,22 @@ def _solve_one_mode_with_clock(
     solver chooses it under the user objective; range-validation hooks that
     can't tolerate a solver expression are bypassed (variable bounds enforce
     the same limits).
+
+    Raises ``_InfeasibleMode`` when the mode cannot be solved. An FPGA
+    setting the board cannot do is a ``ValueError`` and is passed on: it
+    holds for every mode. The solved configuration is checked with
+    ``system.verify_solution`` like the result of any solve.
     """
     import adijif  # local: utils sits below system in the dependency graph
 
     if conv_template.L > fpga_template.max_serdes_lanes:
         raise _InfeasibleMode()
 
-    conv_local = copy.deepcopy(conv_template)
-    clock_local = copy.deepcopy(clock_template)
-    fpga_local = copy.deepcopy(fpga_template)
+    # One copy of all three, so that an FPGA setting keyed by the converter
+    # ({conv: value}) is keyed by the copied converter in the copied FPGA
+    conv_local, clock_local, fpga_local = copy.deepcopy(
+        (conv_template, clock_template, fpga_template)
+    )
 
     try:
         conv_local.set_quick_configuration_mode(mode, jesd_class)
@@ -457,7 +464,15 @@ def _solve_one_mode_with_clock(
     try:
         sys_obj.initialize()
         sys_obj._solve_cplex()
+    except ValueError:
+        # The FPGA model refuses a setting: a PLL or QPLL output rate the
+        # transceiver lacks, settings that contradict each other, a dict
+        # keyed by a converter that is not the one searched. No mode can
+        # do better, so this is the caller's to see.
+        raise
     except Exception as e:
+        # "No solution found" from the solver, and the errors of model
+        # code that cannot take a solver expression as sample clock
         raise _InfeasibleMode() from e
 
     sc_value = sys_obj._solution.get_value(sc_var)
@@ -465,6 +480,8 @@ def _solve_one_mode_with_clock(
     # bit_clock to PLL outputs as plain numbers) work normally.
     sys_obj.converter._sample_clock = float(sc_value)
     full_config = sys_obj._get_configs()
+    # _solve_cplex and _get_configs are what do_solve calls; so is this
+    sys_obj.verify_solution(full_config)
 
     bc_value = (
         (conv_local.M / conv_local.L)
@@ -522,6 +539,10 @@ def find_extreme_rate(
     returned. The input ``conv`` (and ``clock``, ``fpga``) is not
     mutated; each attempt runs on a deep copy.
 
+    With a clock chain every setting of ``fpga`` is applied as in a system
+    solve, a dict keyed by ``conv`` included, and each solved mode is
+    checked with :meth:`adijif.system.verify_solution`.
+
     Args:
         conv: Converter object to evaluate. Nested converters (MxFE /
             transceivers) are not supported -- pass the rx or tx side
@@ -551,8 +572,13 @@ def find_extreme_rate(
 
     Raises:
         ValueError: Invalid ``target``, ``sense``, or mode arguments, or
-            ``clock`` supplied without ``fpga``/``vcxo``.
+            ``clock`` supplied without ``fpga``/``vcxo``. With a clock
+            chain also a setting of ``fpga`` that its transceiver cannot
+            do, that contradicts another one, or that is keyed by a
+            converter other than ``conv``.
         NotImplementedError: ``solver != "CPLEX"`` or CPLEX is not installed.
+        adijif.SolutionVerificationError: A solved mode of the clock chain
+            breaks a clock rule.
         Exception: No feasible mode found, or the converter is nested.
     """
     if target not in ("lane", "sample"):
