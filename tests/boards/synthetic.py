@@ -276,6 +276,7 @@ BENCH_NEW_PART_REFERENCE = Reference(
 # --- second PLL that makes SYSREF from two outputs of the clock chip.
 
 _PLL_JESD = {"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 4, "N": 12}
+_PLL_E = 4
 
 BENCH_PLL = BoardSpec(
     name="bench_pll",
@@ -322,8 +323,14 @@ BENCH_PLL = BoardSpec(
                     "devpll": {"d": 1},
                     "syspll": {"r": 8, "n": 160, "o": 2560},
                 },
+                # The driver of the SYSREF PLL sets its output to the LEMC
+                # rate of the link
                 sysref=SysrefPolicy(
-                    "dt_divider", {"parent_hz": 2.5e9, "divider": 2560}
+                    "adf4030",
+                    {
+                        "vco_hz": 2_500_000_000,
+                        "multiblocks_in_emb": {"rx": _PLL_E},
+                    },
                 ),
             ),
         )
@@ -341,7 +348,7 @@ BENCH_PLL_REFERENCE = Reference(
             "rx",
             # E is a parameter of a 204C link. No converter model has it,
             # so it is shown and not compared.
-            jesd=jesd("jesd204c", E=1, **_PLL_JESD),
+            jesd=jesd("jesd204c", E=_PLL_E, **_PLL_JESD),
             sample_rate_hz=val(1e9),
             lane_rate_hz=val(8.25e9, "hdl"),
             converter={"converter_clock": val(8e9)},
@@ -660,9 +667,111 @@ BENCH_FIXED_REFERENCE = Reference(
 )
 
 
+# --- bench_trx: a transceiver clocked by an AD9528. Its channel dividers
+# --- divide the M1 output; SYSREF comes from the SYSREF generator, which
+# --- divides VCXO / 2 by K, and the driver sets K when the links start.
+
+_TRX_VCXO = 122_880_000
+_TRX_JESD = {"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16}
+_TRX_SHARED = (
+    ("rx.sysref", "tx.sysref"),
+    ("rx.fpga-ref", "tx.fpga-ref"),
+)
+
+BENCH_TRX = BoardSpec(
+    name="bench_trx",
+    title="Synthetic ADRV9371 bench with an AD9528",
+    converters=(ConverterSlot("trx", "adrv9371"),),
+    clock=ClockNode(
+        "ad9528", "ad9528", vcxo_hz=_TRX_VCXO, attrs={"d": tuple(range(1, 257))}
+    ),
+    carriers={
+        "zc706": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "trx",
+                        "adc",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=245.76e6,
+                        datapath={"decimation": 4},
+                        **_TRX_JESD,
+                    ),
+                    LinkSetup(
+                        "tx",
+                        "trx",
+                        "dac",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=245.76e6,
+                        datapath={"interpolation": 4},
+                        **_TRX_JESD,
+                    ),
+                ),
+                clock_attrs={"m1": 5, "n2": 6},
+                shared=_TRX_SHARED,
+                sysref=SysrefPolicy(
+                    "ad9528", {"vcxo_hz": _TRX_VCXO, "m1": 5, "n2": 6}
+                ),
+            ),
+        )
+    },
+)
+
+
+def _trx_out(label, channel, roles, rate, divider):
+    return RefOut(
+        label, channel, roles, val(rate), val(divider), parent="m1_out"
+    )
+
+
+def _trx_sysref(label, channel, roles):
+    # K is no channel divider: it divides VCXO / 2, which the model has no
+    # value for. The parent is therefore stated as a rate.
+    return RefOut(
+        label,
+        channel,
+        roles,
+        val(7.68e6, "runtime"),
+        val(8, "runtime"),
+        parent=Val(_TRX_VCXO // 2, "derived"),
+    )
+
+
+def _trx_link(name):
+    return RefLink(
+        name,
+        jesd=jesd(**_TRX_JESD),
+        sample_rate_hz=val(245.76e6),
+        lane_rate_hz=val(4915.2e6, "hdl"),
+    )
+
+
+BENCH_TRX_REFERENCE = Reference(
+    links=(_trx_link("rx"), _trx_link("tx")),
+    clock={
+        "vcxo": val(_TRX_VCXO),
+        "vco": val(3686.4e6),
+        "m1": val(5),
+        "m1_out": val(737.28e6),
+    },
+    outputs=(
+        _trx_out("DEV_CLK", 13, ("trx.device-clock",), 245.76e6, 3),
+        _trx_out("FMC_CLK", 1, _TRX_SHARED[1], 122.88e6, 6),
+        _trx_sysref("DEV_SYSREF", 12, _TRX_SHARED[0]),
+        _trx_sysref("FMC_SYSREF", 3, ("rx.fpga-sysref", "tx.fpga-sysref")),
+    ),
+    model_only=("rx.fpga-link", "tx.fpga-link"),
+    board_only=("FMC_SYSREF",),
+    evidence=(CITE,),
+)
+
+
 PRESETS = {
     "bench_mxfe": bench_mxfe(reference=True),
     "bench_pll": bench_pll(),
+    "bench_trx": preset(BENCH_TRX, "zc706", reference=BENCH_TRX_REFERENCE),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE

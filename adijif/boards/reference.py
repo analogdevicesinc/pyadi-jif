@@ -534,15 +534,20 @@ def _output_rows(
                 f"{path}.rate_hz", output.rate_hz, rates.get(name), tree=True
             )
             if output.divider is not None:
-                # The model makes the clock of a role in the clock chip or
-                # in a PLL. A divider of the FPGA, of a converter or of a
-                # chip that is only named has no counterpart there.
+                # The model makes the clock of a role with a channel
+                # divider of the clock chip or of a PLL. A divider of the
+                # FPGA, of a converter or of a chip that is only named has
+                # no counterpart there. Neither has one whose parent is
+                # stated as a rate: it divides something the model has no
+                # value for (K of the AD9528 SYSREF generator).
+                known = kind in ("clock", "mirror", "pll")
+                known = known and not isinstance(output.parent, Val)
                 rows.add(
                     f"{path}.divider",
                     output.divider,
-                    dividers.get(name),
+                    dividers.get(name) if known else None,
                     tree=True,
-                    compare=kind in ("clock", "mirror", "pll"),
+                    compare=known,
                 )
 
     extra = sorted(

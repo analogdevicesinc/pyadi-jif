@@ -702,7 +702,7 @@ def test_values_of_a_single_link_converter():
 def test_e_of_a_204c_link_is_shown():
     solution = boards.solve_preset(synthetic.bench_pll(), pin="reference")
     row = solution.report.row("rx.jesd.E")
-    assert (row.expected, row.actual, row.verdict) == (1, None, "reported")
+    assert (row.expected, row.actual, row.verdict) == (4, None, "reported")
     assert solution.report.row("rx.converter.converter_clock").actual == 8e9
 
 
@@ -895,3 +895,22 @@ def test_a_design_without_a_rate_into_the_clock_chip_is_blocked():
         synthetic.BENCH_FIXED, carriers={"zcu102": (variant,)}
     )
     assert synthetic.preset(spec, "zcu102").blockers == ()
+
+
+def test_an_ad9528_board_states_its_dividers():
+    preset = synthetic.PRESETS["bench_trx"]
+    assert preset.status == "ready"
+    solution = boards.solve_preset(preset, pin="reference")
+    report = solution.report
+    assert {row.verdict for row in report.rows} == {"match", "reported"}
+    # The channel dividers divide the M1 output, which the model reports
+    row = report.row("clock.m1_out")
+    assert (row.actual, row.verdict) == (737.28e6, "match")
+    row = report.row("outputs.DEV_CLK.trx.device-clock.divider")
+    assert (row.actual, row.verdict) == (3, "match")
+    # SYSREF is compared by its rate. K divides a rate the model has no
+    # value for, so it is shown and not compared with a channel divider.
+    row = report.row("outputs.DEV_SYSREF.rx.sysref.rate_hz")
+    assert (row.actual, row.verdict) == (7.68e6, "match")
+    row = report.row("outputs.DEV_SYSREF.rx.sysref.divider")
+    assert (row.expected, row.actual, row.verdict) == (8, None, "reported")
