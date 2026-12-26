@@ -483,6 +483,28 @@ def test_a_subclass_0_link_blocks_until_a_model_can_drop_sysref():
     assert "'sysref_source'" in blocker
 
 
+def test_a_link_on_a_part_the_model_does_not_have_blocks():
+    # An ADRV9009 has an observation receiver; its model holds adc and dac
+    preset = synthetic.PRESETS["bench_quad"]
+    assert preset.status == "blocked"
+    assert (
+        "link 'orx' is on part 'obs' of slot 'trx', which the adijif model"
+        " adrv9009 does not have (parts: adc, dac)"
+    ) in preset.blockers
+    assert not any("'rx'" in text for text in preset.blockers)
+    # A link without a path on a part that holds its links in parts is a
+    # mistake of the design, not something adijif lacks: no blocker
+    (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]
+    rx, tx = variant.links
+    links = (dataclasses.replace(rx, path=""), tx)
+    preset = _bench(
+        carriers={"zcu102": (dataclasses.replace(variant, links=links),)}
+    )
+    assert preset.blockers == ()
+    with pytest.raises(ValueError, match="holds its links in parts"):
+        boards.build_preset(preset, pin="topology")
+
+
 def _fresh(code):
     """Run code in a new interpreter and return what it prints."""
     done = subprocess.run(  # noqa: S603

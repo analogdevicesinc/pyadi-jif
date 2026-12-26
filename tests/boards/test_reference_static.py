@@ -264,6 +264,15 @@ def test_each_link_resolves_to_exactly_one_mode(preset):
         pytest.skip(f"adijif has no converter model {', '.join(missing)}")
     objects = {slot: models[part.lower()]() for slot, part in parts.items()}
     for link in preset.design.links:
+        held = objects[link.slot].nested_links
+        if link.path and link.path not in held:
+            # The model of the part does not hold this link (the
+            # observation receiver of an ADRV9009). The preset is blocked
+            # on it, and says so; the other links are still resolved.
+            assert preset.status == "blocked"
+            text = f"link {link.name!r} is on part {link.path!r}"
+            assert any(text in blocker for blocker in preset.blockers)
+            continue
         obj = roles.link_object(objects[link.slot], link.path, link.name)
         mode = jesd_modes.resolve_mode(
             obj, link.jesd_class, link.jesd, link.mode_hint

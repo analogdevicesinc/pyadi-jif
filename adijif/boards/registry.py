@@ -452,7 +452,8 @@ def _part_blockers(
         plls: PLL nodes of the preset.
 
     Returns:
-        list[str]: One sentence per part adijif has no model for.
+        list[str]: One sentence per part adijif has no model for, and per
+        link on a part of a converter that its model does not hold.
     """
     found = []
     converters = COMPONENT_REGISTRY["converter"]
@@ -473,6 +474,19 @@ def _part_blockers(
             found.append(
                 f"a link of slot {slot.slot!r} is subclass 0 and adijif"
                 " cannot turn the SYSREF request off ('sysref_source')"
+            )
+    parts = {slot.slot: slot.part for slot in slots}
+    for link in links:
+        cls = converters.get(parts.get(link.slot, "").lower())
+        held = cls.link_parts() if cls is not None else None
+        # A link without a path on a part that holds its links in parts
+        # is a mistake of the design, which the build reports
+        if link.path and held is not None and link.path not in held:
+            found.append(
+                f"link {link.name!r} is on part {link.path!r} of slot"
+                f" {link.slot!r}, which the adijif model"
+                f" {parts[link.slot]} does not have"
+                f" (parts: {_choices(held) or 'none'})"
             )
     if spec.clock is None:
         found.append("no clock chip is declared for the board")

@@ -596,6 +596,14 @@ def test_link_object_of_a_part():
     assert mxfe.nested_links == ["adc", "dac"]
     assert adijif.ad9371().nested_links == ["adc", "obs", "dac"]
     assert adijif.ad9680().nested_links == []
+    # The class says the same without an object, where it can
+    assert adijif.ad9081.link_parts() == ["adc", "dac"]
+    assert adijif.ad9371.link_parts() == ["adc", "obs", "dac"]
+    assert adijif.adrv9009.link_parts() == ["adc", "dac"]
+    assert adijif.ad9680.link_parts() == []
+    # The parts of an ADRV9042 depend on the object
+    assert adijif.adrv9042.link_parts() is None
+    assert adijif.adrv9042().nested_links
     assert roles.link_object(mxfe, "dac") is mxfe.dac
     adc = adijif.ad9680()
     assert roles.link_object(adc, "") is adc
@@ -1001,10 +1009,12 @@ def test_a_disabled_output_is_not_pinned():
 def test_link_errors_name_the_choices():
     variant = _BENCH.carriers["zcu102"][0]
     rx = variant.links[0]
-    for change, text in (
-        ({"path": ""}, "Set path to one of: adc, dac"),
-        ({"path": "orx"}, "Choices: adc, dac"),
-        ({"slot": "trx"}, "Choices: mxfe"),
+    for change, error, text in (
+        ({"path": ""}, ValueError, "Set path to one of: adc, dac"),
+        ({"slot": "trx"}, ValueError, "Choices: mxfe"),
+        # A part the model does not hold is something adijif lacks: the
+        # preset is blocked on it
+        ({"path": "orx"}, boards.BoardNotBuildable, "parts: adc, dac"),
     ):
         links = (dataclasses.replace(rx, **change), variant.links[1])
         spec = dataclasses.replace(
@@ -1012,7 +1022,7 @@ def test_link_errors_name_the_choices():
             carriers={"zcu102": (dataclasses.replace(variant, links=links),)},
         )
         preset = registry.make_preset(spec, "zcu102", "default")
-        with pytest.raises(ValueError, match=text):
+        with pytest.raises(error, match=text):
             boards.build_preset(preset, pin="topology")
 
 

@@ -400,15 +400,18 @@ def bench_pll(reference=True, **design):
 
 
 # --- bench_quad: four chips in one slot, clocked by two clock chips that
-# --- are set up alike, behind a third that is solved on its own. adijif
-# --- cannot build it yet (no ``instances``): entered and checked only.
+# --- are set up alike, behind a third that is solved on its own. It has
+# --- an observation link, which the model of the part does not hold.
+# --- adijif cannot build it yet (no ``instances``, no ``obs``): entered
+# --- and checked only.
 
 _QUAD_RATE = 245.76e6
 _QUAD_RX = {"M": 4, "L": 2, "F": 4, "S": 1, "Np": 16, "K": 32, "N": 16}
 _QUAD_TX = {"M": 4, "L": 4, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16}
+_QUAD_ORX = {"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16}
 _QUAD_SHARED = (
-    ("rx.sysref", "tx.sysref"),
-    ("rx.fpga-ref", "tx.fpga-ref"),
+    ("rx.sysref", "orx.sysref", "tx.sysref"),
+    ("rx.fpga-ref", "orx.fpga-ref", "tx.fpga-ref"),
 )
 
 BENCH_QUAD = BoardSpec(
@@ -438,6 +441,14 @@ BENCH_QUAD = BoardSpec(
                         jesd_class="jesd204b",
                         sample_rate_hz=_QUAD_RATE,
                         **_QUAD_RX,
+                    ),
+                    LinkSetup(
+                        "orx",
+                        "trx",
+                        "obs",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=_QUAD_RATE,
+                        **_QUAD_ORX,
                     ),
                     LinkSetup(
                         "tx",
@@ -501,6 +512,13 @@ BENCH_QUAD_REFERENCE = Reference(
             sample_rate_hz=val(_QUAD_RATE),
             lane_rate_hz=val(9830.4e6, "hdl"),
             fpga_jesd={"M": val(16, "hdl"), "L": val(8, "hdl")},
+        ),
+        RefLink(
+            "orx",
+            jesd=jesd(**_QUAD_ORX),
+            sample_rate_hz=val(_QUAD_RATE),
+            lane_rate_hz=val(4915.2e6, "hdl"),
+            fpga_jesd={"M": val(8, "hdl"), "L": val(8, "hdl")},
         ),
         RefLink(
             "tx",
