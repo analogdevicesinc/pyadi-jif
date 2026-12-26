@@ -30,7 +30,50 @@ from adijif.boards.types import (
 
 _AD9523 = "drivers/iio/frequency/ad9523.c"
 _AD9144 = "drivers/iio/frequency/ad9144.c"
+_AD9208 = "drivers/iio/adc/ad9208.c"
+_ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
+_XCVR = "drivers/iio/jesd204/xilinx_transceiver.c"
 _BD = "projects/daq2/common/daq2_bd.tcl"
+_DOC = "docs/projects/daq2"
+
+
+def _cpll(n1: int, n2: int, vco: float) -> dict[str, Val]:
+    """CPLL dividers as the transceiver driver computes them.
+
+    Args:
+        n1: Feedback divider N1.
+        n2: Feedback divider N2.
+        vco: VCO rate in hertz.
+
+    Returns:
+        dict[str, Val]: Expected values of the FPGA section of a link.
+    """
+    cite = f"{_XCVR}:397-417 (first hit for 500 MHz and 10 Gbps)"
+    found = {"n1": n1, "n2": n2, "m": 1, "d": 1}
+    values = {
+        key: Val(value, "runtime", cite=cite) for key, value in found.items()
+    }
+    values["vco"] = Val(vco, "derived")
+    return values
+
+
+def _qpll(n: int, vco: float) -> dict[str, Val]:
+    """QPLL dividers as the transceiver driver computes them.
+
+    Args:
+        n: Feedback divider N.
+        vco: VCO rate in hertz.
+
+    Returns:
+        dict[str, Val]: Expected values of the FPGA section of a link.
+    """
+    cite = f"{_XCVR}:535-564 (first hit for 500 MHz and 10 Gbps)"
+    found = {"n": n, "m": 1, "d": 1}
+    values = {
+        key: Val(value, "runtime", cite=cite) for key, value in found.items()
+    }
+    values["vco"] = Val(vco, "derived")
+    return values
 
 
 def _daq2_reference(
@@ -41,6 +84,8 @@ def _daq2_reference(
     tx_pll: Val,
     rx_out: Val,
     tx_out: Val,
+    rx_fpga: dict[str, Val],
+    tx_fpga: dict[str, Val],
     conflicts: tuple[Conflict, ...],
     evidence: tuple[str, ...],
 ) -> Reference:
@@ -58,6 +103,8 @@ def _daq2_reference(
         tx_pll: Transceiver PLL of the TX link.
         rx_out: Output clock select of the RX link.
         tx_out: Output clock select of the TX link.
+        rx_fpga: Transceiver PLL dividers of the RX link.
+        tx_fpga: Transceiver PLL dividers of the TX link.
         conflicts: Values the sources state differently.
         evidence: Further files and lines, specific to the carrier.
 
@@ -72,7 +119,7 @@ def _daq2_reference(
         return Val(value, "hdl", cite=f"{path}:{line}")
 
     def mode4(value: object) -> Val:
-        cite = f"{_AD9144}:92 (mode 4, adi,jesd-link-mode at {dtsi}:148)"
+        cite = f"{_AD9144}:93 (mode 4, adi,jesd-link-mode at {dtsi}:148)"
         return Val(value, "runtime", cite=cite)
 
     def out(
@@ -113,6 +160,7 @@ def _daq2_reference(
                 lane_rate_hz=hdl(10e9, 51),
                 xcvr_pll=rx_pll,
                 out_clk=rx_out,
+                fpga=rx_fpga,
             ),
             RefLink(
                 "tx",
@@ -132,6 +180,7 @@ def _daq2_reference(
                 lane_rate_hz=hdl(10e9, 51),
                 xcvr_pll=tx_pll,
                 out_clk=tx_out,
+                fpga=tx_fpga,
             ),
         ),
         clock={
@@ -165,15 +214,32 @@ def _daq2_reference(
             " subclass 1, interpolation 1",
             f"{dtsi}:165-204 AD9680: adc_clk = channel 13 (:170), sampling"
             " frequency, framing, full bandwidth mode (:204)",
-            f"{_AD9144}:86-94 mode table; :1432 K is always 32",
+            f"{_AD9144}:86-103 mode table; :1432 K is always 32",
             f"{project}:51-53 LANE_RATE 10, REF_CLK 500, PLL_TYPE;"
             " :62-67 M 2, L 4, S 1 for both links",
             f"{_BD}:22,30 sample width 16; :99 converter resolution 14;"
             " :162,190 the link clocks are the transceiver output clocks",
+            f"{_DOC}/index.rst:200 the link clock of both links is 250 MHz,"
+            " lane rate / 40. The reference has no output for it"
+            " (model_only): the model asks the clock chip for a link clock"
+            " per link, which the board does not have",
             "projects/daq2/zcu102/system_constr.xdc:10-15 and"
             " projects/daq2/zc706/system_constr.xdc:20-36 the FPGA SYSREF"
-            " inputs (FMC LA03, LA04). That channels 6 and 7 drive them is"
-            " read from the output names (CLKD_*), not from a net list",
+            " inputs (FMC LA03, LA04)",
+            "projects/daq2/common/daq2_fmc.txt:5-8,12-17 net list of the"
+            " FMC connector: ADC_CLK_FMC and DAC_CLK_FMC are the"
+            " transceiver references, CLKD_SYSREF_ADC (LA03) and"
+            " CLKD_SYSREF_DAC (LA04) the FPGA SYSREF inputs",
+            f"{_DOC}/daq2_evb_block_diagram.svg the eight outputs of the"
+            f" AD9523-1 and what each drives; {_DOC}/index.rst:173-183 the"
+            " same rates and dividers",
+            f"{_AD9523}:825-833 the driver sets the M2 divider to 3: only"
+            " adi,pll2-m1-freq is given. :842-856 no doubler, PFD 125 MHz",
+            f"{dtsi}:149 and :188 both converters take a continuous SYSREF",
+            f"{_AD9208}:744-745 the AD9680 node is a jesd204 device"
+            f" ({dtsi}:174), so the driver (which binds adi,ad9680, :1678)"
+            " returns before it looks an adc_sysref clock up; it never"
+            " enables or re-rates the SYSREF output",
             *evidence,
         ),
     )
@@ -182,6 +248,8 @@ def _daq2_reference(
 _ZCU102_DTS = "arch/arm64/boot/dts/xilinx/zynqmp-zcu102-rev10-fmcdaq2.dts"
 _ZCU102_DTSI = "arch/arm64/boot/dts/xilinx/adi-daq2.dtsi"
 _ZCU102_TCL = "projects/daq2/zcu102/system_project.tcl"
+_ZCU102_XDC = "projects/daq2/zcu102/system_constr.xdc"
+_OUT_CLK_SEL = "library/xilinx/axi_adxcvr/axi_adxcvr.v:60 (OUT_CLK_SEL 4)"
 _ZC706_DTS = "arch/arm/boot/dts/xilinx/zynq-zc706-adv7511-fmcdaq2.dts"
 _ZC706_DTSI = "arch/arm/boot/dts/adi-daq2.dtsi"
 _ZC706_TCL = "projects/daq2/zc706/system_project.tcl"
@@ -192,9 +260,43 @@ _DAQ2_ZCU102 = _daq2_reference(
     _ZCU102_TCL,
     rx_pll=Val("XCVR_CPLL", "dt", {"hdl": "QPLL0"}, f"{_ZCU102_DTS}:138"),
     tx_pll=Val("XCVR_QPLL", "dt", cite=f"{_ZCU102_DTS}:157"),
-    rx_out=Val("XCVR_PROGDIV_CLK", "dt", cite=f"{_ZCU102_DTS}:139"),
-    tx_out=Val("XCVR_PROGDIV_CLK", "dt", cite=f"{_ZCU102_DTS}:158"),
+    rx_out=Val(
+        "XCVR_PROGDIV_CLK",
+        "dt",
+        {"hdl": "XCVR_REFCLK_DIV2"},
+        f"{_ZCU102_DTS}:139",
+    ),
+    tx_out=Val(
+        "XCVR_PROGDIV_CLK",
+        "dt",
+        {"hdl": "XCVR_REFCLK_DIV2"},
+        f"{_ZCU102_DTS}:158",
+    ),
+    rx_fpga=_cpll(5, 2, 5e9),
+    tx_fpga=_qpll(20, 10e9),
     conflicts=(
+        *(
+            Conflict(
+                path=f"{link}.out_clk",
+                chosen="dt",
+                values={"dt": "XCVR_PROGDIV_CLK", "hdl": "XCVR_REFCLK_DIV2"},
+                cites={
+                    "dt": f"{_ZCU102_DTS}:{line}",
+                    "hdl": f"{_OUT_CLK_SEL}; {_ZCU102_XDC}:{constraint}",
+                },
+                note="The block design leaves OUT_CLK_SEL at its default"
+                f" ({_BD}:40-44,87-91 set no select) and the timing"
+                " constraints assume it. The driver writes the select of"
+                f" the device tree when it probes ({_ADXCVR}:910,"
+                " 1168-1170). Both give the same link clock, 250 MHz:"
+                " the 500 MHz reference over two, or the 5 GHz PLL clock"
+                f" over the programmable divider 20 ({_ADXCVR}:649,679).",
+            )
+            for link, line, constraint in (
+                ("rx", 139, "54-58"),
+                ("tx", 158, "46-52"),
+            )
+        ),
         Conflict(
             path="rx.xcvr_pll",
             chosen="dt",
@@ -216,7 +318,8 @@ _DAQ2_ZCU102 = _daq2_reference(
         f"{_ZCU102_DTS}:147-158 TX transceiver: reference = channel 9"
         " (:151), QPLL, PROGDIV",
         f"{_ZCU102_DTS}:185 includes adi-daq2.dtsi",
-        f"{_ZCU102_DTSI}:170-171 the AD9680 has an adc_sysref clock, channel 5",
+        f"{_ZCU102_DTSI}:170-171 the AD9680 node names an adc_sysref"
+        " clock, channel 5. The driver does not look it up (see above)",
         "library/xilinx/util_adxcvr/util_adxcvr_xcm.v:387,562"
         ' QPLL0CLKOUT_RATE is "HALF" (the design pins qpll_clkout_rate 2)',
     ),
@@ -230,6 +333,8 @@ _DAQ2_ZC706 = _daq2_reference(
     tx_pll=Val("XCVR_QPLL", "dt", cite=f"{_ZC706_DTS}:148"),
     rx_out=Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_ZC706_DTS}:130"),
     tx_out=Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_ZC706_DTS}:149"),
+    rx_fpga=_qpll(20, 10e9),
+    tx_fpga=_qpll(20, 10e9),
     conflicts=(
         Conflict(
             path="outputs.ADC_CLK_FMC.rx.fpga-ref",
@@ -246,7 +351,11 @@ _DAQ2_ZC706 = _daq2_reference(
             " which the block design takes from tx_ref_clk_0; rx_ref_clk_0"
             " feeds the unused CPLLs. Both clocks are 500 MHz /2 outputs,"
             " so the rate is the same. The model keeps one reference per"
-            " link, as the device tree states it.",
+            " link, as the device tree states it. The RX transceiver is"
+            f" built without access to the QPLL ({_BD}:89), so its driver"
+            " instance leaves the lane rate to the TX instance"
+            f" ({_ADXCVR}:942-947), which programs the QPLL for both"
+            " directions.",
         ),
     ),
     evidence=(
@@ -256,8 +365,8 @@ _DAQ2_ZC706 = _daq2_reference(
         " (:142), QPLL, REFCLK_DIV2",
         f"{_ZC706_DTS}:107-108 RX link layer: F 1, K 32",
         f"{_ZC706_DTS}:164 includes ../adi-daq2.dtsi",
-        f"{_ZC706_DTSI}:170-171 the AD9680 has no adc_sysref clock in this"
-        " copy; the SYSREF output keeps its divider either way",
+        f"{_ZC706_DTSI}:170-171 the AD9680 node names no adc_sysref clock"
+        " in this copy; the SYSREF output keeps its divider either way",
     ),
 )
 

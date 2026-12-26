@@ -1210,9 +1210,12 @@ def _daq2_with_rx_reference(rate):
         else output
         for output in reference.outputs
     )
+    # The transceiver PLL dividers of the reference are those for 500 MHz
+    rx, tx = reference.links
+    links = (dataclasses.replace(rx, fpga={}), tx)
     entry = dataclasses.replace(
         preset.entry,
-        reference=dataclasses.replace(reference, outputs=outputs),
+        reference=dataclasses.replace(reference, outputs=outputs, links=links),
     )
     return dataclasses.replace(preset, entry=entry)
 

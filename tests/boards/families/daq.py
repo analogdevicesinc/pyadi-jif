@@ -55,13 +55,32 @@ SPOT_CHECKS = {
         "fpga_AD9680.sys_clk_select": "XCVR_CPLL",
         "fpga_AD9680.out_clk_select": "XCVR_PROGDIV_CLK",
         "fpga_AD9680.vco": 5e9,
+        # CPLL dividers the driver finds for 500 MHz and 10 Gbps
+        # (xilinx_transceiver.c:397-417)
+        "fpga_AD9680.n1": 5,
+        "fpga_AD9680.n2": 2,
+        "fpga_AD9680.m": 1,
+        "fpga_AD9680.d": 1,
+        # progdiv of the model is lane rate over link clock, 10 Gbps over
+        # 250 MHz. It is not the divider in the transceiver: the driver
+        # writes RX_PROGDIV_CFG and TX_PROGDIV_CFG 20 on this board, which
+        # divides the 5 GHz PLL clock (axi_adxcvr.c:649,679). The link
+        # clock is 250 MHz either way.
         "fpga_AD9680.progdiv": 40.0,
         "fpga_AD9144.type": "qpll",
         "fpga_AD9144.sys_clk_select": "XCVR_QPLL0",
         "fpga_AD9144.out_clk_select": "XCVR_PROGDIV_CLK",
         "fpga_AD9144.vco": 10e9,
         "fpga_AD9144.clkout_rate": 2,
+        # QPLL dividers (xilinx_transceiver.c:535-564)
+        "fpga_AD9144.n": 20,
+        "fpga_AD9144.m": 1,
+        "fpga_AD9144.d": 1,
         "fpga_AD9144.progdiv": 40.0,
+        # The link clock, lane rate / 40. On the board it is the output
+        # clock of the transceiver; the model asks the clock chip for it.
+        "clock.output_clocks.zcu102_AD9680_device_clk.rate": 250e6,
+        "clock.output_clocks.zcu102_AD9144_device_clk.rate": 250e6,
     },
     "zynq-zc706-adv7511-fmcdaq2": {
         **_DAQ2_COMMON,
@@ -77,6 +96,15 @@ SPOT_CHECKS = {
         "fpga_AD9144.sys_clk_select": "XCVR_QPLL0",
         "fpga_AD9144.out_clk_select": "XCVR_REFCLK_DIV2",
         "fpga_AD9144.vco": 10e9,
+        # One QPLL for both directions (xilinx_transceiver.c:535-564)
+        "fpga_AD9680.n": 20,
+        "fpga_AD9680.m": 1,
+        "fpga_AD9680.d": 1,
+        "fpga_AD9144.n": 20,
+        "fpga_AD9144.m": 1,
+        "fpga_AD9144.d": 1,
+        "clock.output_clocks.zc706_AD9680_device_clk.rate": 250e6,
+        "clock.output_clocks.zc706_AD9144_device_clk.rate": 250e6,
     },
 }
 
@@ -110,3 +138,50 @@ def check_daq3_waits_for_the_sysref_generator():
         assert any("designs/daq.py" in t for t in preset.blockers)
         with pytest.raises(NotImplementedError):
             boards.solve("daq3", carrier)
+
+
+def _plain(values):
+    return {key: value.value for key, value in values.items()}
+
+
+def check_daq2_reference_states_what_bring_up_needs():
+    zcu102 = boards.reference("daq2", "zcu102")
+    zc706 = boards.reference("daq2", "zc706")
+    for reference in (zcu102, zc706):
+        rx, tx = reference.links
+        # Mode 4 of the AD9144 driver table is on line 93; 92 is mode 3
+        for key in ("M", "L", "S", "F", "HD", "N", "Np"):
+            assert "ad9144.c:93 (mode 4" in tx.jesd[key].cite, key
+        text = " ".join(reference.evidence)
+        assert "ad9144.c:86-103 mode table" in text
+        # The FPGA SYSREF inputs are in the net list of the FMC connector
+        assert "projects/daq2/common/daq2_fmc.txt:5-8,12-17" in text
+        assert "not from a net list" not in text
+        # The link clock, M2 and the SYSREF mode of both converters
+        assert "250 MHz" in text and "index.rst:200" in text
+        assert "ad9523.c:825-833" in text and "M2" in text
+        assert "continuous" in text and ":149" in text and ":188" in text
+        # ad9208.c returns before it looks the SYSREF clock up
+        assert "ad9208.c:744-745" in text
+    # The transceiver PLL dividers the driver computes
+    rx, tx = zcu102.links
+    assert _plain(rx.fpga) == {"n1": 5, "n2": 2, "m": 1, "d": 1, "vco": 5e9}
+    assert _plain(tx.fpga) == {"n": 20, "m": 1, "d": 1, "vco": 10e9}
+    for link in zc706.links:
+        assert _plain(link.fpga) == {"n": 20, "m": 1, "d": 1, "vco": 10e9}
+    # zcu102: the HDL builds the transceivers with another output clock
+    # select than the device tree asks for
+    conflicts = {conflict.path: conflict for conflict in zcu102.conflicts}
+    for link in zcu102.links:
+        assert link.out_clk.value == "XCVR_PROGDIV_CLK"
+        assert dict(link.out_clk.alt) == {"hdl": "XCVR_REFCLK_DIV2"}
+        conflict = conflicts[f"{link.name}.out_clk"]
+        assert conflict.chosen == "dt"
+        assert "axi_adxcvr.v:60" in conflict.cites["hdl"]
+        assert "250 MHz" in conflict.note
+    for link in zc706.links:
+        assert not link.out_clk.alt
+    # zc706: the RX instance cannot program the QPLL
+    (conflict,) = zc706.conflicts
+    assert "axi_adxcvr.c:942-947" in conflict.note
+    assert "daq2_bd.tcl:89" in conflict.note
