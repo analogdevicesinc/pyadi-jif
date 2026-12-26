@@ -5,6 +5,7 @@
 session stops before the first test with one message.
 """
 
+import ast
 import os
 import subprocess
 import sys
@@ -231,3 +232,58 @@ def test_run_without_cpoptimizer_starts_when_guard_is_off(tmp_path):
 
     assert result.returncode == pytest.ExitCode.OK, output
     assert "test_run_without_cpoptimizer_starts_when_guard_is_off" in output
+
+
+# The guard only protects CI if nox hands the variable to pytest. noxfile.py
+# is read, not imported, because nox is not installed in the test environment.
+NOX_SOLVER_SESSIONS = ["tests", "testsp", "testsnb"]
+
+
+def _noxfile():
+    return ast.parse((REPO_ROOT / "noxfile.py").read_text())
+
+
+def _pytest_runs(session_name):
+    """The session.run("pytest", ...) calls of one nox session."""
+    (session,) = [
+        node
+        for node in _noxfile().body
+        if isinstance(node, ast.FunctionDef) and node.name == session_name
+    ]
+    return [
+        node
+        for node in ast.walk(session)
+        if isinstance(node, ast.Call)
+        and ast.unparse(node.func) == "session.run"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "pytest"
+    ]
+
+
+@pytest.mark.parametrize("session_name", NOX_SOLVER_SESSIONS)
+def test_nox_session_passes_the_guard_to_pytest(session_name):
+    runs = _pytest_runs(session_name)
+
+    assert runs, f"nox session {session_name} does not run pytest"
+    for run in runs:
+        env = {kw.arg: ast.unparse(kw.value) for kw in run.keywords}
+        assert env.get("env") == "solver_guard_env", ast.unparse(run)
+
+
+@pytest.mark.parametrize(
+    "value, expected", [(None, "1"), ("cplex", "cplex"), ("0", "0")]
+)
+def test_nox_guard_defaults_on_and_the_caller_wins(
+    monkeypatch, value, expected
+):
+    _set_guard(monkeypatch, value)
+    (assign,) = [
+        node
+        for node in _noxfile().body
+        if isinstance(node, ast.Assign)
+        and ast.unparse(node.targets[0]) == "solver_guard_env"
+    ]
+    code = compile(ast.Expression(assign.value), "noxfile.py", "eval")
+
+    assert eval(code, {"os": os}) == {GUARD: expected}  # noqa: S307

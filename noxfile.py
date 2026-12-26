@@ -24,8 +24,12 @@ ty_version = "ty==0.0.103"
 # The test sessions install the cplex and gekko extras for every Python in the
 # matrix (the cplex wheel puts cpoptimizer in the session's bin directory,
 # which nox puts first on PATH), so a solver that is missing there is a broken
-# environment, not a reason to skip: tests/common.py then fails instead of
-# skipping. A value set by the caller wins, for example
+# environment, not a reason to skip. In tests and testsp the variable makes
+# tests/conftest.py stop the run up front and tests/common.py fail instead of
+# skipping. In testsnb it does nothing: "pytest --nbmake examples" never loads
+# tests/conftest.py. It is passed there only so the three sessions run in the
+# same environment; the notebooks call CPLEX directly and fail on their own
+# when it is missing. A value set by the caller wins, for example
 # ADIJIF_REQUIRE_SOLVER=cplex or ADIJIF_REQUIRE_SOLVER=0.
 solver_guard_env = {
     "ADIJIF_REQUIRE_SOLVER": os.environ.get("ADIJIF_REQUIRE_SOLVER", "1")
