@@ -544,6 +544,7 @@ class ltc6953(clock):
 
         # Add requested clocks to output constraints
         self.config["out_dividers"] = []
+        self._clk_names = []  # Reset
 
     def request_clock_constraint(
         self, clk_name: str
@@ -574,6 +575,7 @@ class ltc6953(clock):
         else:
             raise Exception("Unknown solver {}".format(self.solver))
         self.config["out_dividers"].append(od)
+        self._clk_names.append(clk_name)
         return self.input_ref / od
 
     def set_requested_clocks(
@@ -592,10 +594,11 @@ class ltc6953(clock):
         self._last_config = None
         if len(clk_names) != len(out_freqs):
             raise Exception("clk_names is not the same size as out_freqs")
-        self._clk_names = list(clk_names)
 
         # Setup clock chip internal constraints
         self.setup_constraints(input_ref)
+        # After setup_constraints, which resets the list
+        self._clk_names = list(clk_names)
 
         # Add requested clocks to output constraints
         for out_freq, clk_name in zip(out_freqs, clk_names):  # noqa: B905
