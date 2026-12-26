@@ -10,7 +10,7 @@ import dataclasses
 import pytest
 
 from adijif import boards
-from adijif.boards.reference import check, stale
+from adijif.boards.reference import check, iter_values, known_paths, stale
 
 from ..common import skip_solver
 from . import manifest
@@ -107,3 +107,79 @@ def test_board_output_without_a_model_clock_has_to_be_declared(daq2):
         "outputs.CLKD_ADC_SYSREF.rx.fpga-sysref",
         "outputs.CLKD_DAC_SYSREF.tx.fpga-sysref",
     ]
+
+
+# --- one value, two paths: an output is one value of the reference
+# --- (outputs.<label>.rate_hz) and one row of the report per role it
+# --- serves (outputs.<label>.<role>.rate_hz)
+
+
+def _wrong_sysref(daq2, **declared):
+    reference = daq2.system.board.preset.reference
+    outputs = tuple(
+        dataclasses.replace(
+            output, divider=dataclasses.replace(output.divider, value=64)
+        )
+        if output.label == "ADC_SYSREF"
+        else output
+        for output in reference.outputs
+    )
+    wrong = dataclasses.replace(reference, outputs=outputs, **declared)
+    return wrong, check(daq2.system, daq2.config, reference=wrong)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["outputs.ADC_SYSREF.divider", "outputs.ADC_SYSREF.rx.sysref.divider"],
+)
+def test_a_waiver_takes_the_value_path_or_the_row_path(daq2, path):
+    wrong, report = _wrong_sysref(daq2)
+    row = report.row("outputs.ADC_SYSREF.rx.sysref.divider")
+    assert row.verdict == "mismatch"
+    assert row.value_path == "outputs.ADC_SYSREF.divider"
+    assert report.row("clock.m1").value_path == "clock.m1"
+
+    wrong, report = _wrong_sysref(daq2, waived={path: "the divider is wrong"})
+    assert report.ok
+    row = report.row("outputs.ADC_SYSREF.rx.sysref.divider")
+    assert row.verdict == "waived"
+    assert stale(report, wrong) == ()
+
+
+def test_a_waiver_by_value_path_goes_stale_too(daq2):
+    reference = daq2.system.board.preset.reference
+    path = "outputs.ADC_SYSREF.rate_hz"
+    waived = dataclasses.replace(reference, waived={path: "nothing differs"})
+    report = check(daq2.system, daq2.config, reference=waived)
+    assert stale(report, waived) == (f"waived {path!r} now is match",)
+
+
+def test_not_modelled_takes_the_value_path(daq2):
+    path = "outputs.ADC_SYSREF.divider"
+    wrong, report = _wrong_sysref(daq2, not_modelled=(path,))
+    row = report.row("outputs.ADC_SYSREF.rx.sysref.divider")
+    assert row.verdict == "not_modelled"
+    assert stale(report, wrong) == (
+        f"not_modelled {path!r} now has a value in the model",
+    )
+
+
+def test_every_value_of_a_reference_has_a_row(daq2):
+    # iter_values and the report name the same values
+    reference = daq2.system.board.preset.reference
+    values = {path for path, _ in iter_values(reference)}
+    rows = {row.value_path for row in daq2.report.rows}
+    # An output the model has no clock for has one row that says so, and
+    # none for its rate and divider
+    board_only = {
+        f"outputs.{label}.{name}"
+        for label in reference.board_only
+        for name in ("rate_hz", "divider")
+    }
+    assert values - rows == board_only
+    assert rows - values == {
+        "model_only",
+        "outputs.CLKD_ADC_SYSREF.rx.fpga-sysref",
+        "outputs.CLKD_DAC_SYSREF.tx.fpga-sysref",
+    }
+    assert rows <= known_paths(reference)

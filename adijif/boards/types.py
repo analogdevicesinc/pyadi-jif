@@ -699,7 +699,11 @@ class Conflict:
     """A value two sources state differently, and which one is used."""
 
     path: str
-    """Report path of the value. Ex: ``"rx.xcvr_pll"``."""
+    """What the conflict is about: the path of a value of the reference
+    (``"rx.xcvr_pll"``, ``"outputs.ADC_SYSREF.divider"``), an output
+    (``"outputs.ADC_CLK_FMC"``) or one role of an output
+    (``"outputs.ADC_CLK_FMC.rx.fpga-ref"``). A value that keeps the losing
+    alternative in ``Val.alt`` has a conflict with its own path."""
 
     chosen: str
     """Source whose value is used."""
@@ -763,12 +767,16 @@ class Reference:
     """Output labels of the board that the model does not request."""
 
     not_modelled: tuple[str, ...] = ()
-    """Report paths the model cannot produce a value for. A preset with one
-    is ``partial``."""
+    """Paths the model cannot produce a value for: a value path, a row
+    path, or a prefix of either (``"clock"`` covers every clock chip
+    value). A preset with one is ``partial``."""
 
     waived: Mapping[str, str] = field(default_factory=dict)
-    """Report paths that are known to differ, with the reason. A preset
-    with one is ``partial``."""
+    """Paths that are known to differ, with the reason. A path is the
+    path of a value (``"outputs.ADC_SYSREF.divider"``, which covers the
+    row of every role of the output) or of one row
+    (``"outputs.ADC_SYSREF.rx.sysref.divider"``). A preset with one is
+    ``partial``."""
 
     conflicts: tuple[Conflict, ...] = ()
     evidence: tuple[str, ...] = ()
@@ -891,7 +899,10 @@ class ReportRow:
     """One compared or reported value."""
 
     path: str
-    """Where the value sits. Ex: ``"outputs.ADC_SYSREF.rate_hz"``."""
+    """Where the row sits. For most values the path of the value in the
+    reference. A clock output has one row per role it serves, because each
+    role is another clock of the model:
+    ``"outputs.ADC_SYSREF.rx.sysref.rate_hz"``."""
 
     expected: Any
     actual: Any
@@ -902,7 +913,18 @@ class ReportRow:
     """``match``, ``mismatch``, ``reported`` (not compared), ``differs``
     (a free solve chose another value), ``waived`` or ``not_modelled``."""
 
+    value_path: str = ""
+    """Path of the value in the reference, as
+    :func:`adijif.boards.reference.iter_values` gives it:
+    ``"outputs.ADC_SYSREF.rate_hz"`` for the row above. Equal to ``path``
+    for every other row."""
+
     __hash__ = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        """Default the value path to the row path."""
+        if not self.value_path:
+            object.__setattr__(self, "value_path", self.path)
 
 
 @dataclass(frozen=True)

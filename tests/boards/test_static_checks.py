@@ -8,7 +8,7 @@ import dataclasses
 
 import pytest
 
-from adijif.boards.types import Val
+from adijif.boards.types import Conflict, Val
 
 from . import synthetic
 from . import test_reference_static as static
@@ -150,6 +150,22 @@ CASES = {
         static.test_design_states_what_the_reference_states,
         lambda: _with(vcxo_hz=122.88e6),
         "Fraction",
+    ),
+    "a waiver of something the reference does not have": (
+        static.test_waivers_have_a_reason,
+        lambda: _with({"waived": {"clock.m9": "the model cannot reach it"}}),
+        "waived 'clock.m9' names no value or row",
+    ),
+    "a conflict about a role id": (
+        static.test_conflicts_name_a_value_or_an_output,
+        lambda: _with(
+            {
+                "conflicts": (
+                    Conflict("rx.fpga-ref", "dt", {"dt": 1, "hdl": 2}, {}),
+                )
+            }
+        ),
+        "conflict path 'rx.fpga-ref' names no value",
     ),
     "an FPGA link that is not the link times the chips": (
         static.test_the_fpga_link_is_the_link_times_the_chips,

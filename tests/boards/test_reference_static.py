@@ -21,6 +21,7 @@ from adijif.boards.reference import (
     TOLERANCE_HZ,
     chip_kind,
     iter_values,
+    known_paths,
     parent_rate,
 )
 from adijif.boards.roles import ROLE_KINDS
@@ -350,7 +351,22 @@ def test_conflicts_cite_two_sources(preset):
 
 def test_waivers_have_a_reason(preset):
     reference = preset.reference
-    paths = {path for path, _ in iter_values(reference)}
+    paths = known_paths(reference)
     for path, reason in reference.waived.items():
         assert len(reason) > 20, path
-        assert path.startswith(("outputs.", "model_only")) or path in paths
+        assert path in paths, f"waived {path!r} names no value or row"
+    for item in reference.not_modelled:
+        assert any(
+            path == item or path.startswith(item + ".") for path in paths
+        ), f"not_modelled {item!r} names no value or row"
+
+
+def test_conflicts_name_a_value_or_an_output(preset):
+    # A conflict is about a value (its iter_values path), or about an
+    # output or one role of it (outputs.<label>, outputs.<label>.<role>)
+    reference = preset.reference
+    paths = known_paths(reference)
+    for conflict in reference.conflicts:
+        assert conflict.path in paths, (
+            f"conflict path {conflict.path!r} names no value, output or role"
+        )

@@ -13,6 +13,14 @@ Several sets of transceiver dividers (N, M, D, the clock output rate) give
 the same clocks. A reference that lists them (``RefLink.fpga``) asserts
 only those the design pins and gives the others the source ``derived``.
 
+A value has one path, the one :func:`iter_values` gives it
+(``outputs.ADC_SYSREF.rate_hz``). The report has one row per value, except
+for a clock output: each role an output serves is another clock of the
+model, so the output has one row per role
+(``outputs.ADC_SYSREF.rx.sysref.rate_hz``). ``ReportRow.value_path`` leads
+from a row back to its value. A waiver or a ``not_modelled`` item may use
+either form, and :func:`known_paths` lists both.
+
 Under ``pin="topology"`` the solver is free to choose another clock tree
 and transceiver PLL, so a difference there gets the verdict ``differs``
 instead of ``mismatch``. Framing and link rates must match at both levels.
@@ -226,6 +234,43 @@ def iter_values(reference: Reference) -> Iterator[tuple[str, Val]]:
             yield f"outputs.{output.label}.parent", output.parent
 
 
+def known_paths(reference: Reference) -> set[str]:
+    """Every path a waiver, a ``not_modelled`` item or a conflict can use.
+
+    Args:
+        reference: Expected values of a preset.
+
+    Returns:
+        set[str]: The value paths of :func:`iter_values`, and the row
+        paths of the report: ``outputs.<label>``, ``outputs.<label>.<role>``
+        and below it ``rate_hz`` and ``divider``, and ``model_only``.
+    """
+    found = {path for path, _ in iter_values(reference)}
+    found.add("model_only")
+    for output in reference.outputs:
+        base = f"outputs.{output.label}"
+        found.add(base)
+        for role in output.roles:
+            found.add(f"{base}.{role}")
+            found.add(f"{base}.{role}.rate_hz")
+            if output.divider is not None:
+                found.add(f"{base}.{role}.divider")
+    return found
+
+
+def _under(path: str, item: str) -> bool:
+    """Whether a path is an item or lies below it.
+
+    Args:
+        path: Row or value path.
+        item: Declared path or prefix.
+
+    Returns:
+        bool: True for the path itself and for anything below it.
+    """
+    return path == item or path.startswith(item + ".")
+
+
 def stale(report: ReferenceReport, reference: Reference) -> tuple[str, ...]:
     """List the declared gaps of a reference that no longer exist.
 
@@ -242,17 +287,17 @@ def stale(report: ReferenceReport, reference: Reference) -> tuple[str, ...]:
         the model now reports a value for or that names no row.
     """
     found = []
-    by_path = {row.path: row for row in report.rows}
     for path in reference.waived:
-        if path not in by_path:
+        rows = [r for r in report.rows if path in (r.path, r.value_path)]
+        if not rows:
             found.append(f"waived {path!r} names no reported value")
-        elif by_path[path].verdict != "waived":
-            found.append(f"waived {path!r} now is {by_path[path].verdict}")
+        elif not any(row.verdict == "waived" for row in rows):
+            found.append(f"waived {path!r} now is {rows[0].verdict}")
     for item in reference.not_modelled:
         rows = [
             row
             for row in report.rows
-            if row.path == item or row.path.startswith(item + ".")
+            if _under(row.path, item) or _under(row.value_path, item)
         ]
         if not rows:
             found.append(f"not_modelled {item!r} names no reported value")
@@ -272,11 +317,12 @@ class _Rows:
         self.free = free
         self.rows: list[ReportRow] = []
 
-    def _hidden(self, path: str) -> bool:
-        """Whether a path is under a ``not_modelled`` item."""
+    def _hidden(self, paths: tuple[str, ...]) -> bool:
+        """Whether a row or its value is under a ``not_modelled`` item."""
         return any(
-            path == item or path.startswith(item + ".")
+            _under(path, item)
             for item in self.reference.not_modelled
+            for path in paths
         )
 
     def add(
@@ -288,11 +334,12 @@ class _Rows:
         tree: bool = False,
         same: bool | None = None,
         compare: bool = True,
+        value_path: str = "",
     ) -> None:
         """Add the row of one value.
 
         Args:
-            path: Report path.
+            path: Row path.
             expected: Expected value with its source.
             actual: Solved value, ``None`` when the model reports none.
             tree: The value belongs to the clock tree or the transceiver
@@ -300,24 +347,27 @@ class _Rows:
             same: Outcome of the comparison when the caller has made it.
             compare: False for a value the model has nothing to compare
                 with: the row is ``reported``.
+            value_path: Path of the value in the reference, when it is not
+                the row path.
         """
         value = expected.value
+        paths = (path, value_path or path)
         if same is None:
             same = _equal(value, actual)
-        if self._hidden(path):
+        if self._hidden(paths):
             verdict = "not_modelled"
         elif not expected.asserted or not compare:
             verdict = "reported"
         elif same:
             verdict = "match"
-        elif path in self.reference.waived:
+        elif any(item in self.reference.waived for item in paths):
             verdict = "waived"
         elif tree and self.free:
             verdict = "differs"
         else:
             verdict = "mismatch"
         self.rows.append(
-            ReportRow(path, value, actual, expected.source, verdict)
+            ReportRow(path, value, actual, expected.source, verdict, paths[1])
         )
 
 
@@ -531,7 +581,11 @@ def _output_rows(
                 continue
             covered.add(role)
             rows.add(
-                f"{path}.rate_hz", output.rate_hz, rates.get(name), tree=True
+                f"{path}.rate_hz",
+                output.rate_hz,
+                rates.get(name),
+                tree=True,
+                value_path=f"{base}.rate_hz",
             )
             if output.divider is not None:
                 # The model makes the clock of a role with a channel
@@ -548,6 +602,7 @@ def _output_rows(
                     dividers.get(name) if known else None,
                     tree=True,
                     compare=known,
+                    value_path=f"{base}.divider",
                 )
 
     extra = sorted(

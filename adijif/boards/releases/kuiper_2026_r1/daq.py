@@ -232,7 +232,7 @@ _DAQ2_ZC706 = _daq2_reference(
     tx_out=Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_ZC706_DTS}:149"),
     conflicts=(
         Conflict(
-            path="rx.fpga-ref",
+            path="outputs.ADC_CLK_FMC.rx.fpga-ref",
             chosen="dt",
             values={
                 "dt": "AD9523-1 channel 4 (ADC_CLK_FMC)",
