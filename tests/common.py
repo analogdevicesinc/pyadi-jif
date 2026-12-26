@@ -48,7 +48,8 @@ def required_solvers():
         return ()
     if value in _GUARD_ALL:
         return _SOLVERS
-    names = tuple(name.strip() for name in value.split(","))
+    # dict.fromkeys drops a repeated name and keeps the order.
+    names = tuple(dict.fromkeys(name.strip() for name in value.split(",")))
     if any(name not in _SOLVERS for name in names):
         raise ValueError(
             f"{REQUIRE_SOLVER_ENV}={os.environ[REQUIRE_SOLVER_ENV]!r} is not"

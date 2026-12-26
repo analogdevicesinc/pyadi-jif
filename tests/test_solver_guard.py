@@ -119,6 +119,20 @@ def test_guard_accepts_a_list_of_solvers(monkeypatch):
     assert common.missing_required_solvers() == ["cplex"]
 
 
+def test_guard_counts_a_repeated_solver_once(monkeypatch):
+    _set_solvers(monkeypatch, cplex=False, gekko=False)
+    _set_guard(monkeypatch, "gekko,cplex, GEKKO,cplex")
+
+    assert common.required_solvers() == ("gekko", "cplex")
+    assert common.missing_required_solvers() == ["gekko", "cplex"]
+
+    with pytest.raises(pytest.exit.Exception) as excinfo:
+        tests_conftest.pytest_sessionstart(session=None)
+
+    assert excinfo.value.msg.count("no cpoptimizer executable") == 1
+    assert excinfo.value.msg.count("does not import") == 1
+
+
 @pytest.mark.parametrize("value", ["2", "on-ish", "cplex,gurobi", ","])
 def test_unknown_guard_value_is_an_error(monkeypatch, value):
     # A mistyped value must not quietly switch the guard off.
