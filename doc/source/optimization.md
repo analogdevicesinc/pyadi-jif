@@ -131,6 +131,15 @@ add an expression to `sys.model` using the solver's native API.
   you hold is out of date: `constrain` on it raises `RuntimeError`. Call
   `sys.initialize()` again for the current bundle, or pass a `constrain`
   callback to `sys.solve()`, which is always handed the current one.
+- **An objective goes with its model as well.** An objective that
+  `sys.add_objective(...)` takes after `sys.initialize()` (Steps 4 and 5) is
+  made of variables of that model, so every rebuild drops it, the one
+  after a changed FPGA setting included: call `sys.initialize()` and
+  `sys.add_objective(...)` again. A rebuild you did not ask for names each
+  dropped objective in a `UserWarning`; `sys._model_reset()` drops them
+  without one. An objective added before the first `sys.initialize()` or
+  `sys.solve()`, which can only be a constant or a variable of your own,
+  stays with the system.
 - **`persistent=True` keeps it with the system.** A constraint added with
   `clocks.constrain(..., persistent=True)` is added again to every rebuilt
   model, so it has to be added only once. Persistent constraints add up:
@@ -242,6 +251,10 @@ pprint.pprint(cfg["clock"])
 The `user.vco_min` objective sits at tier 0, ahead of every built-in
 (which start at tier 1). Compare the resulting `vco` field against
 Step 1—it should be lower or equal.
+
+The expression is made of variables of the model that `sys.initialize()`
+built, so the objective lasts as long as that model; see "What happens to
+a constraint after it is added" in Step 2.
 
 ## Step 5: Optimize over inter-component clocks
 

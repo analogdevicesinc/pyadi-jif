@@ -96,7 +96,19 @@ class system(SystemPLL, system_draw):
         """Register a system-level optimization objective.
 
         Layered on top of the built-in objectives that components register
-        during ``initialize``. Persists across re-solves.
+        during ``initialize``. Persists across re-solves of one solver
+        model.
+
+        An objective registered before the model is built (a constant, a
+        variable of your own) stays with the system and goes into every
+        model it builds. One registered on an initialized system is made
+        of variables of that model, such as ``sys.clock.config`` entries
+        or the clocks of the bundle, and lasts as long as the model: when
+        the model is built again it is dropped and has to be registered
+        again after ``initialize()``. A rebuild the system starts on its
+        own (a changed FPGA setting or converter profile, an added PLL)
+        says so in a ``UserWarning`` that names the objective;
+        ``_model_reset()`` drops it without one.
 
         Args:
             expr: Solver expression to optimize.
@@ -105,11 +117,12 @@ class system(SystemPLL, system_draw):
             weight: Within-tier multiplier when summing.
             name: Optional debug identifier.
         """
-        self._user_objectives.append(
-            Objective(
-                expr=expr, sense=sense, tier=tier, weight=weight, name=name
-            )
+        objective = Objective(
+            expr=expr, sense=sense, tier=tier, weight=weight, name=name
         )
+        self._user_objectives.append(objective)
+        if self._initialized:
+            self._model_objectives.append(objective)
 
     def list_objectives(self) -> List[Objective]:
         """Return all currently-registered objectives across components.
@@ -142,7 +155,7 @@ class system(SystemPLL, system_draw):
     def _prepare_topology_change(self) -> None:
         """Discard cached wiring before changing an initialized topology."""
         if self._initialized:
-            self._model_reset()
+            self._model_reset(reason="a PLL was added")
 
     def _new_solver_model(self) -> Any:
         """Create an empty model for the configured solver backend."""
@@ -177,6 +190,9 @@ class system(SystemPLL, system_draw):
         Called without arguments this is the reset a caller asks for: the
         clock constraints that were not added as persistent go with the
         model, so that other constraints can be added to the next one.
+
+        The objectives that :meth:`add_objective` took on the initialized
+        system always go with the model: they are made of its variables.
 
         Args:
             reason: Why the system starts a new model on its own, for the
@@ -216,6 +232,26 @@ class system(SystemPLL, system_draw):
         self._clock_constraints = kept
         for record in kept:
             record.applied = []
+        # An objective taken on the initialized model is an expression of
+        # its variables. In the next model those are strangers: the solve
+        # returns values for them that get_config reads as its own.
+        dropped = self._model_objectives
+        self._model_objectives = []
+        self._user_objectives = [
+            objective
+            for objective in self._user_objectives
+            if not any(objective is other for other in dropped)
+        ]
+        if dropped and reason:
+            warnings.warn(
+                f"The solver model is built again ({reason}). "
+                + f"{len(dropped)} objective(s) that add_objective() took "
+                + "on the initialized system are made of variables of the "
+                + "old model and are dropped: "
+                + ", ".join(o.name or "(no name)" for o in dropped)
+                + ". Add them again after initialize().",
+                stacklevel=4,
+            )
         if lost:
             warnings.warn(
                 "The solver model is built again"
@@ -296,6 +332,8 @@ class system(SystemPLL, system_draw):
         self._initialized = False
         self._last_clocks = None
         self._user_objectives: List[Objective] = []
+        # The ones of _user_objectives that belong to the current model
+        self._model_objectives: List[Objective] = []
         self._clock_constraints: List[ClockConstraint] = []
         self._clock_solution_names: Dict[str, str] = {}
         self.solution_checks: List[SolutionCheck] = list(DEFAULT_CHECKS)
@@ -702,7 +740,7 @@ class system(SystemPLL, system_draw):
         built_with = getattr(self, "_fpga_signature", fpga_signature)
         if self._initialized:
             if signature != getattr(self, "_converter_signature", signature):
-                self._model_reset()
+                self._model_reset(reason="a converter profile changed")
             elif fpga_signature != built_with:
                 changed = self._changed_fpga_settings(
                     built_with, fpga_signature
