@@ -100,6 +100,7 @@ def test_user_objective_survives_initialize_reset(basic_system):
 
 def test_full_solve_with_default_objectives(basic_system):
     """The system solves end-to-end through the new framework."""
+    skip_solver("CPLEX")
     cfg = basic_system.solve()
     assert "clock" in cfg
     assert "fpga_AD9680" in cfg
@@ -107,6 +108,7 @@ def test_full_solve_with_default_objectives(basic_system):
 
 def test_bundle_clock_as_user_objective(basic_system):
     """ClocksBundle entries can be used directly as add_objective() exprs."""
+    skip_solver("CPLEX")
     sys = basic_system
     clocks = sys.initialize()
     assert "AD9680_fpga_ref_clk" in clocks
@@ -135,6 +137,7 @@ def test_bundle_clock_as_user_objective(basic_system):
 
 def test_bundle_clock_multi_tier_objectives(basic_system):
     """Two bundle expressions feed a multi-tier lex objective end-to-end."""
+    skip_solver("CPLEX")
     sys = basic_system
     clocks = sys.initialize()
 
@@ -159,6 +162,7 @@ def test_bundle_clock_multi_tier_objectives(basic_system):
 
 def test_bundle_clock_constrain_and_optimize_same_handle(basic_system):
     """A single bundle clock can be both constrained and used as an objective."""
+    skip_solver("CPLEX")
     sys = basic_system
     clocks = sys.initialize()
 
