@@ -195,6 +195,24 @@ def test_adf4371_touch_all_properties():
     assert int(vco / rf_div) == int(output_clocks)
 
 
+def test_adf4371_standalone_solve_is_quiet(capsys):
+    """A standalone PLL solve prints neither the model nor a solver log."""
+    pll = adijif.adf4371()
+    pll._MOD2 = 1536
+    pll.rf_div = 2
+    pll.mode = "fractional"
+
+    pll.set_requested_clocks(int(122.88e6), int(2112.8e6))
+    capsys.readouterr()  # drop anything printed while building the model
+
+    pll.solve()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert pll.get_config()["rf_div"] == 2
+
+
 def test_wrong_solver():
     msg = "Only CPLEX solver is implemented"
     with pytest.raises(Exception, match=msg):
