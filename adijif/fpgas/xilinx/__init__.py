@@ -43,7 +43,8 @@ class xilinx(xilinx_bf, xilinx_draw):
 
     ``qpll_clkout_rate`` pins the output rate of the UltraScale and
     UltraScale+ QPLLs in the same way: 2 for HALF (lane rate = VCO / D, the
-    rate ADI HDL designs are built with), 1 for FULL (GTY only).
+    rate ADI HDL designs are built with), 1 for FULL (GTY only). Unpinned,
+    a GTY uses FULL only where HALF cannot make the lane rate.
 
     ``out_clk_select`` pins the link clock mux in the same way, except that
     a dict has to name every link.
@@ -653,11 +654,14 @@ class xilinx(xilinx_bf, xilinx_draw):
           the rate ADI HDL builds GTHE4 and GTYE4 designs with.
         - 1: FULL rate. The QPLL output is the VCO itself and
           lane rate = 2 * VCO / D. GTY transceivers only; needed for lane
-          rates above 16.375 Gbps.
+          rates above 16.375 Gbps. Pinned to FULL, every D is open.
         - None (default): the solver chooses among the rates the
-          transceiver has, so HALF on GTH and either on GTY.
-        - A list of rates: the solver chooses among them. Rates the
-          transceiver does not have are skipped.
+          transceiver has: HALF on GTH. On GTY, HALF wherever HALF can
+          make the lane rate and FULL, with D = 1, where it cannot. FULL
+          with a larger D is the same VCO as HALF with D / 2 and is
+          reported as that, which is what the Linux driver programs.
+        - A list of rates: the solver chooses among them, in the same
+          way. Rates the transceiver does not have are skipped.
         - A dict {converter: any of the above}: per link, keyed by the
           converter object of the link. Links left out are not pinned.
 

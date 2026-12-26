@@ -149,6 +149,10 @@ class QPLL(SevenSeriesQPLL):
       should not be changed").
     - GTYE3/GTYE4 have both (UG578 Table 2-13: "1 (Full), 2 (Half)"). FULL
       is what reaches lane rates above the VCO maximum of 16.375 GHz.
+      FULL with output divider D is the same N, M and VCO as HALF with
+      D / 2, so when both rates are open the model uses FULL only for a
+      divider HALF has no twin for (D = 1). The result is then the driver's
+      and D the divider of an HDL design built at HALF.
 
     The VCO limits (Table 2-12) apply to f_VCO, whatever the rate.
 
@@ -502,6 +506,30 @@ class QPLL(SevenSeriesQPLL):
                 # ),
             ]
         )
+
+        # FULL rate with output divider D is the N, M and VCO of HALF rate
+        # with D / 2: one setting spelled twice. With both rates to choose
+        # from, keep the HALF spelling, so that D is the divider of an HDL
+        # design built with QPLLxCLKOUT_RATE "HALF" and the one the driver
+        # finds (it tries HALF before FULL at each divider). That leaves
+        # FULL for the dividers HALF has no twin for: D = 1, which is what
+        # reaches lane rates above the VCO maximum (UG578 Table 2-13: "For
+        # line rates greater than 16.375 Gb/s, set to FULL, otherwise set
+        # to HALF"). No lane rate is lost, and a rate pinned to FULL keeps
+        # every divider.
+        rates = self.QPLL_CLKOUTRATE
+        if isinstance(rates, list) and 1 in rates and 2 in rates:
+            dividers = self.D if isinstance(self.D, list) else [self.D]
+            self._add_equation(
+                [
+                    if_then(
+                        config[converter.name + f"_clkout_rate_{pname}"] == 1,
+                        config[converter.name + f"_d_{pname}"] != divider,
+                    )
+                    for divider in dividers
+                    if divider / 2 in dividers
+                ]
+            )
 
         self._add_equation(
             [

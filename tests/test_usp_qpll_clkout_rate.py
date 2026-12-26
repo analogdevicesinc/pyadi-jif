@@ -96,12 +96,14 @@ def _converter_at(lane_rate):
     return cnv
 
 
-def _solve_pll(xcvr_type, ref, lane_rate, pll="QPLL", rate=None):
+def _solve_pll(xcvr_type, ref, lane_rate, pll="QPLL", rate=None, d=None):
     """Solve one transceiver PLL on its own for a reference and lane rate."""
     plls = us.UltraScalePlus(transceiver_type=xcvr_type, solver="CPLEX")
     setattr(plls, "force_" + pll.lower(), True)
     if rate is not None:
         plls.plls[pll].QPLL_CLKOUTRATE = rate
+    if d is not None:
+        plls.plls[pll].D = d
     cnv = _converter_at(lane_rate)
     config = plls.add_constraints({}, int(ref), cnv)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -259,34 +261,129 @@ def test_gty_qpll_half_and_full_rate(
     _check_against_equations(cfg, ref, lane_rate)
 
 
+GTY_UNPINNED_CASES = [
+    # ref, lane rate, pll, rate, N/M, VCO, D
+    pytest.param(250e6, 10e9, "QPLL", HALF, 40, 10e9, 1, id="250M-10G"),
+    pytest.param(
+        245.76e6, 4915.2e6, "QPLL", HALF, 40, 9830.4e6, 2, id="245M76-4G9"
+    ),
+    # Came back as FULL with D = 4
+    pytest.param(250e6, 5e9, "QPLL1", HALF, 40, 10e9, 2, id="qpll1-250M-5G"),
+    pytest.param(250e6, 2.5e9, "QPLL1", HALF, 40, 10e9, 4, id="qpll1-250M-2G5"),
+    # Only FULL reaches these: QPLL0 above its VCO maximum of 16.375 GHz,
+    # QPLL1 above its 13 GHz
+    pytest.param(
+        375e6, 24.75e9, "QPLL", FULL, 33, 12.375e9, 1, id="375M-24G75"
+    ),
+    pytest.param(250e6, 16e9, "QPLL1", FULL, 32, 8e9, 1, id="qpll1-250M-16G"),
+]
+
+
 @pytest.mark.parametrize(
-    "ref, lane_rate",
-    [(250e6, 10e9), (245.76e6, 4915.2e6), (375e6, 24.75e9)],
+    "ref, lane_rate, pll, rate, n_over_m, vco, d", GTY_UNPINNED_CASES
 )
-def test_gty_qpll_matches_driver(ref, lane_rate):
-    # The driver tries HALF before FULL for each divider set, so it lands
-    # on FULL only where HALF cannot make the lane rate.
+@pytest.mark.parametrize("given", [None, [FULL, HALF]], ids=["default", "list"])
+def test_gty_qpll_unpinned_matches_driver(
+    given, ref, lane_rate, pll, rate, n_over_m, vco, d
+):
+    # FULL rate with output divider D is the same N, M and VCO as HALF
+    # rate with D / 2. With both rates to choose from the solver returned
+    # either spelling. The driver tries HALF before FULL at each divider
+    # and so lands on FULL only with D = 1, where HALF cannot make the lane
+    # rate; the HDL is built with HALF. The model now gives that answer.
     skip_solver("CPLEX")
-    driver = _driver_qpll("GTYE4", ref, lane_rate)
-    rate = FULL if driver["full_rate"] else HALF
+    driver = _driver_qpll("GTYE4", ref, lane_rate, qpll1=pll == "QPLL1")
+    assert driver["n"] / driver["m"] == n_over_m
+    assert (driver["vco"], driver["d"]) == (vco, d)
+    assert driver["full_rate"] == (rate == FULL)
 
-    cfg = _solve_pll("GTYE4", ref, lane_rate, "QPLL", rate)
+    cfg = _solve_pll("GTYE4", ref, lane_rate, pll, given)
 
-    assert cfg["n"] / cfg["m"] == driver["n"] / driver["m"]
-    assert cfg["vco"] == driver["vco"]
-    assert cfg["d"] == driver["d"]
+    assert cfg["type"] == pll.lower()
+    assert cfg["n"] / cfg["m"] == n_over_m
+    assert cfg["vco"] == vco
+    assert (cfg["clkout_rate"], cfg["d"]) == (rate, d)
+    _check_against_equations(cfg, ref, lane_rate)
 
 
-def test_gty_qpll_unpinned_gives_one_of_the_two_branches():
-    # Below 16.375 Gbps HALF with D and FULL with 2 * D are the same VCO
-    # and lane rate; unpinned, the solver may return either.
+def test_gty_qpll_unpinned_where_the_driver_rounds_to_khz():
+    # 322.265625 MHz is 322266 kHz to the driver, which misses HALF with
+    # D = 1 through its integer divisions and returns FULL with D = 2.
+    # In Hz the two are one setting, and the model reports it at HALF.
+    skip_solver("CPLEX")
+    driver = _driver_qpll("GTYE4", 322.265625e6, 10.3125e9)
+    assert (driver["full_rate"], driver["d"]) == (1, 2)
+
+    cfg = _solve_pll("GTYE4", 322.265625e6, 10.3125e9)
+
+    assert cfg["vco"] == driver["vco"] == 10.3125e9
+    assert (cfg["clkout_rate"], cfg["d"]) == (HALF, 1)
+
+
+def test_gty_qpll_unpinned_full_rate_keeps_dividers_half_rate_lacks():
+    # With the output divider held at 2, HALF rate with D = 1 is not there
+    # to stand in for FULL rate with D = 2, so FULL has to stay: 10 Gbps
+    # from 250 MHz is a 10 GHz VCO at FULL / 2 and a 20 GHz one at HALF / 2.
     skip_solver("CPLEX")
 
-    cfg = _solve_pll("GTYE4", 250e6, 10e9)
+    for dividers in (2, [2, 4]):
+        cfg = _solve_pll("GTYE4", 250e6, 10e9, d=dividers)
 
-    assert cfg["vco"] == 10e9
-    assert (cfg["clkout_rate"], cfg["d"]) in [(HALF, 1), (FULL, 2)]
-    _check_against_equations(cfg, 250e6, 10e9)
+        assert cfg["vco"] == 10e9
+        assert (cfg["clkout_rate"], cfg["d"]) == (FULL, 2)
+
+
+def _exact_qpll_settings(ref, lane_rate, pll):
+    """Every (rate, D, VCO) of UG578 that makes the lane rate, in integers."""
+    low, high = VCO_BAND[pll.lower()]
+    found = set()
+    for m in (1, 2, 3, 4):
+        for n in range(16, 161):
+            if not low * m <= ref * n <= high * m:
+                continue
+            for d in (1, 2, 4, 8, 16):
+                for rate in (FULL, HALF):
+                    # f_LineRate = f_VCO / QPLL_CLKOUTRATE * 2 / D
+                    if lane_rate * d * rate * m == 2 * ref * n:
+                        found.add((rate, d, ref * n / m))
+    return found
+
+
+@pytest.mark.parametrize("pll", ["QPLL", "QPLL1"])
+def test_gty_qpll_unpinned_loses_no_lane_rate(pll):
+    # Keeping one spelling of each setting must not cost a lane rate: the
+    # model has a solution exactly where the equations have one, and it is
+    # the HALF one unless only FULL with D = 1 exists.
+    skip_solver("CPLEX")
+    refs = [int(ref) for ref in (100e6, 122.88e6, 156.25e6, 250e6, 375e6)]
+    lane_rates = [
+        int(rate)
+        for rate in (
+            *(1e9, 2.5e9, 3.125e9, 4.9152e9, 5e9, 6.25e9, 9.8304e9, 10e9),
+            *(12.5e9, 16e9, 16.25e9, 18.75e9, 20e9, 24.75e9, 25e9, 30e9),
+        )
+    ]
+
+    solved = 0
+    for ref in refs:
+        for lane_rate in lane_rates:
+            exact = _exact_qpll_settings(ref, lane_rate, pll)
+            if not exact:
+                with pytest.raises(Exception, match="Solution Not Found"):
+                    _solve_pll("GTYE4", ref, lane_rate, pll)
+                continue
+            half = {setting for setting in exact if setting[0] == HALF}
+            expected = half or {setting for setting in exact if setting[1] == 1}
+            assert len(expected) == 1, (ref, lane_rate, exact)
+
+            cfg = _solve_pll("GTYE4", ref, lane_rate, pll)
+
+            assert (cfg["clkout_rate"], cfg["d"], cfg["vco"]) in expected, (
+                ref,
+                lane_rate,
+            )
+            solved += 1
+    assert solved >= 20
 
 
 # --------------------------------------------------------------------------
@@ -397,6 +494,36 @@ def test_vcu118_qpll_clkout_rate_pin(rate, d):
     assert fpga["vco"] == 10e9
     assert fpga["d"] == d
     assert fpga["clkout_rate"] == rate
+
+
+def test_vcu118_unpinned_is_the_half_rate_setting():
+    # Was d=2, clkout_rate=1 (FULL): the same VCO, but not the divider of
+    # an HDL design built with QPLL0CLKOUT_RATE "HALF" nor the driver's.
+    skip_solver("CPLEX")
+    system = _ad9680("vcu118")
+    assert system.fpga.qpll_clkout_rate is None
+
+    cfg = system.solve()
+
+    fpga = cfg["fpga_AD9680"]
+    assert fpga["sys_clk_select"] == "XCVR_QPLL0"
+    assert fpga["n"] / fpga["m"] == 40
+    assert (fpga["vco"], fpga["d"], fpga["clkout_rate"]) == (10e9, 1, HALF)
+    driver = _driver_qpll("GTYE4", 250e6, 10e9)
+    assert (driver["d"], driver["full_rate"]) == (1, 0)
+
+
+@pytest.mark.parametrize("kit", ["vcu118", "adsy1100"])
+def test_gty_kits_unpinned_two_links(kit):
+    # Was adc d=2 and dac d=4 at FULL rate
+    skip_solver("CPLEX")
+    system = _adrv9009(kit)
+
+    cfg = system.solve()
+
+    adc, dac = cfg["fpga_adc"], cfg["fpga_dac"]
+    assert (adc["vco"], adc["d"], adc["clkout_rate"]) == (9830.4e6, 1, HALF)
+    assert (dac["vco"], dac["d"], dac["clkout_rate"]) == (9830.4e6, 2, HALF)
 
 
 def test_vcu118_qpll_clkout_rate_pin_reaches_qpll1():
