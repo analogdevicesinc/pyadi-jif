@@ -12,6 +12,8 @@ import adijif
 from adijif.clocks import supported_parts as _clock_parts
 from adijif.converters import supported_parts as _converter_parts
 
+from tests.common import skip_solver
+
 app_path = (
     pathlib.Path(__file__).parent.parent.parent
     / "adijif"
@@ -247,6 +249,7 @@ def test_systemconfigurator_default_pll_sources_restrict_nothing(
 def test_systemconfigurator_pll_source_pick_reaches_the_solver(
     source: str,
 ) -> None:
+    skip_solver("CPLEX")
     at = _feasible_page("zcu102")
 
     _pick_sys_clk_sources(at, [source])
@@ -256,6 +259,7 @@ def test_systemconfigurator_pll_source_pick_reaches_the_solver(
 
 
 def test_systemconfigurator_no_pll_source_picked_restricts_nothing() -> None:
+    skip_solver("CPLEX")
     at = _feasible_page("zcu102")
 
     _pick_sys_clk_sources(at, [])
@@ -295,6 +299,7 @@ def test_systemconfigurator_no_out_clk_picked_restricts_nothing(
     The FPGA model refuses an empty out_clk_select, so the page must not
     hand it one. Like the PLL sources, nothing picked restricts nothing.
     """
+    skip_solver("CPLEX")
     at = _feasible_page(kit)
 
     _pick_out_clks(at, [])
@@ -305,6 +310,7 @@ def test_systemconfigurator_no_out_clk_picked_restricts_nothing(
 
 
 def test_systemconfigurator_out_clk_pick_reaches_the_solver() -> None:
+    skip_solver("CPLEX")
     at = _feasible_page("vcu118")
 
     _pick_out_clks(at, ["XCVR_PROGDIV_CLK"])
