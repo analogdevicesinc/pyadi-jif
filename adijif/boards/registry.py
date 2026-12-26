@@ -505,6 +505,13 @@ def _part_blockers(
     for pll in plls:
         if pll.part.lower() not in COMPONENT_REGISTRY["pll"]:
             found.append(f"adijif has no PLL model {pll.part!r}")
+        clocked = [name for name in pll.drives if name != "fpga"]
+        if pll.kind == "inline" and len(clocked) > 1:
+            found.append(
+                f"PLL {pll.name!r} is inline and clocks {len(clocked)} slots"
+                f" ({_choices(clocked)}); adijif wires an inline PLL to one"
+                " converter"
+            )
     return found
 
 

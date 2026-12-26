@@ -505,6 +505,33 @@ def test_a_link_on_a_part_the_model_does_not_have_blocks():
         boards.build_preset(preset, pin="topology")
 
 
+def test_a_pll_that_clocks_two_slots_blocks():
+    # One synthesizer for the ADC and the DAC is a board that exists. The
+    # core wires an inline PLL to one converter, so the preset is blocked
+    # and says so; it is not a mistake of the design.
+    spec = dataclasses.replace(
+        synthetic.BENCH_MXFE,
+        converters=(
+            ConverterSlot("adc", "ad9680"),
+            ConverterSlot("dac", "ad9144"),
+        ),
+        plls=(
+            PllNode("lo", "adf4382", "inline", "vcxo", drives=("adc", "dac")),
+        ),
+        carriers={},
+    )
+    preset = registry.make_preset(spec, "zcu102", "default")
+    assert (
+        "PLL 'lo' is inline and clocks 2 slots (adc, dac); adijif wires an"
+        " inline PLL to one converter"
+    ) in preset.blockers
+    one = dataclasses.replace(
+        spec, plls=(dataclasses.replace(spec.plls[0], drives=("adc",)),)
+    )
+    preset = registry.make_preset(one, "zcu102", "default")
+    assert not any("inline" in text for text in preset.blockers)
+
+
 def _fresh(code):
     """Run code in a new interpreter and return what it prints."""
     done = subprocess.run(  # noqa: S603

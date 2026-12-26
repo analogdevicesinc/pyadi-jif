@@ -1114,6 +1114,7 @@ def test_a_pll_reference_can_be_a_rate_the_oscillator_or_the_clock_chip():
     [
         (0, {"drives": ()}, "'devpll' is inline and drives exactly one slot"),
         (0, {"drives": ("adc", "fpga")}, "drives exactly one slot"),
+        (0, {"drives": ("fpga",)}, "drives exactly one slot"),
         (0, {"drives": ("dac",)}, "unknown slot 'dac'"),
         (1, {"drives": ()}, "'syspll' makes SYSREF and drives one slot"),
         (1, {"part": "adf4382"}, "both are the part adf4382"),

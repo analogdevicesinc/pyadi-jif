@@ -250,8 +250,11 @@ class PllNode:
     """
 
     drives: tuple[str, ...] = ()
-    """What the PLL drives. An inline PLL: exactly one slot. A SYSREF PLL:
-    one slot, ``"fpga"``, or both."""
+    """What the PLL drives. An inline PLL: one slot. A SYSREF PLL: one
+    slot, ``"fpga"``, or both. An inline PLL that clocks two slots (one
+    synthesizer for the ADC and the DAC of an FMCOMMS11) names both; the
+    core wires an inline PLL to one converter, so that preset is blocked
+    until it can do more."""
 
     bsync_ref: Any = None
     """BSYNC input of a SYSREF PLL, in the forms of ``ref``. With
@@ -581,7 +584,12 @@ class RefOut:
     A role is on one output, unless its slot has several instances: then
     each chip has its own output for it (``DEV_REFCLK_A`` and
     ``DEV_REFCLK_B``), all at one rate, and each is compared with the one
-    clock of the model."""
+    clock of the model.
+
+    The model takes the clock of a role from the clock chip or a PLL node.
+    An output of another chip (a fixed source that is only named, a
+    converter, the FPGA) can state the role it serves on the board; adijif
+    cannot reproduce it, and the entry states that as a blocker."""
 
     rate_hz: Val
     """Rate of the output in hertz, exact: a ``Fraction`` when it is not a
@@ -589,10 +597,12 @@ class RefOut:
     ``1233333333``; the rounded figure of a device tree goes in ``alt``)."""
 
     divider: Val | None = None
-    """Divider of the output, an integer. Rate and divider are those of the
-    configuration that runs, so ``rate * divider`` is the parent rate.
-    Where another source states a different pair, both of its values go
-    in ``alt``."""
+    """Divider of the output, an integer. Rate and divider are a pair from
+    one source, the one that programs the chip, so ``rate * divider`` is
+    the parent rate. They are never mixed: where the device tree divides
+    by 8 for 360 MHz and an HDL parameter expects 180 MHz, the output is
+    ``360 MHz`` and ``8``, the other rate goes in ``rate_hz.alt`` and a
+    :class:`Conflict` says which one holds."""
 
     parent: Any = ""
     """The rate the divider divides: a key in the expected values of the
@@ -841,8 +851,12 @@ class KuiperEntry:
     """What the release ships. ``None`` until it is entered."""
 
     blockers: tuple[str, ...] = ()
-    """What still stops adijif from reproducing the entry, in words. The
-    preset stays ``blocked`` while this is not empty."""
+    """What still stops adijif from reproducing the entry, in words, where
+    the registry cannot work it out from the data: a clock that a chip
+    without a model makes, a SYSREF rate no channel divider reaches. The
+    preset stays ``blocked`` while this is not empty. A missing part
+    model, carrier or capability needs no sentence here; the registry
+    finds those."""
 
     __hash__ = None  # type: ignore[assignment]
 
