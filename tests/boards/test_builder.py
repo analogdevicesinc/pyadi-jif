@@ -695,6 +695,47 @@ def test_nested_converter_free_solve_with_shared_outputs():
     assert solution.report.rows == () and solution.report.ok
 
 
+def test_a_shared_output_follows_the_role_it_is_shared_with():
+    # Left alone, the solver gives both SYSREF roles the same rate with
+    # or without the constraint. With one role held away from that rate
+    # the other has to follow, and only the constraint makes it.
+    def dac_sysref(preset):
+        system = boards.build_preset(preset, pin="topology")
+        key = roles.clock_key("rx.sysref", system)
+        system.board.clocks.constrain(key, equal_to=3906250.0)
+        clocks = system.solve()["clock"]["output_clocks"]
+        assert clocks["adc_sysref"]["rate"] == 3906250.0
+        return clocks["dac_sysref"]["rate"]
+
+    assert dac_sysref(_bench()) == 3906250.0
+    spec = _BENCH
+    (variant,) = spec.carriers["zcu102"]
+    apart = dataclasses.replace(
+        spec,
+        carriers={"zcu102": (dataclasses.replace(variant, shared=()),)},
+    )
+    assert dac_sysref(synthetic.preset(apart, "zcu102")) != 3906250.0
+
+
+def test_a_declared_blocker_stops_the_build_of_a_complete_design():
+    # The design is whole and the parts have models; what stops the build
+    # is the sentence the entry states
+    ready = _bench(reference=True)
+    assert ready.status == "ready" and ready.design is not None
+    declared = dataclasses.replace(
+        ready.entry, blockers=("the bench is not wired yet",)
+    )
+    preset = registry.make_preset(_BENCH, "zcu102", "default", declared)
+    assert preset.design is not None
+    assert preset.blockers == ("the bench is not wired yet",)
+    assert preset.status == "blocked"
+    with pytest.raises(boards.BoardNotBuildable) as info:
+        boards.build_preset(preset)
+    assert info.value.blockers == ("the bench is not wired yet",)
+    with pytest.raises(boards.BoardNotBuildable):
+        boards.solve_preset(preset, pin="topology")
+
+
 def test_nested_converter_pinned_to_a_reference():
     solution = boards.solve_preset(_bench(reference=True), pin="reference")
     report = solution.report

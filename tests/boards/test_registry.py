@@ -1,6 +1,7 @@
 """The registry of boards and of Kuiper entries. No solver is used."""
 
 import collections
+import dataclasses
 import importlib
 import json
 import pkgutil
@@ -14,7 +15,7 @@ from adijif import boards
 from adijif.boards import registry, types
 from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot
 
-from . import manifest
+from . import manifest, synthetic
 
 FAMILIES = (
     "adc_misc",
@@ -379,6 +380,69 @@ def test_register_rejects_a_taken_name():
     with pytest.raises(ValueError, match="daq2"):
         boards.register(taken)
     assert boards.get_board("fmcdaq2").title == "AD-FMCDAQ2-EBZ"
+
+
+def _bench(reference=None, **spec_changes):
+    """The AD9081 bench of synthetic.py as a preset, with changes."""
+    spec = dataclasses.replace(synthetic.BENCH_MXFE, **spec_changes)
+    carrier = next(iter(spec.carriers))
+    return synthetic.preset(spec, carrier, reference=reference)
+
+
+def test_status_is_partial_when_the_reference_leaves_something_out():
+    whole = synthetic.BENCH_MXFE_REFERENCE
+    assert _bench(whole).status == "ready"
+    waived = dataclasses.replace(
+        whole, waived={"clock.vco": "the bench runs another VCO rate"}
+    )
+    preset = _bench(waived)
+    assert (preset.status, preset.blockers) == ("partial", ())
+    missing = dataclasses.replace(
+        whole, not_modelled={"rx.jesd.E": "no converter model has E"}
+    )
+    preset = _bench(missing)
+    assert (preset.status, preset.blockers) == ("partial", ())
+    # A blocker wins over both
+    blocked = dataclasses.replace(
+        _bench(waived).entry, blockers=("the bench is not wired yet",)
+    )
+    preset = registry.make_preset(
+        synthetic.BENCH_MXFE, "zcu102", "default", blocked
+    )
+    assert preset.status == "blocked"
+
+
+def test_a_carrier_adijif_does_not_have_blocks_with_its_name():
+    variants = synthetic.BENCH_MXFE.carriers["zcu102"]
+    preset = _bench(carriers={"no_such_carrier": variants})
+    assert preset.status == "blocked"
+    assert preset.blockers == (
+        "adijif has no carrier 'no_such_carrier' (adijif.fpgas.carriers)",
+    )
+    assert not preset.provisional
+
+
+def test_identical_chips_in_one_slot_block_until_a_model_has_instances():
+    slot = synthetic.BENCH_MXFE.converters[0]
+    preset = _bench(converters=(dataclasses.replace(slot, instances=2),))
+    assert preset.status == "blocked"
+    (blocker,) = preset.blockers
+    assert "2 chips share slot 'mxfe'" in blocker
+    assert "'instances'" in blocker
+    assert _bench().blockers == ()
+
+
+def test_a_subclass_0_link_blocks_until_a_model_can_drop_sysref():
+    (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]
+    rx, tx = variant.links
+    links = (dataclasses.replace(rx, subclass=0), tx)
+    preset = _bench(
+        carriers={"zcu102": (dataclasses.replace(variant, links=links),)}
+    )
+    assert preset.status == "blocked"
+    (blocker,) = preset.blockers
+    assert "a link of slot 'mxfe' is subclass 0" in blocker
+    assert "'sysref_source'" in blocker
 
 
 def _fresh(code):
