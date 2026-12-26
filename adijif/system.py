@@ -25,7 +25,12 @@ from adijif.converters.converter import converter as convc
 from adijif.optimization import Objective, apply_objectives, collect_objectives
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
-from adijif.sys.clocks_bundle import ClockConstraint, ClocksBundle, _is_number
+from adijif.sys.clocks_bundle import (
+    ClockConstraint,
+    ClocksBundle,
+    _EqualityConflict,
+    _is_number,
+)
 from adijif.sys.s_plls import SystemPLL
 from adijif.sys.verification import (
     DEFAULT_CHECKS,
@@ -556,7 +561,9 @@ class system(SystemPLL, system_draw):
         Raises:
             KeyError: Strict mode and a key names no clock.
             ValueError: Strict mode and a value is not a rate, or a clock
-                already has a different equality.
+                already has a different equality. The message names
+                :meth:`clear_clock_constraints` and a model reset as the
+                ways to solve with the new rate.
         """
         strict = self.strict_clock_constraints
         rates: List[Tuple[str, Union[int, float]]] = []
@@ -591,7 +598,31 @@ class system(SystemPLL, system_draw):
         # Nothing is added when strict mode rejects an entry
         for name, rate in rates:
             if _is_number(rate):
-                clocks.constrain(name, equal_to=rate, persistent=False)
+                try:
+                    clocks.constrain(name, equal_to=rate, persistent=False)
+                except _EqualityConflict as conflict:
+                    # constrain() points to its replace argument, which
+                    # solve() and initialize() do not have
+                    if conflict.existing.persistent:
+                        advice = (
+                            "The earlier constraint is persistent and "
+                            "stays with the system. Call "
+                            "clear_clock_constraints() on the system, "
+                            "which removes every clock constraint, before "
+                            "solving with the new rate."
+                        )
+                    else:
+                        advice = (
+                            "The earlier constraint is still in the "
+                            "solver model, which is kept from one solve "
+                            "to the next. Before solving with the new "
+                            "rate call clear_clock_constraints() on the "
+                            "system, which removes every clock "
+                            "constraint, or _model_reset(), which starts "
+                            "a new model and keeps only the persistent "
+                            "ones."
+                        )
+                    raise ValueError(f"{conflict.statement} {advice}") from None
             else:
                 # Only without strict mode. Hand it to the solver, which
                 # refuses it as it always did; constrain() would read a

@@ -5,6 +5,32 @@ from numbers import Real
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 
+class _EqualityConflict(ValueError):
+    """A second, different equality for a clock that already has one.
+
+    Raised as a plain ``ValueError`` to the caller of ``constrain``. The
+    system reads the parts to word the error for a constraint dict.
+
+    Attributes:
+        statement: What contradicts what, without advice.
+        existing: Record of the equality the clock already has.
+    """
+
+    def __init__(
+        self, statement: str, advice: str, existing: "ClockConstraint"
+    ) -> None:
+        """Build the error from its statement and advice.
+
+        Args:
+            statement: What contradicts what.
+            advice: What the caller of ``constrain`` can do about it.
+            existing: Record of the equality the clock already has.
+        """
+        super().__init__(f"{statement} {advice}")
+        self.statement = statement
+        self.existing = existing
+
+
 @dataclass(eq=False)
 class ClockConstraint:
     """One constraint added to a clock through :class:`ClocksBundle`.
@@ -415,11 +441,12 @@ class ClocksBundle(dict):
             if float(record.value) == float(new.value):
                 return record
             if new.kind == "equal_to":
-                raise ValueError(
+                raise _EqualityConflict(
                     f"Clock '{new.name}' is already constrained equal to "
                     f"{float(record.value)} Hz; a second equality to "
-                    f"{float(new.value)} Hz can never be met. Pass "
-                    "replace=True to constrain() to replace the earlier "
-                    "constraint."
+                    f"{float(new.value)} Hz can never be met.",
+                    "Pass replace=True to constrain() to replace the "
+                    "earlier constraint.",
+                    record,
                 )
         return None

@@ -142,6 +142,66 @@ def test_second_different_value_through_solve_raises():
         sys.solve({"AD9680_sysref": 1.953125e6})
 
 
+@pytest.mark.parametrize("entry", ["solve", "initialize"])
+def test_conflict_through_a_constraint_dict_names_a_way_out(entry):
+    # solve() and initialize() have no replace argument, which is all the
+    # message of constrain() offers
+    sys = _daq2()
+    sys.solve({"AD9680_sysref": 7.8125e6})
+
+    with pytest.raises(ValueError, match="already constrained") as excinfo:
+        getattr(sys, entry)({"AD9680_sysref": 1.953125e6})
+
+    message = str(excinfo.value)
+    assert "AD9680_sysref" in message
+    assert "7812500.0" in message
+    assert "1953125.0" in message
+    assert "clear_clock_constraints()" in message
+    assert "_model_reset()" in message
+    assert "replace=True" not in message
+
+
+@pytest.mark.parametrize("way_out", ["clear_clock_constraints", "_model_reset"])
+def test_way_out_named_for_a_constraint_dict_conflict_works(way_out):
+    sys = _daq2()
+    sys.solve({"AD9680_sysref": 7.8125e6})
+    with pytest.raises(ValueError, match="already constrained"):
+        sys.solve({"AD9680_sysref": 1.953125e6})
+
+    getattr(sys, way_out)()
+
+    assert (
+        _rates(sys.solve({"AD9680_sysref": 1.953125e6}))["AD9680_sysref"]
+        == 1.953125e6
+    )
+
+
+def test_constraint_dict_conflict_with_a_persistent_constraint_says_so():
+    # A model reset keeps that one, so it is not a way out
+    sys = _daq2()
+    sys.initialize().constrain(
+        "AD9680_sysref", equal_to=7.8125e6, persistent=True
+    )
+
+    with pytest.raises(ValueError, match="already constrained") as excinfo:
+        sys.solve({"AD9680_sysref": 1.953125e6})
+
+    message = str(excinfo.value)
+    assert "persistent" in message
+    assert "clear_clock_constraints()" in message
+    assert "_model_reset()" not in message
+
+
+def test_conflict_through_the_bundle_keeps_its_own_advice():
+    sys = _daq2()
+    sys.solve({"AD9680_sysref": 7.8125e6})
+
+    with pytest.raises(ValueError, match="already constrained") as excinfo:
+        sys._last_clocks.constrain("AD9680_sysref", equal_to=1.953125e6)
+
+    assert "replace=True" in str(excinfo.value)
+
+
 def test_failed_constrain_adds_nothing():
     sys = _daq2()
     clocks = sys.initialize()
