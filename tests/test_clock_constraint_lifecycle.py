@@ -5,6 +5,8 @@ import pytest
 
 import adijif
 
+from .common import skip_solver
+
 
 def _daq2(clock_chip="ad9523_1", solver=None):
     sys = adijif.system("ad9680", clock_chip, "xilinx", 125e6, solver=solver)
@@ -28,6 +30,7 @@ def _rates(cfg):
 
 
 def test_second_different_equality_raises():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -45,6 +48,7 @@ def test_second_different_equality_raises():
 
 
 def test_repeating_the_same_equality_is_harmless():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -56,6 +60,7 @@ def test_repeating_the_same_equality_is_harmless():
 
 def test_repeating_any_constraint_does_not_stack_copies():
     """A preset or a solve callback may run more than once."""
+    skip_solver("CPLEX")
     sys = _daq2()
 
     def pins(clocks):
@@ -97,6 +102,7 @@ def test_repeating_a_constraint_as_persistent_makes_it_persistent():
 
 
 def test_replace_swaps_the_earlier_equality():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -107,6 +113,7 @@ def test_replace_swaps_the_earlier_equality():
 
 def test_replace_with_gekko_drops_the_earlier_equation():
     """The Xilinx model needs CPLEX, so drive the bundle on its own."""
+    skip_solver("gekko")
     from types import SimpleNamespace
 
     from gekko import GEKKO
@@ -135,6 +142,7 @@ def test_replace_with_gekko_drops_the_earlier_equation():
 
 
 def test_second_different_value_through_solve_raises():
+    skip_solver("CPLEX")
     sys = _daq2()
     sys.solve({"AD9680_sysref": 7.8125e6})
 
@@ -146,6 +154,7 @@ def test_second_different_value_through_solve_raises():
 def test_conflict_through_a_constraint_dict_names_a_way_out(entry):
     # solve() and initialize() have no replace argument, which is all the
     # message of constrain() offers
+    skip_solver("CPLEX")
     sys = _daq2()
     sys.solve({"AD9680_sysref": 7.8125e6})
 
@@ -163,6 +172,7 @@ def test_conflict_through_a_constraint_dict_names_a_way_out(entry):
 
 @pytest.mark.parametrize("way_out", ["clear_clock_constraints", "_model_reset"])
 def test_way_out_named_for_a_constraint_dict_conflict_works(way_out):
+    skip_solver("CPLEX")
     sys = _daq2()
     sys.solve({"AD9680_sysref": 7.8125e6})
     with pytest.raises(ValueError, match="already constrained"):
@@ -193,6 +203,7 @@ def test_constraint_dict_conflict_with_a_persistent_constraint_says_so():
 
 
 def test_conflict_through_the_bundle_keeps_its_own_advice():
+    skip_solver("CPLEX")
     sys = _daq2()
     sys.solve({"AD9680_sysref": 7.8125e6})
 
@@ -213,6 +224,7 @@ def test_failed_constrain_adds_nothing():
 
 
 def test_clear_clock_constraints_removes_pins_from_the_model():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -229,6 +241,7 @@ def test_clear_clock_constraints_removes_pins_from_the_model():
 
 def test_constraints_last_as_long_as_the_model_by_default():
     """A reset followed by other constraints is how one system is re-solved."""
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -265,6 +278,7 @@ def test_reset_then_other_constraints_on_the_same_clock(
     through, first, second, expected, kinds
 ):
     """Earlier constraints must not come back and narrow the later solve."""
+    skip_solver("CPLEX")
     sys = _daq2()
     got = []
     for kwargs in [first, second]:
@@ -287,6 +301,7 @@ def test_reset_then_other_constraints_on_the_same_clock(
 
 def test_pin_does_not_follow_the_clock_to_a_pll_added_later():
     """Adding a PLL rebuilds the model; a default pin belongs to the old one."""
+    skip_solver("CPLEX")
     sys = _daq2("hmc7044")
     sys.initialize().constrain("AD9680_sysref", max=8e6)
     assert _rates(sys.do_solve())["AD9680_sysref"] == 7.8125e6
@@ -300,6 +315,7 @@ def test_pin_does_not_follow_the_clock_to_a_pll_added_later():
 
 
 def test_persistent_constraints_survive_a_model_reset():
+    skip_solver("CPLEX")
     sys = _daq2()
     assert _rates(sys.solve())["AD9680_sysref"] == 31.25e6
 
@@ -329,6 +345,7 @@ def test_persisted_equality_still_conflicts_after_reset():
 
 
 def test_equality_between_clocks_survives_a_model_reset():
+    skip_solver("CPLEX")
     sys = _daq2()
     sys.initialize().constrain(
         "AD9680_fpga_ref_clk",
@@ -344,6 +361,7 @@ def test_equality_between_clocks_survives_a_model_reset():
 
 def test_constraints_passed_to_solve_keep_their_per_model_lifetime():
     """The dict argument is a per-solve input, as before: a reset drops it."""
+    skip_solver("CPLEX")
     sys = _daq2()
     assert (
         _rates(sys.solve({"AD9680_sysref": 7.8125e6}))["AD9680_sysref"]
@@ -387,6 +405,7 @@ def test_bundle_accepts_solution_names():
 
 
 def test_unknown_key_only_prints_by_default(capsys):
+    skip_solver("CPLEX")
     sys = _daq2()
     assert sys.strict_clock_constraints is False
 
@@ -464,6 +483,7 @@ def test_strict_rate_must_be_a_number(value):
     ids=repr,
 )
 def test_strict_accepts_any_real_number_as_rate(value):
+    skip_solver("CPLEX")
     sys = _daq2()
     sys.strict_clock_constraints = True
 
@@ -475,6 +495,7 @@ def test_strict_accepts_any_real_number_as_rate(value):
 
 def test_numpy_rate_is_still_skipped_by_default(capsys):
     """Outside strict mode only float and int count, as they always did."""
+    skip_solver("CPLEX")
     sys = _daq2()
 
     cfg = sys.solve({"AD9680_sysref": np.float64(7.8125e6)})
@@ -503,6 +524,7 @@ def test_rate_that_is_not_a_number_is_left_to_the_solver_by_default(rate):
 
 
 def test_strict_accepts_a_previous_solution():
+    skip_solver("CPLEX")
     sys = _daq2()
     first = sys.solve(
         constrain=lambda c: c.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -523,6 +545,7 @@ def test_strict_accepts_a_previous_solution():
 
 
 def test_strict_previous_solution_ad9081_zcu102_names():
+    skip_solver("CPLEX")
     sys = adijif.system("ad9081", "hmc7044", "xilinx", 100e6, solver="CPLEX")
     sys.fpga.setup_by_dev_kit_name("zcu102")
     sys.converter.clocking_option = "integrated_pll"

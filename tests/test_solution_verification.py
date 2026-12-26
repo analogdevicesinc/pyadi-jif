@@ -25,6 +25,8 @@ from adijif.sys.verification import (
     check_user_clock_constraints,
 )
 
+from .common import skip_solver
+
 
 def _daq2(clock_chip="ad9523_1", kit="zc706"):
     sys = adijif.system("ad9680", clock_chip, "xilinx", 125e6)
@@ -85,6 +87,7 @@ def test_default_checks_cover_pins_chip_arithmetic_and_fpga_rule():
 
 def test_ad9081_zcu102_pin_against_core_clock_is_not_returned():
     """Notes recipe: lane rate 10 Gbps, so CORE_CLOCK asks for 250 MHz."""
+    skip_solver("CPLEX")
     sys = _ad9081_zcu102()
     assert sys.fpga.ref_clock_constraint == "CORE_CLOCK"
     clocks = sys.initialize()
@@ -107,6 +110,7 @@ def test_ad9081_zcu102_pin_against_core_clock_is_not_returned():
 
 @pytest.mark.parametrize("clock_chip", ["ad9523_1", "hmc7044"])
 def test_ad9680_pin_against_core_clock_is_not_returned(clock_chip):
+    skip_solver("CPLEX")
     sys = _daq2(clock_chip)
     clocks = sys.initialize()
     clocks.constrain("AD9680_fpga_ref_clk", equal_to=500e6)
@@ -121,6 +125,7 @@ def test_ad9680_pin_against_core_clock_is_not_returned(clock_chip):
 
 
 def test_pin_that_agrees_with_core_clock_solves():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_fpga_ref_clk", equal_to=250e6)
@@ -133,6 +138,7 @@ def test_pin_that_agrees_with_core_clock_solves():
 
 def test_unconstrained_reference_can_be_pinned_off_the_link_clock():
     """The documented way to use a reference that is not lane rate / 40."""
+    skip_solver("CPLEX")
     sys = _daq2("hmc7044", "zcu102")
     sys.fpga.ref_clock_constraint = "Unconstrained"
     sys.fpga.out_clk_select = "XCVR_PROGDIV_CLK"
@@ -147,6 +153,7 @@ def test_unconstrained_reference_can_be_pinned_off_the_link_clock():
 
 
 def test_user_equality_is_checked_against_the_returned_rate():
+    skip_solver("CPLEX")
     sys = _daq2()
     cfg = sys.solve(
         constrain=lambda c: c.constrain("AD9680_sysref", equal_to=7.8125e6)
@@ -172,6 +179,7 @@ def test_user_equality_is_checked_against_the_returned_rate():
 
 
 def test_constraints_passed_to_solve_are_checked():
+    skip_solver("CPLEX")
     sys = _daq2()
     cfg = sys.solve({"AD9680_sysref": {"rate": 7.8125e6}})
 
@@ -183,6 +191,7 @@ def test_constraints_passed_to_solve_are_checked():
 
 
 def test_user_bounds_and_choices_are_checked():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_fpga_ref_clk", range=(200e6, 300e6))
@@ -203,6 +212,7 @@ def test_user_bounds_and_choices_are_checked():
 
 
 def test_equality_between_two_clocks_is_checked():
+    skip_solver("CPLEX")
     sys = _daq2()
     clocks = sys.initialize()
     clocks.constrain("AD9680_fpga_ref_clk", equal_to="AD9680_fpga_device_clk")
@@ -219,6 +229,7 @@ def test_equality_between_two_clocks_is_checked():
 
 
 def test_one_hertz_tolerance():
+    skip_solver("CPLEX")
     sys = _daq2()
     cfg = sys.solve({"AD9680_sysref": 7.8125e6})
     out = cfg["clock"]["output_clocks"]["AD9680_sysref"]
@@ -231,6 +242,7 @@ def test_one_hertz_tolerance():
 
 def test_pins_on_clocks_from_external_plls_are_checked():
     """The converter clock and SYSREF here come from PLLs, not the chip."""
+    skip_solver("CPLEX")
     vcxo = 125e6
     sys = adijif.system("ad9084_rx", "hmc7044", "xilinx", vcxo, solver="CPLEX")
     sys.fpga.setup_by_dev_kit_name("vcu118")
@@ -264,6 +276,7 @@ def test_pins_on_clocks_from_external_plls_are_checked():
     "clock_chip", ["ad9523_1", "ad9528", "hmc7044", "ltc6952"]
 )
 def test_clock_chip_arithmetic_is_checked(clock_chip):
+    skip_solver("CPLEX")
     sys = _daq2(clock_chip)
     cfg = sys.solve()
     assert check_clock_chip_outputs(sys, cfg) == []
@@ -282,6 +295,7 @@ def test_clock_chip_arithmetic_is_checked(clock_chip):
 
 
 def test_fpga_reference_rule_follows_reported_out_clk_select():
+    skip_solver("CPLEX")
     sys = _daq2()
     cfg = sys.solve()
     assert cfg["fpga_AD9680"]["out_clk_select"] == "XCVR_REFCLK"
@@ -310,6 +324,7 @@ def test_fpga_reference_rule_follows_reported_out_clk_select():
 
 
 def test_checks_are_a_list_callers_can_extend_or_empty():
+    skip_solver("CPLEX")
     sys = _daq2()
     seen = []
 
