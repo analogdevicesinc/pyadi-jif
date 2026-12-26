@@ -1,6 +1,8 @@
 # flake8: noqa
 import pprint
 
+import pytest
+
 import adijif as jif
 
 
@@ -185,3 +187,36 @@ def test_adf4030_with_range():
 
     assert o["output_clocks"]["SYSREF"]["rate"] == output_clocks[0]
     assert isinstance(o["vco"], (int, float))
+
+
+def test_adf4030_bsync_range_matches_data_sheet():
+    """BSYNC range is 0.65 MHz to 200 MHz (data sheet Rev. A, Table 1)."""
+    assert jif.adf4030.bsync_freq_min == 650_000
+    assert jif.adf4030.bsync_freq_max == 200_000_000
+
+
+def test_adf4030_bsync_reference_below_1mhz():
+    """A BSYNC reference between 650 kHz and 1 MHz is a legal rate."""
+    bsync = 781_250  # 2.5 GHz / 3200
+
+    sync = jif.adf4030(solver="CPLEX")
+    sync.setup_constraints(int(100e6))
+    sync.request_clock_constraint("SYSREF")
+    sync._setup_bsync_reference(bsync)
+
+    sync.solve()
+    o = sync.get_config()
+
+    assert o["output_clocks"]["SYSREF"]["rate"] == bsync
+    assert o["vco"] == bsync * o["output_clocks"]["SYSREF"]["divider"]
+
+
+@pytest.mark.parametrize("bsync", [649_999, 200_000_001])
+def test_adf4030_bsync_reference_out_of_range(bsync):
+    """Rates outside the data sheet BSYNC range are still rejected."""
+    sync = jif.adf4030(solver="CPLEX")
+    sync.setup_constraints(int(100e6))
+    sync.request_clock_constraint("SYSREF")
+
+    with pytest.raises(AssertionError, match="BSYNC reference frequency"):
+        sync._setup_bsync_reference(bsync)
