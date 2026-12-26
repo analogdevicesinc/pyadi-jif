@@ -232,7 +232,11 @@ class SystemConfigurator(Page):
                 default=fpga_out_clk_options,
                 key="system_fpga_out_clk_multiselect",
             )
-            sys.fpga.out_clk_select = out_clk_select
+            # The FPGA model refuses an empty selection. Like the PLL
+            # sources above, nothing selected leaves the board's own
+            # options to the solver.
+            if out_clk_select:
+                sys.fpga.out_clk_select = out_clk_select
 
             # sys.fpga.force_qpll = 1
             force_qpll_options = [

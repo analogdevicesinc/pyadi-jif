@@ -262,3 +262,52 @@ def test_systemconfigurator_no_pll_source_picked_restricts_nothing() -> None:
 
     assert not at.exception, [str(e.value) for e in at.exception]
     assert len(_solved_sys_clk_select(at)) == 1
+
+
+# ---------------------------------------------------------------------------
+# "XCVR Output Clock Selection" (fpga.out_clk_select)
+# ---------------------------------------------------------------------------
+
+
+def _pick_out_clks(at: AppTest, selections: list) -> None:
+    for ms in at.multiselect:
+        if ms.key == "system_fpga_out_clk_multiselect":
+            ms.set_value(selections).run()
+            return
+    raise AssertionError("Output clock multiselect not found")
+
+
+def _solved_out_clk_select(at: AppTest) -> list:
+    shown = [json.loads(j.value) for j in at.json]
+    return [
+        cfg["out_clk_select"]
+        for cfg in shown
+        if isinstance(cfg, dict) and "out_clk_select" in cfg
+    ]
+
+
+@pytest.mark.parametrize("kit", ["zc706", "vcu118"])
+def test_systemconfigurator_no_out_clk_picked_restricts_nothing(
+    kit: str,
+) -> None:
+    """Clearing the output clock selection must not crash the page.
+
+    The FPGA model refuses an empty out_clk_select, so the page must not
+    hand it one. Like the PLL sources, nothing picked restricts nothing.
+    """
+    at = _feasible_page(kit)
+
+    _pick_out_clks(at, [])
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert not [e.value for e in at.error]
+    assert len(_solved_out_clk_select(at)) == 1
+
+
+def test_systemconfigurator_out_clk_pick_reaches_the_solver() -> None:
+    at = _feasible_page("vcu118")
+
+    _pick_out_clks(at, ["XCVR_PROGDIV_CLK"])
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert _solved_out_clk_select(at) == ["XCVR_PROGDIV_CLK"]
