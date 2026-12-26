@@ -188,6 +188,10 @@ class ClockNode:
         _freeze_fields(self)
 
 
+PLL_REFERENCES = ("vcxo", "clock")
+"""Names a PLL reference can have in place of a rate."""
+
+
 @dataclass(frozen=True)
 class PllNode:
     """A PLL between the clock chip and a converter or the FPGA."""
@@ -196,21 +200,29 @@ class PllNode:
     """Name on the board, used in ``pll.<name>.<attr>`` and role ids."""
 
     part: str
-    """adijif PLL name. Ex: ``"adf4382"``."""
+    """adijif PLL name. Ex: ``"adf4382"``. A board has one node per part:
+    the model names the clocks of a PLL after its part."""
 
     kind: str
-    """``"inline"`` (makes a device clock) or ``"sysref"`` (makes SYSREF)."""
+    """``"inline"`` (makes the converter clock of one slot) or ``"sysref"``
+    (makes SYSREF)."""
 
     ref: Any
-    """Reference into the PLL: a rate in hertz, or ``"vcxo"`` for the
-    reference of the clock chip."""
+    """Reference into the PLL:
+
+    - a rate in hertz, for a fixed source;
+    - ``"vcxo"``, the reference of the clock chip;
+    - ``"clock"``, an output of the clock chip. The model then asks the
+      clock chip for that output, and it has the role ``<name>.ref``.
+    """
 
     drives: tuple[str, ...] = ()
-    """Slots the PLL drives, plus ``"fpga"`` for a SYSREF PLL that also
-    serves the FPGA."""
+    """What the PLL drives. An inline PLL: exactly one slot. A SYSREF PLL:
+    one slot, ``"fpga"``, or both."""
 
     bsync_ref: Any = None
-    """BSYNC reference of a SYSREF PLL, in the form of ``ref``."""
+    """BSYNC input of a SYSREF PLL, in the forms of ``ref``. With
+    ``"clock"`` the output has the role ``<name>.bsync``."""
 
     attrs: Mapping[str, Any] = field(default_factory=dict)
     """Attributes set on the PLL object for every build."""
@@ -218,15 +230,21 @@ class PllNode:
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
-        """Check the kind and freeze the fields.
+        """Check the kind and the reference names, and freeze the fields.
 
         Raises:
-            ValueError: Unknown kind.
+            ValueError: Unknown kind or reference name.
         """
         if self.kind not in ("inline", "sysref"):
             raise ValueError(
                 f"Unknown PLL kind {self.kind!r}. Choices: inline, sysref"
             )
+        for value in (self.ref, self.bsync_ref):
+            if isinstance(value, str) and value not in PLL_REFERENCES:
+                raise ValueError(
+                    f"Unknown PLL reference {value!r}."
+                    " Give a rate, 'vcxo' or 'clock'"
+                )
         _freeze_fields(self)
 
 
@@ -415,6 +433,11 @@ class Variant:
     """Converter slots when they differ from the board's (a board that
     takes one of two parts)."""
 
+    plls: tuple[PllNode, ...] | None = None
+    """PLL nodes when they differ from the board's: ``()`` for a variant
+    that runs without them, or the nodes only this variant has (an
+    external clock source that one of two device trees uses)."""
+
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
@@ -450,6 +473,8 @@ class BoardSpec:
     """The clock chip the system solves."""
 
     plls: tuple[PllNode, ...] = ()
+    """PLLs between the clock chip and the converters or the FPGA. A
+    variant can replace them (:attr:`Variant.plls`)."""
 
     upstream: tuple[ClockNode, ...] = ()
     """Clock chips that feed ``clock``. They are solved on their own."""
@@ -695,6 +720,13 @@ class Preset:
         if self.design is not None and self.design.converters is not None:
             return self.design.converters
         return self.board.converters
+
+    @property
+    def plls(self) -> tuple[PllNode, ...]:
+        """PLL nodes of this preset."""
+        if self.design is not None and self.design.plls is not None:
+            return self.design.plls
+        return self.board.plls
 
 
 @dataclass(frozen=True)

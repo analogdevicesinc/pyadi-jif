@@ -215,7 +215,7 @@ def _make_plan(
     vcxo = design.vcxo_hz if design.vcxo_hz is not None else clock_vcxo
     plan = _Plan(vcxo, list(design.links), {}, {}, {}, {}, {})
     names = [link.name for link in plan.links]
-    pll_names = [node.name for node in spec.plls]
+    pll_names = [node.name for node in preset.plls]
     for key, value in (overrides or {}).items():
         head, _, rest = str(key).partition(".")
         if key == "vcxo":
@@ -286,30 +286,83 @@ def _configure_link(binding: roles.LinkBinding, link: LinkSetup) -> None:
         obj.sysref_source = "none"
 
 
-def _reference_value(value: Any, vcxo: Any) -> Any:
+def _reference_value(value: Any, vcxo: Any, clock: Any) -> Any:
     """Resolve the reference of a PLL node.
 
     Args:
-        value: Rate in hertz, or ``"vcxo"``.
+        value: Rate in hertz, ``"vcxo"`` or ``"clock"``.
         vcxo: Reference of the clock chip.
+        clock: Clock chip object of the system.
 
     Returns:
-        Any: Rate in hertz.
+        Any: Rate in hertz, or the clock chip object for ``"clock"``: the
+        system then requests an output of the clock chip for the PLL.
 
     Raises:
-        ValueError: A name other than ``"vcxo"``.
+        ValueError: Another name.
     """
-    if isinstance(value, str):
-        if value != "vcxo":
-            raise ValueError(
-                f"Unknown PLL reference {value!r}. Give a rate or 'vcxo'"
-            )
+    if value == "clock":
+        return clock
+    if value == "vcxo":
         return _number(vcxo)
+    if isinstance(value, str):
+        raise ValueError(
+            f"Unknown PLL reference {value!r}. Give a rate, 'vcxo' or 'clock'"
+        )
     return _number(value)
 
 
+def _check_pll_nodes(preset: Preset, slots: Mapping[str, Any]) -> None:
+    """Check the PLL nodes of a preset against what the system can wire.
+
+    Args:
+        preset: The preset.
+        slots: Converter objects by slot name.
+
+    Raises:
+        ValueError: Two nodes share a name or a part, a node drives a slot
+            the preset does not have, an inline node does not drive
+            exactly one slot, or a SYSREF node drives nothing or several
+            slots.
+    """
+    names: dict[str, str] = {}
+    parts: dict[str, str] = {}
+    for node in preset.plls:
+        if node.name in names:
+            raise ValueError(f"Two PLL nodes are named {node.name!r}")
+        names[node.name] = node.part
+        part = node.part.lower()
+        if part in parts:
+            raise ValueError(
+                f"PLL nodes {parts[part]!r} and {node.name!r} both are the"
+                f" part {part}. The model names the clocks of a PLL after"
+                " its part, so a preset can hold one of each"
+            )
+        parts[part] = node.name
+        unknown = [n for n in node.drives if n != "fpga" and n not in slots]
+        if unknown:
+            raise ValueError(
+                f"PLL {node.name!r} drives unknown slot {unknown[0]!r}."
+                f" Choices: {', '.join(slots)}, fpga"
+            )
+        targets = [name for name in node.drives if name != "fpga"]
+        if node.kind == "inline" and (
+            len(targets) != 1 or "fpga" in node.drives
+        ):
+            raise ValueError(
+                f"PLL {node.name!r} is inline and drives exactly one slot,"
+                f" not {list(node.drives)}. Choices: {', '.join(slots)}"
+            )
+        if node.kind == "sysref" and (len(targets) > 1 or not node.drives):
+            raise ValueError(
+                f"PLL {node.name!r} makes SYSREF and drives one slot,"
+                f" 'fpga' or both, not {list(node.drives)}."
+                f" Choices: {', '.join(slots)}, fpga"
+            )
+
+
 def _add_plls(system: Any, preset: Preset, vcxo: Any) -> dict[str, Any]:
-    """Add the PLL nodes of a board to a system.
+    """Add the PLL nodes of a preset to a system.
 
     Args:
         system: System under construction.
@@ -318,29 +371,20 @@ def _add_plls(system: Any, preset: Preset, vcxo: Any) -> dict[str, Any]:
 
     Returns:
         dict[str, Any]: PLL objects by node name.
-
-    Raises:
-        ValueError: A node drives a slot the board does not have.
     """
     slots = roles.slot_objects(system, preset)
+    _check_pll_nodes(preset, slots)
     found = {}
-    for node in preset.board.plls:
-        unknown = [n for n in node.drives if n != "fpga" and n not in slots]
-        if unknown:
-            raise ValueError(
-                f"PLL {node.name!r} drives unknown slot {unknown[0]!r}."
-                f" Choices: {', '.join(slots)}, fpga"
-            )
+    for node in preset.plls:
         targets = [slots[name] for name in node.drives if name != "fpga"]
-        ref = _reference_value(node.ref, vcxo)
+        ref = _reference_value(node.ref, vcxo, system.clock)
         if node.kind == "inline":
-            for converter in targets:
-                system.add_pll_inline(node.part, ref, converter)
+            system.add_pll_inline(node.part, ref, targets[0])
             pll = system.plls[-1]
         else:
             bsync = node.bsync_ref
             if bsync is not None:
-                bsync = _reference_value(bsync, vcxo)
+                bsync = _reference_value(bsync, vcxo, system.clock)
             system.add_pll_sysref(
                 node.part,
                 ref,

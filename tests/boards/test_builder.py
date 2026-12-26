@@ -8,7 +8,13 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, roles
-from adijif.boards.types import ClockNode, Deviation, Val
+from adijif.boards.types import (
+    ClockNode,
+    ConverterSlot,
+    Deviation,
+    PllNode,
+    Val,
+)
 
 from ..common import skip_solver
 from . import synthetic
@@ -516,3 +522,133 @@ def test_link_errors_name_the_choices():
         preset = registry.make_preset(spec, "zcu102", "default")
         with pytest.raises(ValueError, match=text):
             boards.build_preset(preset, pin="topology")
+
+
+# --- PLL nodes ----------------------------------------------------------
+
+
+def test_pll_nodes_are_wired_and_pinned():
+    solution = boards.solve_preset(synthetic.bench_pll(), pin="reference")
+    system, config = solution.system, solution.config
+    board = system.board
+    assert list(board.plls) == ["devpll", "syspll"]
+    assert board.plls["devpll"] is system.plls[0]
+    assert board.plls["syspll"] is system.plls_sysref[0]
+    # The clock chip makes the reference and the BSYNC input of the SYSREF
+    # PLL, so both are clocks of the model and have a role
+    assert roles.clock_key("syspll.ref", system) == "adf4030_ref_clk"
+    assert roles.clock_key("syspll.bsync", system) == "adf4030_bsync_reference"
+    assert set(roles.model_roles(system)) == {
+        "adc.device-clock",
+        "rx.sysref",
+        "rx.fpga-ref",
+        "rx.fpga-link",
+        "syspll.ref",
+        "syspll.bsync",
+    }
+    # The inline PLL runs from the oscillator: a rate, not a clock
+    with pytest.raises(ValueError, match="'devpll.ref' has no clock"):
+        roles.clock_key("devpll.ref", system)
+    report = solution.report
+    assert {row.verdict for row in report.rows} == {"match", "reported"}
+    clocks = config["clock"]["output_clocks"]
+    assert clocks["adf4030_ref_clk"] == {"rate": 125e6, "divider": 20}
+    assert clocks["adf4030_bsync_reference"]["divider"] == 2560
+    inline = config["clock_ext_pll_adf4382"]
+    assert inline["d"] == 1 and inline["vco"] == 16e9
+    sysref = config["clock_ext_pll_sysref_adf4030"]
+    assert (sysref["r"], sysref["n"], sysref["o"]) == (8, 160, 2560)
+    assert report.row("pll.syspll.n").actual == 160
+    assert report.row("pll.devpll.vco").verdict == "reported"
+    path = "outputs.SYSPLL_BSYNC.syspll.bsync.rate_hz"
+    assert report.row(path).actual == 976562.5
+    assert report.row("outputs.ADC_SYSREF.rx.sysref.rate_hz").actual == 976562.5
+    assert report.row("outputs.ADC_CLK.adc.device-clock.rate_hz").actual == 8e9
+
+
+def test_pll_attributes_are_pins_and_overrides():
+    preset = synthetic.bench_pll()
+    with pytest.raises(ValueError, match="contradicts the pin pll.syspll.n"):
+        boards.build_preset(preset, overrides={"pll.syspll.n": 80})
+    with pytest.raises(ValueError, match="Choices: devpll, syspll"):
+        boards.build_preset(preset, overrides={"pll.adf4030.n": 80})
+    # Free: the pins of the variant are not applied, an override is
+    free = boards.build_preset(preset, pin="topology")
+    assert free.board.plls["syspll"].n != 160
+    system = boards.build_preset(
+        preset, pin="topology", overrides={"pll.syspll.r": 4, "pll.devpll.d": 2}
+    )
+    assert system.board.plls["syspll"].r == 4
+    assert system.board.plls["devpll"].d == 2
+    config = system.solve()
+    assert config["clock_ext_pll_sysref_adf4030"]["r"] == 4
+    assert config["clock_ext_pll_adf4382"]["d"] == 2
+
+
+def test_a_pll_reference_can_be_a_rate_the_oscillator_or_the_clock_chip():
+    def refs(**node):
+        nodes = (
+            synthetic.BENCH_PLL.plls[0],
+            dataclasses.replace(synthetic.BENCH_PLL.plls[1], **node),
+        )
+        preset = synthetic.bench_pll(reference=False, plls=nodes, pll_attrs={})
+        system = boards.build_preset(preset, pin="topology")
+        return system, system.plls_sysref[0]
+
+    system, pll = refs()
+    assert system.plls[0]._ref == 125e6
+    assert pll._ref is system.clock and pll._bsync_reference is system.clock
+    system, pll = refs(ref=100e6, bsync_ref="vcxo")
+    assert (pll._ref, pll._bsync_reference) == (100e6, 125e6)
+    assert "adf4030_ref_clk" not in system.board.clocks
+    system, pll = refs(ref="vcxo", bsync_ref=None)
+    assert pll._ref == 125e6
+    with pytest.raises(ValueError, match="Give a rate, 'vcxo' or 'clock'"):
+        refs(ref="hmc7044")
+
+
+@pytest.mark.parametrize(
+    "index, change, text",
+    [
+        (0, {"drives": ()}, "'devpll' is inline and drives exactly one slot"),
+        (0, {"drives": ("adc", "fpga")}, "drives exactly one slot"),
+        (0, {"drives": ("dac",)}, "unknown slot 'dac'"),
+        (1, {"drives": ()}, "'syspll' makes SYSREF and drives one slot"),
+        (1, {"part": "adf4382"}, "both are the part adf4382"),
+        (1, {"name": "devpll"}, "Two PLL nodes are named 'devpll'"),
+    ],
+)
+def test_pll_nodes_the_builder_refuses(index, change, text):
+    nodes = list(synthetic.BENCH_PLL.plls)
+    nodes[index] = dataclasses.replace(nodes[index], **change)
+    preset = synthetic.bench_pll(
+        reference=False, plls=tuple(nodes), pll_attrs={}
+    )
+    assert preset.status == "ready"
+    with pytest.raises(ValueError, match=text):
+        boards.build_preset(preset, pin="topology")
+
+
+def test_pll_nodes_of_a_variant_replace_those_of_the_board():
+    # One variant of a board runs without the external PLLs, another with
+    # a part adijif has no model for: each preset has its own nodes
+    without = synthetic.bench_pll(
+        reference=False,
+        plls=(),
+        pll_attrs={},
+        converters=(ConverterSlot("adc", "ad9084_rx"),),
+    )
+    assert without.plls == () and without.status == "ready"
+    system = boards.build_preset(without, pin="topology")
+    assert system.plls == [] and system.plls_sysref == []
+    assert system.board.plls == {}
+    assert "AD9084_RX_ref_clk" in system.board.clocks
+    missing = PllNode("ext", "no_such_pll", "inline", 12e9, drives=("adc",))
+    blocked = synthetic.bench_pll(
+        reference=False, plls=(missing,), pll_attrs={}
+    )
+    assert blocked.status == "blocked"
+    assert any("'no_such_pll'" in text for text in blocked.blockers)
+    board = synthetic.bench_pll(reference=False)
+    assert [node.name for node in board.plls] == ["devpll", "syspll"]
+    assert board.status == "ready"

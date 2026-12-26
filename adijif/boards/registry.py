@@ -405,7 +405,10 @@ def _capability(token: str) -> bool:
 
 
 def _part_blockers(
-    spec: BoardSpec, slots: tuple[ConverterSlot, ...], links: Iterable[Any]
+    spec: BoardSpec,
+    slots: tuple[ConverterSlot, ...],
+    links: Iterable[Any],
+    plls: Iterable[Any],
 ) -> list[str]:
     """Blockers that come from the parts on the board.
 
@@ -413,6 +416,7 @@ def _part_blockers(
         spec: Board.
         slots: Converter slots of the preset.
         links: Links of the design, if there is one.
+        plls: PLL nodes of the preset.
 
     Returns:
         list[str]: One sentence per part adijif has no model for.
@@ -442,7 +446,7 @@ def _part_blockers(
     for node in filter(None, (spec.clock, *spec.upstream)):
         if node.part.lower() not in COMPONENT_REGISTRY["clock"]:
             found.append(f"adijif has no clock model {node.part!r}")
-    for pll in spec.plls:
+    for pll in plls:
         if pll.part.lower() not in COMPONENT_REGISTRY["pll"]:
             found.append(f"adijif has no PLL model {pll.part!r}")
     return found
@@ -505,10 +509,13 @@ def find_blockers(
         tuple[str, ...]: Blockers. Empty when the preset can be built.
     """
     where = f"{family}.py" if family else "a design module"
-    slots = spec.converters
+    slots, plls = spec.converters, spec.plls
     if design is not None and design.converters is not None:
         slots = design.converters
-    found = _part_blockers(spec, slots, design.links if design else ())
+    if design is not None and design.plls is not None:
+        plls = design.plls
+    links = design.links if design else ()
+    found = _part_blockers(spec, slots, links, plls)
     try:
         get_carrier(carrier)
     except ValueError:

@@ -10,6 +10,8 @@ the other hard shapes before a family is entered.
 entries; the builder tests solve the ones that build.
 """
 
+import dataclasses
+
 from adijif.boards import registry
 from adijif.boards.types import (
     BoardSpec,
@@ -17,6 +19,7 @@ from adijif.boards.types import (
     ConverterSlot,
     KuiperEntry,
     LinkSetup,
+    PllNode,
     Reference,
     RefLink,
     RefOut,
@@ -235,6 +238,102 @@ BENCH_NEW_PART_REFERENCE = Reference(
     model_only=("rx.fpga-ref", "rx.fpga-link"),
     evidence=(CITE,),
 )
+
+
+# --- bench_pll: a PLL between the clock chip and the converter, and a
+# --- second PLL that makes SYSREF from two outputs of the clock chip.
+
+_PLL_JESD = {"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 4, "N": 12}
+
+BENCH_PLL = BoardSpec(
+    name="bench_pll",
+    title="Synthetic AD9084 receive bench with two PLLs",
+    converters=(
+        ConverterSlot("adc", "ad9084_rx", attrs={"clocking_option": "direct"}),
+    ),
+    clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=125e6),
+    plls=(
+        # Makes the converter clock from the oscillator of the clock chip
+        PllNode("devpll", "adf4382", "inline", "vcxo", drives=("adc",)),
+        # Makes SYSREF; its reference and its BSYNC input are outputs of
+        # the clock chip
+        PllNode(
+            "syspll",
+            "adf4030",
+            "sysref",
+            "clock",
+            drives=("adc", "fpga"),
+            bsync_ref="clock",
+        ),
+    ),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204c",
+                        sample_rate_hz=1e9,
+                        datapath={
+                            "cddc_decimations": [4] * 4,
+                            "fddc_decimations": [2] * 8,
+                            "fddc_enabled": [True] * 8,
+                        },
+                        **_PLL_JESD,
+                    ),
+                ),
+                clock_attrs={"vco_min": 2.5e9, "vco_max": 2.5e9},
+                pll_attrs={
+                    "devpll": {"d": 1},
+                    "syspll": {"r": 8, "n": 160, "o": 2560},
+                },
+            ),
+        )
+    },
+)
+
+
+def _pll_out(label, channel, roles, rate, divider):
+    return RefOut(label, channel, roles, val(rate), val(divider), parent="vco")
+
+
+BENCH_PLL_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            jesd=jesd("jesd204c", **_PLL_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(8.25e9, "hdl"),
+        ),
+    ),
+    clock={"vcxo": val(125e6), "vco": val(2.5e9)},
+    plls={
+        "devpll": {"d": val(1), "vco": Val(16e9, "derived")},
+        "syspll": {"r": val(8), "n": val(160), "vco": val(2.5e9)},
+    },
+    outputs=(
+        _pll_out("SYSPLL_REFIN", 1, ("syspll.ref",), 125e6, 20),
+        _pll_out("SYSPLL_BSYNC", 3, ("syspll.bsync",), 976562.5, 2560),
+        _pll_out("CORE_CLK", 9, ("rx.fpga-link",), 125e6, 20),
+        _pll_out("FPGA_REFCLK", 10, ("rx.fpga-ref",), 125e6, 20),
+        RefOut("ADC_CLK", None, ("adc.device-clock",), val(8e9)),
+        RefOut("ADC_SYSREF", None, ("rx.sysref",), val(976562.5)),
+    ),
+    evidence=(CITE,),
+)
+
+
+def bench_pll(reference=True, **design):
+    """The two-PLL bench, optionally with fields of its variant replaced."""
+    spec = BENCH_PLL
+    if design:
+        variant = dataclasses.replace(spec.carriers["zcu102"][0], **design)
+        spec = dataclasses.replace(spec, carriers={"zcu102": (variant,)})
+    expected = BENCH_PLL_REFERENCE if reference else None
+    return preset(spec, "zcu102", reference=expected)
 
 
 PRESETS = {

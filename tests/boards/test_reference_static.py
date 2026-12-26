@@ -174,7 +174,7 @@ def test_roles_are_well_formed(preset):
     reference = preset.reference
     names = {slot.slot for slot in preset.converters}
     names |= {link.name for link in preset.design.links}
-    names |= {node.name for node in preset.board.plls}
+    names |= {node.name for node in preset.plls}
     used = []
     for output in reference.outputs:
         for role in output.roles:
