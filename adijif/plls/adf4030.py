@@ -217,6 +217,9 @@ class adf4030(pll, adf4030_drawer):
     bsync_freq_min = int(650e3)
     bsync_freq_max = int(200e6)
 
+    _vco_fixed = None
+    """VCO rate when the reference, R and N are all fixed, else None."""
+
     _r = [*range(1, 31 + 1)]
     r_available = [*range(1, 31 + 1)]
 
@@ -327,7 +330,10 @@ class adf4030(pll, adf4030_drawer):
             "o": self._get_val(self.config["o"]),
         }
 
-        vco = self._solution.get_kpis()["vco_adf4030"]
+        if self._vco_fixed is None:
+            vco = self._solution.get_kpis()["vco_adf4030"]
+        else:
+            vco = self._vco_fixed
         config["vco"] = vco
 
         # Outputs
@@ -373,13 +379,15 @@ class adf4030(pll, adf4030_drawer):
         self.config["n"] = self._convert_input(self.n, name="n_adf4030")
         self.config["o"] = self._convert_input(self.o, name="o_adf4030")
 
-        self.config["vco"] = self._add_intermediate(
-            input_ref * self.config["n"] / self.config["r"]
-        )
-        self.model.add_kpi(
-            input_ref * self.config["n"] / self.config["r"],
-            "vco_adf4030",
-        )
+        vco = input_ref * self.config["n"] / self.config["r"]
+        self.config["vco"] = self._add_intermediate(vco)
+        if isinstance(vco, (int, float)):
+            # The reference, R and N are all fixed: the VCO rate is a
+            # number, and a KPI takes an expression of the model
+            self._vco_fixed = int(vco) if vco == int(vco) else vco
+        else:
+            self._vco_fixed = None
+            self.model.add_kpi(vco, "vco_adf4030")
 
         self._add_equation(
             [

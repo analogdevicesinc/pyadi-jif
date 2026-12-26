@@ -220,3 +220,18 @@ def test_adf4030_bsync_reference_out_of_range(bsync):
 
     with pytest.raises(AssertionError, match="BSYNC reference frequency"):
         sync._setup_bsync_reference(bsync)
+
+
+def test_adf4030_fixed_dividers_and_a_fixed_reference():
+    """R and N can be fixed with a constant reference: the VCO is a constant."""
+    sync = jif.adf4030()
+    sync.r = 8
+    sync.n = 160
+
+    sync.set_requested_clocks(int(125e6), [9765625], ["SYSREF"])
+    sync.solve()
+    o = sync.get_config()
+
+    assert (o["r"], o["n"], o["o"]) == (8, 160, 256)
+    assert o["vco"] == 2500000000
+    assert o["output_clocks"]["SYSREF"] == {"rate": 9765625.0, "divider": 256}
