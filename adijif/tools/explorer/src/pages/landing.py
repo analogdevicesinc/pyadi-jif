@@ -155,14 +155,15 @@ class Landing(Page):
 
         with _card(cols0[2], "Clock Configurator"):
             st.text(
-                "Clock Configurator is used to validate a configuration of a clock chip and generate a divider tree."
+                "Clock Configurator is used to validate a configuration of a clock chip or pll and generate a divider tree."
             )
             st.text(
                 "To use: \n"
-                "1. Select a part. \n"
-                "2. Type in a desired reference clock. \n"
-                "3. Set the number of outputs. \n"
-                "4. For each output enter the desired frequency and optionally put in a clock name."
+                "1. Select clock or pll component type. \n"
+                "2. Select a part. \n"
+                "3. Type in a desired reference clock. \n"
+                "4. Set the number of outputs. PLLs have only 1. \n"
+                "5. For each output enter the desired frequency and optionally put in a clock name."
             )
             st.text(
                 "Outputs of the tool are a divider tree and diagram of the clock structure."
