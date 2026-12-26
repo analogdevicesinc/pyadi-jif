@@ -178,8 +178,8 @@ class system(SystemPLL, system_draw):
         self._solution = None
         self._initialized = False
         self._last_clocks = None
-        # Constraints on clocks belong to the system: keep them for the next
-        # model, apart from the ones that only make sense in the old one.
+        # A clock constraint goes with the model unless it was added as
+        # persistent: those belong to the system and move to the next model.
         self._clock_constraints = [
             record for record in self._clock_constraints if record.persistent
         ]
@@ -535,8 +535,8 @@ class system(SystemPLL, system_draw):
         also be the name a clock has in a solution's ``output_clocks``.
 
         The constraints last as long as the solver model, as they always
-        did; use :meth:`ClocksBundle.constrain` for constraints that have to
-        outlive a model reset.
+        did; use :meth:`ClocksBundle.constrain` with ``persistent=True`` for
+        constraints that have to outlive a model reset.
 
         Args:
             clocks: Clocks of the initialized system.
@@ -850,7 +850,7 @@ class system(SystemPLL, system_draw):
             config, owner=self, solution_names=self._clock_solution_names
         )
 
-        # Constraints added through an earlier bundle outlive a model reset
+        # Persistent constraints of an earlier bundle outlive a model reset
         try:
             clocks._restore()
         except KeyError:

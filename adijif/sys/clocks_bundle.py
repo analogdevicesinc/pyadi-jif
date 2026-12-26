@@ -11,14 +11,16 @@ class ClockConstraint:
 
     The system keeps these records so that a constraint can be checked
     against the rates a solve returns, compared with later constraints on
-    the same clock, and added again after the solver model is rebuilt.
+    the same clock, and, when it is persistent, added again after the
+    solver model is rebuilt.
 
     Attributes:
         name: Clock name (a key of the bundle).
         kind: ``"equal_to"``, ``"min"``, ``"max"`` or ``"choices"``.
         value: Rate in hertz, the name of another clock (``equal_to``
             only), a list of rates (``choices``), or a solver expression.
-        persistent: Add the constraint again after a model reset.
+        persistent: Add the constraint again after a model reset. Off
+            unless asked for: the constraint goes with the model.
         applied: Solver objects that carry the constraint in the current
             model. Empty when the constraint is not in a model.
     """
@@ -26,7 +28,7 @@ class ClockConstraint:
     name: str
     kind: str
     value: Any
-    persistent: bool = True
+    persistent: bool = False
     applied: List[Any] = field(default_factory=list, repr=False)
 
     @property
@@ -77,9 +79,10 @@ class ClocksBundle(dict):
     (e.g. ``zcu102_adc_ref_clk``). Those names are accepted wherever a clock
     name is; :meth:`solution_name` gives the reported name of a clock.
 
-    Constraints added with :meth:`constrain` belong to the system, not to
-    one solver model: they are added again when the model is rebuilt, and
-    every solve checks the returned rates against them.
+    Every solve checks the returned rates against the constraints added
+    with :meth:`constrain`. A constraint lasts as long as the solver model,
+    so a model reset drops it; one added with ``persistent=True`` belongs to
+    the system and is added again when the model is rebuilt.
 
     Example:
         clocks = sys.initialize()
@@ -272,7 +275,7 @@ class ClocksBundle(dict):
         range: Optional[Tuple[Union[int, float], Union[int, float]]] = None,
         choices: Optional[Iterable[Union[int, float]]] = None,
         replace: bool = False,
-        persistent: bool = True,
+        persistent: bool = False,
     ) -> None:
         """Add a constraint on an inter-component clock.
 
@@ -299,9 +302,16 @@ class ClocksBundle(dict):
             replace: Remove every constraint added earlier on this clock
                 through the bundle before adding the new ones.
             persistent: Keep the constraint when the solver model is
-                rebuilt (a topology or converter profile change). A
-                constraint whose ``equal_to`` is a solver expression belongs
-                to one model and is never kept.
+                rebuilt (a topology or converter profile change), so that
+                it has to be added only once, as a board preset does. By
+                default the constraint lasts as long as the model, and a
+                reset followed by other constraints starts from none.
+                Persistent constraints add up over resets until
+                ``replace=True`` or ``clear_clock_constraints()`` on the
+                system removes them. Repeating a recorded constraint with
+                ``persistent=True`` makes it persistent. A constraint whose
+                ``equal_to`` is a solver expression belongs to one model
+                and is never kept.
 
         Raises:
             KeyError: ``name`` is not in this bundle.

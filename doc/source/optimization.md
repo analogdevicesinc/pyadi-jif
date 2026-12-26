@@ -112,10 +112,16 @@ add an expression to `sys.model` using the solver's native API.
 
 ### What happens to a constraint after it is added
 
-- **It stays with the system.** A constraint added with `constrain` is added
-  again when the solver model is rebuilt (after a PLL is added or a converter
-  profile changes). `sys.clear_clock_constraints()` removes them all. Rates
-  passed as `sys.solve({...})` last only as long as the current model.
+- **It lasts as long as the solver model.** The model is rebuilt after a PLL
+  is added or a converter profile changes, and by `sys._model_reset()`; the
+  constraints added before that are gone, so a reset followed by other
+  constraints starts from none. The same holds for rates passed as
+  `sys.solve({...})`.
+- **`persistent=True` keeps it with the system.** A constraint added with
+  `clocks.constrain(..., persistent=True)` is added again to every rebuilt
+  model, so it has to be added only once. Persistent constraints add up:
+  remove one with `replace=True` on its clock, or all constraints with
+  `sys.clear_clock_constraints()`.
 - **One equality per clock.** A second `equal_to` with a different rate on
   the same clock raises `ValueError`; pass `replace=True` to swap the earlier
   constraints on that clock for the new ones.

@@ -79,13 +79,19 @@ def test_repeating_any_constraint_does_not_stack_copies():
     assert _rates(first) == _rates(third)
 
 
-def test_rate_from_solve_becomes_persistent_when_the_bundle_repeats_it():
+def test_repeating_a_constraint_as_persistent_makes_it_persistent():
     sys = _daq2()
     clocks = sys.initialize({"AD9680_sysref": 7.8125e6})
     assert [c.persistent for c in sys._clock_constraints] == [False]
 
     clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
+    assert [c.persistent for c in sys._clock_constraints] == [False]
 
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6, persistent=True)
+    assert [c.persistent for c in sys._clock_constraints] == [True]
+
+    # and a plain repeat does not take that back
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
     assert [c.persistent for c in sys._clock_constraints] == [True]
 
 
@@ -160,13 +166,87 @@ def test_clear_clock_constraints_removes_pins_from_the_model():
 # -- persistence -------------------------------------------------------------
 
 
-def test_bundle_constraints_survive_a_model_reset():
+def test_constraints_last_as_long_as_the_model_by_default():
+    """A reset followed by other constraints is how one system is re-solved."""
+    sys = _daq2()
+    clocks = sys.initialize()
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
+    clocks.constrain("AD9680_fpga_ref_clk", range=(200e6, 300e6))
+    assert [c.persistent for c in sys._clock_constraints] == [False] * 3
+
+    sys._model_reset()
+
+    assert sys._clock_constraints == []
+    assert _rates(sys.solve())["AD9680_sysref"] == 31.25e6
+
+
+@pytest.mark.parametrize(
+    "first, second, expected, kinds",
+    [
+        ({"max": 8e6}, {"min": 5e6}, [7.8125e6, 31.25e6], ["min"]),
+        (
+            {"range": (1e6, 8e6)},
+            {"range": (20e6, 40e6)},
+            [7.8125e6, 31.25e6],
+            ["min", "max"],
+        ),
+        (
+            {"equal_to": 7.8125e6},
+            {"equal_to": 1.953125e6},
+            [7.8125e6, 1.953125e6],
+            ["equal_to"],
+        ),
+    ],
+    ids=["max-then-min", "range-then-range", "equal-then-equal"],
+)
+@pytest.mark.parametrize("through", ["bundle", "callback"])
+def test_reset_then_other_constraints_on_the_same_clock(
+    through, first, second, expected, kinds
+):
+    """Earlier constraints must not come back and narrow the later solve."""
+    sys = _daq2()
+    got = []
+    for kwargs in [first, second]:
+        sys._model_reset()
+        if through == "bundle":
+            sys.initialize().constrain("AD9680_sysref", **kwargs)
+            cfg = sys.do_solve()
+        else:
+            cfg = sys.solve(
+                constrain=lambda c, kw=kwargs: c.constrain(
+                    "AD9680_sysref", **kw
+                )
+            )
+        got.append(_rates(cfg)["AD9680_sysref"])
+
+    assert got == expected
+    # only the constraints of the last round are left
+    assert [c.kind for c in sys._clock_constraints] == kinds
+
+
+def test_pin_does_not_follow_the_clock_to_a_pll_added_later():
+    """Adding a PLL rebuilds the model; a default pin belongs to the old one."""
+    sys = _daq2("hmc7044")
+    sys.initialize().constrain("AD9680_sysref", max=8e6)
+    assert _rates(sys.do_solve())["AD9680_sysref"] == 7.8125e6
+
+    sys.add_pll_sysref("adf4030", 125e6, sys.converter, sys.fpga)
+    cfg = sys.solve()
+
+    assert sys._clock_constraints == []
+    sysref = cfg["clock_ext_pll_sysref_adf4030"]["output_clocks"]
+    assert sysref["AD9680_sysref"]["rate"] == 31.25e6
+
+
+def test_persistent_constraints_survive_a_model_reset():
     sys = _daq2()
     assert _rates(sys.solve())["AD9680_sysref"] == 31.25e6
 
     clocks = sys.initialize()
-    clocks.constrain("AD9680_sysref", equal_to=7.8125e6)
-    clocks.constrain("AD9680_fpga_ref_clk", range=(200e6, 300e6))
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6, persistent=True)
+    clocks.constrain(
+        "AD9680_fpga_ref_clk", range=(200e6, 300e6), persistent=True
+    )
     sys._model_reset()
 
     rates = _rates(sys.solve())
@@ -178,7 +258,9 @@ def test_bundle_constraints_survive_a_model_reset():
 
 def test_persisted_equality_still_conflicts_after_reset():
     sys = _daq2()
-    sys.initialize().constrain("AD9680_sysref", equal_to=7.8125e6)
+    sys.initialize().constrain(
+        "AD9680_sysref", equal_to=7.8125e6, persistent=True
+    )
     sys._model_reset()
 
     with pytest.raises(ValueError, match="already constrained"):
@@ -188,7 +270,9 @@ def test_persisted_equality_still_conflicts_after_reset():
 def test_equality_between_clocks_survives_a_model_reset():
     sys = _daq2()
     sys.initialize().constrain(
-        "AD9680_fpga_ref_clk", equal_to="AD9680_fpga_device_clk"
+        "AD9680_fpga_ref_clk",
+        equal_to="AD9680_fpga_device_clk",
+        persistent=True,
     )
     sys._model_reset()
 
@@ -216,7 +300,7 @@ def test_constraints_passed_to_solve_keep_their_per_model_lifetime():
 
 def test_persisted_constraint_on_a_clock_that_is_gone_is_reported():
     sys = _daq2("hmc7044")
-    sys.initialize().constrain("AD9680_ref_clk", equal_to=1e9)
+    sys.initialize().constrain("AD9680_ref_clk", equal_to=1e9, persistent=True)
     sys.add_pll_inline("adf4382", sys.clock, sys.converter)
 
     with pytest.raises(KeyError, match="AD9680_ref_clk") as excinfo:
