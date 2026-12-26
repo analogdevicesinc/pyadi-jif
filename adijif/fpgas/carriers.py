@@ -16,40 +16,50 @@ from typing import Any
 
 @dataclass(frozen=True)
 class Carrier:
-    """One FPGA carrier board.
-
-    Attributes:
-        name: Dev kit name, lower case. Ex: ``"zcu102"``.
-        vendor: FPGA vendor, lower case. Ex: ``"xilinx"``.
-        fpga_model: Registry name of the FPGA class that models the
-            carrier. Ex: ``"xilinx"``.
-        transceiver_type: Transceiver primitive. Ex: ``"GTHE4"``.
-        fpga_family: Device family. Ex: ``"Zynq"``.
-        fpga_package: Package code. Ex: ``"FF"``.
-        speed_grade: Speed grade. Ex: ``-2``.
-        ref_clock_min: Lowest transceiver reference clock in Hz.
-        ref_clock_max: Highest transceiver reference clock in Hz.
-        max_serdes_lanes: Transceiver lanes the board can use for JESD.
-        out_clk_exclude: ``out_clk_select`` options the board cannot use.
-        kuiper_names: Names Kuiper Linux uses for the carrier.
-        verified: False when a limit above still needs to be confirmed.
-        notes: Part number and remarks on the values.
-    """
+    """One FPGA carrier board."""
 
     name: str
+    """Dev kit name, lower case. Ex: ``"zcu102"``."""
+
     vendor: str
+    """FPGA vendor, lower case. Ex: ``"xilinx"``."""
+
     fpga_model: str
+    """Registry name of the FPGA class that models the carrier.
+    Ex: ``"xilinx"``."""
+
     transceiver_type: str
+    """Transceiver primitive. Ex: ``"GTHE4"``."""
+
     fpga_family: str
+    """Device family. Ex: ``"Zynq"``."""
+
     fpga_package: str
+    """Package code. Ex: ``"FF"``."""
+
     speed_grade: int
+    """Speed grade. Ex: ``-2``."""
+
     ref_clock_min: int
+    """Lowest transceiver reference clock in Hz."""
+
     ref_clock_max: int
+    """Highest transceiver reference clock in Hz."""
+
     max_serdes_lanes: int
+    """Transceiver lanes the board can use for JESD."""
+
     out_clk_exclude: tuple[str, ...] = ()
+    """``out_clk_select`` options the board cannot use."""
+
     kuiper_names: tuple[str, ...] = ()
+    """Names Kuiper Linux uses for the carrier."""
+
     verified: bool = True
+    """False when a limit above still needs to be confirmed."""
+
     notes: str = ""
+    """Part number and remarks on the values."""
 
     def apply(self, fpga: Any) -> None:
         """Configure an FPGA object for this carrier.

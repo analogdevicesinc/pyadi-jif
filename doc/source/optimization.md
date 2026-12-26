@@ -132,11 +132,16 @@ add an expression to `sys.model` using the solver's native API.
   arithmetic, and with the FPGA reference rules (`ref_clock_constraint` and
   the reported `out_clk_select`). A result that breaks one of them raises
   `adijif.SolutionVerificationError`, which names the clock, the expected
-  rate and the returned rate. The usual cause is a pin that contradicts a
-  built-in rule: with the default `sys.fpga.ref_clock_constraint =
-  "CORE_CLOCK"` the FPGA reference must be the lane rate / 40 (or / 66), so
-  set it to `"Unconstrained"` before pinning the reference to another rate.
-  The checks are the callables in `sys.solution_checks`.
+  rate and the returned rate. Its `violations` attribute holds one
+  `adijif.sys.Violation` per broken rule, with the fields `clock`,
+  `expected`, `actual`, `rule` and `relation`. The usual cause is a pin
+  that contradicts a built-in rule: with the default
+  `sys.fpga.ref_clock_constraint = "CORE_CLOCK"` the FPGA reference must be
+  the lane rate / 40 (or / 66), so set it to `"Unconstrained"` before
+  pinning the reference to another rate.
+  The checks are the callables in `sys.solution_checks`, and
+  `sys.verify_solution(config)` runs them again on a configuration, for
+  example one that was stored or edited after the solve.
 - **Names from a solution work too.** A solve reports the FPGA clocks as
   `{fpga}_{converter}_ref_clk` and `{fpga}_{converter}_device_clk`.
   `constrain` accepts those names, and `clocks.solution_name(name)` gives the

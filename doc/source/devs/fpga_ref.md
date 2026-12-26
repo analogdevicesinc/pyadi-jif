@@ -74,4 +74,15 @@ Xilinx FPGA clock tree (VCU118 with AD9680)
 
 ```
 
+(adijif-fpgas-carriers)=
+## Carrier boards
+
+The dev kits that `setup_by_dev_kit_name` accepts, with the transceiver
+type and limits each one sets, are the entries of one table.
+
 ```{eval-rst}
+
+.. automodule:: adijif.fpgas.carriers
+   :members:
+
+```

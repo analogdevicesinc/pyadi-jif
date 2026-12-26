@@ -18,6 +18,8 @@ For Xilinx FPGAs both 7000 and UltraScale device types can be parameterized. How
 -   ADSY1100
 -   VCK190
 
+The table is `adijif.fpgas.carriers.CARRIERS`: each entry holds the transceiver type, speed grade, reference clock range and lane count that `setup_by_dev_kit_name` sets on the FPGA object. `adijif.fpgas.carriers.list_carriers("xilinx")` returns the names. See [Carrier boards](#adijif-fpgas-carriers) in the FPGA reference.
+
 Otherwise to manually configure an FPGA object requires setting the following:
 
 ```python
