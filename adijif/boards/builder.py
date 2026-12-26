@@ -75,6 +75,16 @@ def _number(value: Any) -> Any:
     return value
 
 
+NOT_SETTINGS = ("model", "solver", "name", "config")
+"""Public attributes of a model that hold its machinery, not a setting."""
+
+PER_LINK = {"sys_clk_select": "xcvr_pll", "out_clk_select": "out_clk"}
+"""FPGA attributes that an override sets per link, with the key to use."""
+
+NOT_DATAPATH = ("sample_clock", "jesd_class", *JESD_KEYS)
+"""Attributes of a link that ``<link>.datapath.<attr>`` does not set."""
+
+
 def _set(obj: Any, attr: str, value: Any, what: str) -> None:
     """Set a public attribute that the object already has.
 
@@ -85,15 +95,40 @@ def _set(obj: Any, attr: str, value: Any, what: str) -> None:
         what: Name of the object for the error message.
 
     Raises:
-        ValueError: The attribute is private or the object does not have
-            it.
+        ValueError: The attribute is private, the object does not have it,
+            or it is a method or part of the machinery of the model.
     """
     if attr.startswith("_") or not hasattr(obj, attr):
         raise ValueError(
             f"{what} has no public attribute {attr!r}, so the setting"
             f" {attr}={value!r} cannot be applied"
         )
+    if attr in NOT_SETTINGS:
+        raise ValueError(
+            f"{what}: {attr!r} is not a setting, so {attr}={value!r} cannot"
+            " be applied"
+        )
+    if callable(getattr(obj, attr)):
+        raise ValueError(
+            f"{what}: {attr!r} is a method, not a setting, so"
+            f" {attr}={value!r} cannot be applied"
+        )
     setattr(obj, attr, _number(value))
+
+
+def _rate(key: str, value: Any) -> None:
+    """Refuse an override value that is no rate.
+
+    Args:
+        key: Override key.
+        value: Override value.
+
+    Raises:
+        ValueError: The value is not a number.
+    """
+    number = isinstance(value, (int, float, Fraction))
+    if isinstance(value, bool) or not number:
+        raise ValueError(f"Override {key} takes a rate in hertz, not {value!r}")
 
 
 @dataclasses.dataclass
@@ -107,10 +142,14 @@ class _Plan:
     clock: dict[str, Any]
     plls: dict[str, dict[str, Any]]
     fpga: dict[str, Any]
+    unset: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    """JESD overrides, by link name, of values the design leaves to the
+    mode table. Under ``pin="reference"`` each is compared with the value
+    in effect once the link is configured."""
 
 
 def _contradicts(preset: Preset, key: str, value: Any, pinned: Any) -> None:
-    """Refuse an override that changes a value the reference pins.
+    """Refuse an override that changes a value ``pin="reference"`` fixes.
 
     Args:
         preset: The preset.
@@ -154,6 +193,7 @@ def _link_override(
     """
     link = plan.links[index]
     if rest == "sample_rate":
+        _rate(key, value)
         if strict:
             _contradicts(preset, key, value, link.sample_rate_hz)
         link = dataclasses.replace(link, sample_rate_hz=value)
@@ -167,13 +207,38 @@ def _link_override(
                 f"Override {key} has unknown name {unknown[0]!r}."
                 f" Choices: {', '.join(allowed)}"
             )
+        applied = dict(value)
         if strict:
             for name, item in value.items():
-                _contradicts(preset, f"{key}.{name}", item, getattr(link, name))
-        link = dataclasses.replace(link, **dict(value))
+                pinned = getattr(link, name)
+                if pinned is None:
+                    # The design leaves it to the mode table of the part:
+                    # the pin is what the table gives, known once the
+                    # link is configured
+                    plan.unset.setdefault(link.name, {})[name] = item
+                    del applied[name]
+                else:
+                    _contradicts(preset, f"{key}.{name}", item, pinned)
+        link = dataclasses.replace(link, **applied)
     elif rest.startswith("datapath.") and rest != "datapath.":
+        attr = rest[len("datapath.") :]
+        if attr in NOT_DATAPATH:
+            other = "sample_rate" if attr == "sample_clock" else "jesd"
+            raise ValueError(
+                f"Override {key}: {attr!r} is no datapath attribute."
+                f" Use {link.name}.{other}"
+            )
         datapath = dict(link.datapath)
-        datapath[rest[len("datapath.") :]] = value
+        if strict:
+            if attr not in datapath:
+                raise ValueError(
+                    f"Override {key}={value!r}: {attr!r} is not a setting of"
+                    f" the design of {preset.name}, which pin='reference'"
+                    " keeps at the default of the model. Build with"
+                    " pin='topology' to change it"
+                )
+            _contradicts(preset, key, value, datapath[attr])
+        datapath[attr] = value
         link = dataclasses.replace(link, datapath=datapath)
     elif rest in ("xcvr_pll", "out_clk"):
         pinned = getattr(link, rest)
@@ -210,12 +275,19 @@ def _make_plan(
         _Plan: Effective links and attribute settings.
 
     Raises:
-        ValueError: Unknown key, or under ``pin="reference"`` a value that
-            contradicts a pin.
+        TypeError: ``overrides`` is not a mapping.
+        ValueError: Unknown key, a value of the wrong kind, or under
+            ``pin="reference"`` a value that contradicts a pin.
     """
+    if overrides is not None and not isinstance(overrides, Mapping):
+        raise TypeError(
+            "overrides takes a mapping of key to value, not"
+            f" {type(overrides).__name__}. Forms: {', '.join(OVERRIDE_KEYS)}"
+        )
     design = preset.design
     spec = preset.board
     strict = pin == "reference"
+    wiring = {item.key: item.value for item in design.deviations}
     clock_vcxo = spec.clock.vcxo_hz if spec.clock else None
     vcxo = design.vcxo_hz if design.vcxo_hz is not None else clock_vcxo
     plan = _Plan(vcxo, list(design.links), {}, {}, {}, {}, {})
@@ -224,6 +296,7 @@ def _make_plan(
     for key, value in (overrides or {}).items():
         head, _, rest = str(key).partition(".")
         if key == "vcxo":
+            _rate(key, value)
             if strict:
                 _contradicts(preset, key, value, vcxo)
             plan.vcxo = value
@@ -233,10 +306,21 @@ def _make_plan(
         elif head == "clock" and rest:
             if strict and rest in design.clock_attrs:
                 _contradicts(preset, key, value, design.clock_attrs[rest])
+            if strict and key in wiring:
+                _contradicts(preset, key, value, wiring[key])
             plan.clock[rest] = value
         elif head == "fpga" and rest:
+            if rest in PER_LINK:
+                raise ValueError(
+                    f"Override {key!r} would replace the choice of every"
+                    f" link at once. Use <link>.{PER_LINK[rest]}, which is"
+                    f" checked against the pin of the link."
+                    f" Links: {', '.join(names)}"
+                )
             if strict and rest in design.fpga_attrs:
                 _contradicts(preset, key, value, design.fpga_attrs[rest])
+            if strict and key in wiring:
+                _contradicts(preset, key, value, wiring[key])
             plan.fpga[rest] = value
         elif head == "pll" and "." in rest:
             name, _, attr = rest.partition(".")
@@ -248,6 +332,8 @@ def _make_plan(
             pinned = design.pll_attrs.get(name, {})
             if strict and attr in pinned:
                 _contradicts(preset, key, value, pinned[attr])
+            if strict and key in wiring:
+                _contradicts(preset, key, value, wiring[key])
             plan.plls.setdefault(name, {})[attr] = value
         else:
             raise ValueError(
@@ -594,6 +680,9 @@ def build_preset(
     bindings = roles.bind_links(system, preset)
     for link in plan.links:
         _configure_link(bindings[link.name], link)
+        for name, value in plan.unset.get(link.name, {}).items():
+            in_effect = getattr(bindings[link.name].link, name)
+            _contradicts(preset, f"{link.name}.jesd.{name}", value, in_effect)
     plls = _add_plls(system, preset, plan.vcxo)
     for attr, value in spec.clock.attrs.items():
         _set(system.clock, attr, value, "The clock chip")

@@ -358,6 +358,82 @@ def test_a_framing_row_that_differs_without_an_override_still_fails():
     assert report.row("rx.jesd.HD").verdict == "overridden"
 
 
+@pytest.mark.parametrize(
+    "pin, overrides, text",
+    [
+        # The transceiver choice of a link has its own key, which is
+        # checked against the pin of the link
+        (
+            "reference",
+            {"fpga.sys_clk_select": "XCVR_QPLL1"},
+            "Use <link>.xcvr_pll",
+        ),
+        ("topology", {"fpga.out_clk_select": "XCVR_REFCLK"}, "<link>.out_clk"),
+        # A datapath setting of the design is a pin
+        (
+            "reference",
+            {"rx.datapath.decimation": 2},
+            "contradicts the pin rx.datapath.decimation=1",
+        ),
+        (
+            "reference",
+            {"rx.datapath.nco_mode": 1},
+            "is not a setting of the design",
+        ),
+        # Framing and rate are not datapath attributes
+        ("topology", {"rx.datapath.K": 16}, "Use rx.jesd"),
+        ("topology", {"rx.datapath.L": 2}, "Use rx.jesd"),
+        ("topology", {"rx.datapath.sample_clock": 1e9}, "Use rx.sample_rate"),
+        # Not settings at all
+        ("topology", {"clock.solve": 5}, "'solve' is a method"),
+        ("topology", {"fpga.name": 1}, "'name' is not a setting"),
+        ("topology", {"clock.model": 1}, "'model' is not a setting"),
+        ("topology", {"fpga.solver": "x"}, "'solver' is not a setting"),
+        ("topology", {"vcxo": "125e6"}, "vcxo takes a rate in hertz"),
+        ("topology", {"rx.sample_rate": None}, "takes a rate in hertz"),
+        # A deviation is wiring, so under pin="reference" it is a pin too
+        (
+            "reference",
+            {"fpga.ref_clock_constraint": "CORE_CLOCK"},
+            "contradicts the pin fpga.ref_clock_constraint='Unconstrained'",
+        ),
+        # A JESD value the design leaves to the mode table is pinned to
+        # what the table gives
+        (
+            "reference",
+            {"tx.jesd": {"CS": 1}},
+            "contradicts the pin tx.jesd.CS=0",
+        ),
+    ],
+)
+def test_overrides_are_a_closed_and_strict_set(pin, overrides, text):
+    with pytest.raises(ValueError, match=text):
+        boards.build("daq2", "zcu102", pin=pin, overrides=overrides)
+
+
+def test_overrides_that_agree_with_what_is_in_effect_are_accepted():
+    overrides = {
+        "tx.jesd": {"CS": 0},
+        "rx.datapath.decimation": 1,
+        "fpga.ref_clock_constraint": "Unconstrained",
+    }
+    system = boards.build("daq2", "zcu102", overrides=overrides)
+    assert boards.check(system, system.solve()).ok
+    # and under topology a datapath setting can change
+    system = boards.build(
+        "daq2",
+        "zcu102",
+        pin="topology",
+        overrides={"fpga.ref_clock_constraint": "CORE_CLOCK"},
+    )
+    assert system.fpga.ref_clock_constraint == "CORE_CLOCK"
+
+
+def test_overrides_have_to_be_a_mapping():
+    with pytest.raises(TypeError, match="overrides takes a mapping"):
+        boards.build("daq2", "zcu102", overrides=[("vcxo", 125e6)])
+
+
 def test_override_of_an_attribute_the_model_lacks():
     with pytest.raises(ValueError, match="no public attribute 'm9'"):
         boards.build(
