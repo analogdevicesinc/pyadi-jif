@@ -5,7 +5,10 @@ Every expected value carries its source. A value whose source is
 value is compared:
 
 - JESD parameters, dividers, counts and names: exactly;
-- rates: within :data:`TOLERANCE_HZ`;
+- rates: within :data:`TOLERANCE_HZ`. The link rates and the rate of an
+  output are rates whatever their type. Among the values of a chip, which
+  are stated by key, a float or a ``Fraction`` is a rate and an integer a
+  count;
 - sequences (the decimations of a datapath): item by item;
 - transceiver PLL names: after spelling ``XCVR_QPLL`` as ``XCVR_QPLL0``.
 
@@ -50,7 +53,7 @@ _JESD_FROM_CONFIG = ("M", "L", "F", "S", "K", "Np", "CS", "HD", "jesd_class")
 
 
 def _is_rate(value: Any) -> bool:
-    """Whether an expected value is a rate (compared with a tolerance).
+    """Whether an expected value of a chip is a rate.
 
     Args:
         value: Expected value.
@@ -62,12 +65,17 @@ def _is_rate(value: Any) -> bool:
     return isinstance(value, (float, Fraction))
 
 
-def _equal(expected: Any, actual: Any) -> bool:
+def _equal(expected: Any, actual: Any, rate: bool | None = None) -> bool:
     """Compare an expected value with a solved one.
 
     Args:
         expected: Value of the reference.
         actual: Value of the solved system.
+        rate: True for a rate, compared within :data:`TOLERANCE_HZ`, and
+            False for a count, a divider or a name, compared exactly:
+            the caller knows what the row holds. ``None`` where it does
+            not (the values of a chip, by key): a float or a ``Fraction``
+            is then a rate and an integer a count.
 
     Returns:
         bool: True when they agree under the rules of this module.
@@ -80,10 +88,15 @@ def _equal(expected: Any, actual: Any) -> bool:
         return (
             isinstance(actual, (list, tuple))
             and len(expected) == len(actual)
-            and all(_equal(a, b) for a, b in zip(expected, actual, strict=True))
+            and all(
+                _equal(a, b, rate)
+                for a, b in zip(expected, actual, strict=True)
+            )
         )
-    if _is_rate(expected):
-        return abs(float(expected) - float(actual)) <= TOLERANCE_HZ
+    if rate is None:
+        rate = _is_rate(expected)
+    if rate:
+        return abs(Fraction(expected) - Fraction(actual)) <= TOLERANCE_HZ
     return expected == actual
 
 
@@ -335,6 +348,7 @@ class _Rows:
         same: bool | None = None,
         compare: bool = True,
         value_path: str = "",
+        rate: bool | None = None,
     ) -> None:
         """Add the row of one value.
 
@@ -349,11 +363,12 @@ class _Rows:
                 with: the row is ``reported``.
             value_path: Path of the value in the reference, when it is not
                 the row path.
+            rate: Whether the value is a rate, see :func:`_equal`.
         """
         value = expected.value
         paths = (path, value_path or path)
         if same is None:
-            same = _equal(value, actual)
+            same = _equal(value, actual, rate)
         if self._hidden(paths):
             verdict = "not_modelled"
         elif not expected.asserted or not compare:
@@ -449,7 +464,7 @@ def _extra_link_rows(
         if actual is not None and key in ("M", "L"):
             # One FPGA link over the chips of the slot
             actual *= instances
-        rows.add(f"{ref.name}.fpga_jesd.{key}", expected, actual)
+        rows.add(f"{ref.name}.fpga_jesd.{key}", expected, actual, rate=False)
 
 
 def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
@@ -481,15 +496,25 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
             # E is a parameter of a 204C link that no converter model has
             # yet: shown until one does
             known = key != "E" or actual is not None
-            rows.add(f"{ref.name}.jesd.{key}", expected, actual, compare=known)
+            rows.add(
+                f"{ref.name}.jesd.{key}",
+                expected,
+                actual,
+                compare=known,
+                rate=False,
+            )
         _extra_link_rows(rows, ref, binding, config)
         rows.add(
             f"{ref.name}.sample_rate_hz",
             ref.sample_rate_hz,
             jesd.get("sample_clock"),
+            rate=True,
         )
         rows.add(
-            f"{ref.name}.lane_rate_hz", ref.lane_rate_hz, jesd.get("bit_clock")
+            f"{ref.name}.lane_rate_hz",
+            ref.lane_rate_hz,
+            jesd.get("bit_clock"),
+            rate=True,
         )
         if ref.xcvr_pll is not None:
             actual = fpga.get("sys_clk_select")
@@ -548,7 +573,11 @@ def _output_rows(
             solved = upstream.get(output.chip, {}).get("output_clocks", {})
             found = solved.get(output.label, {})
             rows.add(
-                f"{base}.rate_hz", output.rate_hz, found.get("rate"), tree=True
+                f"{base}.rate_hz",
+                output.rate_hz,
+                found.get("rate"),
+                tree=True,
+                rate=True,
             )
             if output.divider is not None:
                 rows.add(
@@ -556,6 +585,7 @@ def _output_rows(
                     output.divider,
                     found.get("divider"),
                     tree=True,
+                    rate=False,
                 )
             continue
         if not output.roles:
@@ -586,6 +616,7 @@ def _output_rows(
                 rates.get(name),
                 tree=True,
                 value_path=f"{base}.rate_hz",
+                rate=True,
             )
             if output.divider is not None:
                 # The model makes the clock of a role with a channel
@@ -603,6 +634,7 @@ def _output_rows(
                     tree=True,
                     compare=known,
                     value_path=f"{base}.divider",
+                    rate=False,
                 )
 
     extra = sorted(

@@ -85,8 +85,12 @@ class Val:
     """
 
     value: Any
-    """The value: an integer, a rate in hertz (float or ``Fraction``) or a
-    name."""
+    """The value: a count or divider (an integer), a rate in hertz (a
+    float, or a ``Fraction`` when it is not a whole number of hertz), a
+    name, or a sequence of these. Give a rate exactly: ``Fraction(10**9,
+    3)`` and not the ``333333333`` of a device tree, which goes in
+    ``alt``. A rate is compared and pinned within one hertz, a count
+    exactly."""
 
     source: str = "dt"
     """One of :data:`SOURCES`."""
@@ -1006,6 +1010,11 @@ class BoardContext:
     clocks: Any = None
     """The ``ClocksBundle`` the build initialised."""
 
+    pins: tuple[str, ...] = ()
+    """What ``pin="reference"`` fixed, one sentence per pin: transceiver
+    PLLs and output clocks, attributes of the variant, and the rates of
+    the reference. Empty under ``pin="topology"``."""
+
     __hash__ = None  # type: ignore[assignment]
 
 
@@ -1017,6 +1026,22 @@ class BoardNotBuildable(NotImplementedError):
         self.blockers = tuple(blockers)
         listing = "\n".join(f"  - {blocker}" for blocker in self.blockers)
         super().__init__(f"{name} is blocked:\n{listing}")
+
+
+class PinnedSolveFailed(Exception):
+    """A preset has no solution with the pins of its reference applied."""
+
+    def __init__(self, name: str, system: Any) -> None:
+        self.name = name
+        self.system = system
+        self.pins = tuple(system.board.pins)
+        listing = "\n".join(f"  - {pin}" for pin in self.pins)
+        super().__init__(
+            f"{name} has no solution under pin='reference'. The pins:\n"
+            f"{listing}\n"
+            "One of them cannot be met together with the others. Solve with"
+            " pin='topology' to see what the solver chooses without them"
+        )
 
 
 class ReferenceMismatch(AssertionError):

@@ -91,6 +91,19 @@ def test_the_reference_states_the_framing_and_the_design_sets_it(preset):
                 )
 
 
+def test_counts_are_integers_and_rates_are_not_small(preset):
+    # A float is a rate, compared within a hertz; an integer is a count,
+    # compared exactly. A small float is a count that was typed as a rate.
+    for path, value in iter_values(preset.reference):
+        if isinstance(value.value, float):
+            assert abs(value.value) >= 1000, (
+                f"{path} = {value.value!r}: write a divider or count as an"
+                " integer"
+            )
+        for output in preset.reference.outputs:
+            assert not isinstance(output.rate_hz.value, bool)
+
+
 def test_framing_identity(preset):
     # M * S * Np == 8 * L * F
     for link in preset.reference.links:

@@ -151,6 +151,13 @@ CASES = {
         lambda: _with(vcxo_hz=122.88e6),
         "Fraction",
     ),
+    "a count typed as a rate": (
+        static.test_counts_are_integers_and_rates_are_not_small,
+        lambda: _with(
+            {"clock": {"vco": Val(3e9, "dt"), "n2": Val(30.0, "dt")}}
+        ),
+        "clock.n2 = 30.0: write a divider or count as an integer",
+    ),
     "a waiver of something the reference does not have": (
         static.test_waivers_have_a_reason,
         lambda: _with({"waived": {"clock.m9": "the model cannot reach it"}}),

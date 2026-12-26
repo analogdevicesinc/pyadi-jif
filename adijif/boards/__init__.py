@@ -37,6 +37,7 @@ from adijif.boards.types import (
     Deviation,
     KuiperEntry,
     LinkSetup,
+    PinnedSolveFailed,
     PllNode,
     Preset,
     ProfileRef,
@@ -246,11 +247,20 @@ def solve_preset(preset: Preset, **build_kwargs: Any) -> BoardSolution:
         of the upstream clock chips, and the report.
 
     Raises:
+        PinnedSolveFailed: The preset has no solution with the pins of its
+            reference applied. The message lists them.
         ReferenceMismatch: An asserted value of the reference is not
             reproduced.
     """
     system = build_preset(preset, **build_kwargs)
-    config = system.solve()
+    try:
+        config = system.solve()
+    except Exception as error:
+        # The solver names no constraint. Under pin="reference" the pins
+        # are the ones this package added, so they are listed.
+        if "No solution found" in str(error) and system.board.pins:
+            raise PinnedSolveFailed(preset.name, system) from error
+        raise
     upstream = solve_upstream(preset, build_kwargs.get("solver", "CPLEX"))
     report = check(system, config, upstream=upstream)
     if not report.ok:

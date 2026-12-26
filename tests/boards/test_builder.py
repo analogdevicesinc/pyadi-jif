@@ -2,6 +2,7 @@
 
 import dataclasses
 import warnings
+from fractions import Fraction
 
 import pytest
 
@@ -914,3 +915,98 @@ def test_an_ad9528_board_states_its_dividers():
     assert (row.actual, row.verdict) == (7.68e6, "match")
     row = report.row("outputs.DEV_SYSREF.rx.sysref.divider")
     assert (row.expected, row.actual, row.verdict) == (8, None, "reported")
+
+
+# --- rates: a device tree states a rate in whole hertz ----------------------
+
+
+def _daq2_with_rx_reference(rate):
+    """daq2 on zcu102 with the RX transceiver reference at 1 GHz / 3."""
+    preset = boards.get_preset("daq2", "zcu102")
+    reference = preset.reference
+    outputs = tuple(
+        dataclasses.replace(
+            output,
+            rate_hz=dataclasses.replace(output.rate_hz, value=rate),
+            divider=dataclasses.replace(output.divider, value=3),
+        )
+        if output.label == "ADC_CLK_FMC"
+        else output
+        for output in reference.outputs
+    )
+    entry = dataclasses.replace(
+        preset.entry,
+        reference=dataclasses.replace(reference, outputs=outputs),
+    )
+    return dataclasses.replace(preset, entry=entry)
+
+
+@pytest.mark.parametrize(
+    "rate", [Fraction(10**9, 3), 1e9 / 3, 333333333.33, 333333333.0]
+)
+def test_a_rate_pin_has_the_tolerance_of_the_comparison(rate):
+    # 333333333 Hz is how a device tree writes 1 GHz / 3. The pin accepts
+    # what the comparison accepts.
+    solution = boards.solve_preset(_daq2_with_rx_reference(rate))
+    clocks = solution.config["clock"]["output_clocks"]
+    assert clocks["zcu102_AD9680_ref_clk"]["divider"] == 3
+    row = solution.report.row("outputs.ADC_CLK_FMC.rx.fpga-ref.rate_hz")
+    assert row.verdict == "match"
+
+
+def test_a_pinned_solve_without_a_solution_names_the_pins():
+    # 400 MHz is no divider of the 1 GHz the AD9523-1 distributes
+    preset = _daq2_with_rx_reference(400e6)
+    with pytest.raises(boards.PinnedSolveFailed) as info:
+        boards.solve_preset(preset)
+    text = str(info.value)
+    assert "daq2/zcu102/default has no solution under pin='reference'" in text
+    assert "outputs.ADC_CLK_FMC: rx.fpga-ref at 400000000 Hz" in text
+    assert "rx.xcvr_pll = XCVR_CPLL" in text
+    assert "clock.n2 = 24" in text
+    assert "pin='topology'" in text
+    assert info.value.pins == info.value.system.board.pins
+    # The system is there to look at
+    system = boards.build_preset(preset)
+    assert any(
+        "ADC_SYSREF: rx.sysref at 7812500 Hz" in p for p in system.board.pins
+    )
+    free = boards.build_preset(preset, pin="topology")
+    assert free.board.pins == ()
+
+
+def test_counts_and_dividers_are_compared_exactly():
+    # Whatever the type of the expected value: 128.0 is not 129
+    solution = boards.solve("daq2", "zcu102")
+    reference = solution.system.board.preset.reference
+    rx = reference.links[0]
+    jesd = dict(rx.jesd)
+    jesd["K"] = Val(33.0, "dt", cite="x")
+    wrong = dataclasses.replace(
+        reference,
+        links=(dataclasses.replace(rx, jesd=jesd), reference.links[1]),
+    )
+    report = boards.check(solution.system, solution.config, reference=wrong)
+    assert [row.path for row in report.mismatches] == ["rx.jesd.K"]
+    # and a rate within a hertz is the rate
+    near = dataclasses.replace(
+        reference,
+        links=(
+            dataclasses.replace(
+                rx, sample_rate_hz=Val(1e9 + 0.9, "dt", cite="x")
+            ),
+            reference.links[1],
+        ),
+    )
+    assert boards.check(solution.system, solution.config, reference=near).ok
+    # An integer where a rate belongs is still a rate
+    whole = dataclasses.replace(
+        reference,
+        links=(
+            dataclasses.replace(
+                rx, lane_rate_hz=Val(10**10 + 1, "hdl", cite="x")
+            ),
+            reference.links[1],
+        ),
+    )
+    assert boards.check(solution.system, solution.config, reference=whole).ok

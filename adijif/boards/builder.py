@@ -26,6 +26,7 @@ from typing import Any, Mapping
 
 from adijif.boards import roles
 from adijif.boards.jesd_modes import JESD_KEYS, resolve_mode
+from adijif.boards.reference import TOLERANCE_HZ
 from adijif.boards.types import (
     PINS,
     BoardContext,
@@ -462,13 +463,33 @@ def _apply_attr_key(
         )
 
 
-def _constrain_clocks(system: Any, preset: Preset, pin: str) -> None:
+def _hertz(rate: Any) -> str:
+    """Write a rate for a message.
+
+    Args:
+        rate: Rate in hertz.
+
+    Returns:
+        str: Whole hertz without a fraction, anything else as it is.
+    """
+    return str(int(rate)) if rate == int(rate) else str(float(rate))
+
+
+def _constrain_clocks(system: Any, preset: Preset, pin: str) -> list[str]:
     """Add the shared-output and reference rate constraints.
+
+    A rate of the reference is pinned within
+    :data:`adijif.boards.reference.TOLERANCE_HZ`, the tolerance of the
+    comparison: a rate that a device tree rounds to whole hertz then has a
+    solution.
 
     Args:
         system: System with ``system.board`` attached.
         preset: The preset.
         pin: Pin level.
+
+    Returns:
+        list[str]: One sentence per rate that was pinned.
     """
     clocks = system.board.clocks
     for group in preset.design.shared:
@@ -477,7 +498,8 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> None:
             clocks.constrain(other, equal_to=keys[0], persistent=True)
     reference = preset.reference
     if pin != "reference" or reference is None:
-        return
+        return []
+    pinned = []
     for output in reference.outputs:
         # An output of a chip that is solved on its own has no role, and
         # neither has one that is switched off
@@ -488,8 +510,20 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> None:
                 key = roles.clock_key(role, system)
             except roles.RoleNotModelled:
                 continue
-            rate = _number(Fraction(output.rate_hz.value))
-            clocks.constrain(key, equal_to=rate, persistent=True)
+            rate = Fraction(output.rate_hz.value)
+            clocks.constrain(
+                key,
+                range=(
+                    _number(rate - TOLERANCE_HZ),
+                    _number(rate + TOLERANCE_HZ),
+                ),
+                persistent=True,
+            )
+            pinned.append(
+                f"outputs.{output.label}: {role} at {_hertz(rate)} Hz"
+                f" (clock {clocks.solution_name(key)})"
+            )
+    return pinned
 
 
 def build_preset(
@@ -566,22 +600,29 @@ def build_preset(
 
     xcvr_pll = dict(plan.xcvr_pll)
     out_clk = dict(plan.out_clk)
+    pins = []
     if pin == "reference":
         system.fpga.ref_clock_constraint = "Unconstrained"
         for link in plan.links:
             if link.xcvr_pll is not None:
                 xcvr_pll.setdefault(link.name, link.xcvr_pll)
+                pins.append(f"{link.name}.xcvr_pll = {xcvr_pll[link.name]}")
             if link.out_clk is not None:
                 out_clk.setdefault(link.name, link.out_clk)
+                pins.append(f"{link.name}.out_clk = {out_clk[link.name]}")
     _pin_transceivers(system, bindings, xcvr_pll, out_clk)
     if pin == "reference":
         for attr, value in design.fpga_attrs.items():
             _set(system.fpga, attr, value, "The FPGA")
+            pins.append(f"fpga.{attr} = {plan.fpga.get(attr, value)!r}")
         for attr, value in design.clock_attrs.items():
             _set(system.clock, attr, value, "The clock chip")
+            pins.append(f"clock.{attr} = {plan.clock.get(attr, value)!r}")
         for name, attrs in design.pll_attrs.items():
             for attr, value in attrs.items():
                 _apply_attr_key(system, plls, f"pll.{name}.{attr}", value)
+                value = plan.plls.get(name, {}).get(attr, value)
+                pins.append(f"pll.{name}.{attr} = {value!r}")
     for attr, value in plan.fpga.items():
         _set(system.fpga, attr, value, "The FPGA")
     for attr, value in plan.clock.items():
@@ -599,7 +640,8 @@ def build_preset(
         overrides=dict(overrides or {}),
         clocks=clocks,
     )
-    _constrain_clocks(system, preset, pin)
+    pins += _constrain_clocks(system, preset, pin)
+    system.board = dataclasses.replace(system.board, pins=tuple(pins))
     return system
 
 
