@@ -1,6 +1,7 @@
 """Collection of utility scripts for specialized checks."""
 
 import copy
+import math
 import operator
 from functools import wraps
 from typing import Any, Callable, List, Optional
@@ -146,6 +147,12 @@ def get_max_sample_rates(
                     max_bit_clock,
                     max_bit_clock_at_max_adc_rate,
                 )
+                # The lane rate is set through the sample clock, and the
+                # round trip can come back one float step above the limit
+                # (16375000000.000002 for 16.375 Gbps), a rate the FPGA
+                # model refuses. Take the sample clock down until it fits.
+                while conv.bit_clock > max_bit_clock:
+                    conv.sample_clock = math.nextafter(conv.sample_clock, 0)
 
                 # Apply extra checks
                 b = False
