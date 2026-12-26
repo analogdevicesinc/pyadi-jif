@@ -77,6 +77,22 @@ def test_framing_identity(preset):
         assert jesd["subclass"] in (0, 1), link.name
 
 
+def test_the_fpga_link_is_the_link_times_the_chips(preset):
+    # Chips that share a slot share one FPGA link, which has the
+    # converters and lanes of all of them and the framing of one
+    instances = {slot.slot: slot.instances for slot in preset.converters}
+    slots = {link.name: link.slot for link in preset.design.links}
+    for link in preset.reference.links:
+        count = instances[slots[link.name]]
+        for key, value in link.fpga_jesd.items():
+            assert key in link.jesd, f"{link.name}.fpga_jesd.{key}"
+            scale = count if key in ("M", "L") else 1
+            assert value.value == link.jesd[key].value * scale, (
+                f"{link.name}.fpga_jesd.{key}"
+            )
+    assert set(preset.reference.converters) <= set(instances)
+
+
 def test_lane_rate_arithmetic(preset):
     for link in preset.reference.links:
         jesd = {key: value.value for key, value in link.jesd.items()}

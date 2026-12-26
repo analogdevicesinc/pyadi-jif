@@ -628,19 +628,55 @@ class RefLink:
     """Name of the :class:`LinkSetup` it describes."""
 
     jesd: Mapping[str, Val]
-    """Expected JESD parameters. Keys: ``M L F S K Np N CS HD``,
-    ``jesd_class`` and ``subclass``."""
+    """Expected JESD parameters of the link of one chip. Keys: ``M L F S K
+    Np N``, ``jesd_class`` and ``subclass``, and where the release states
+    them ``CS``, ``HD`` and, for a 204C link, ``E``. ``E`` is compared
+    when the converter model has one and shown otherwise."""
 
     sample_rate_hz: Val
+    """Sample rate of the link, after decimation or before
+    interpolation."""
+
     lane_rate_hz: Val
+    """Lane rate. Exact: ``sample rate * M * Np * encoding / L``."""
+
     xcvr_pll: Val | None = None
+    """Transceiver PLL, as :attr:`LinkSetup.xcvr_pll`. ``None`` on an
+    Intel carrier."""
+
     out_clk: Val | None = None
+    """Output clock select, as :attr:`LinkSetup.out_clk`."""
+
+    converter: Mapping[str, Val] = field(default_factory=dict)
+    """Expected values of the link's side of the converter: converter
+    clock, decimation or interpolation. Each key is looked up in the JESD
+    section of the link in the solved configuration, then in its datapath
+    section, then in its converter section; a dot goes one level down.
+    Ex: ``{"converter_clock": 4e9, "cddc.decimations": [4, 4, 4, 4]}``,
+    ``{"decimation": 1}``."""
+
+    fpga: Mapping[str, Val] = field(default_factory=dict)
+    """Expected values of the transceiver of the link, by their name in
+    the FPGA section of the link in the solved configuration.
+    Ex: ``{"vco": Val(10e9, "hdl", cite=...), "progdiv": Val(40,
+    "derived")}``. Several divider sets give the same clocks, so assert
+    only what the design pins (:attr:`Variant.fpga_attrs`) and give the
+    rest the source ``derived``."""
+
+    fpga_jesd: Mapping[str, Val] = field(default_factory=dict)
+    """The link as the FPGA has it, where it differs from ``jesd``: chips
+    that share a slot share one FPGA link, with the converters and lanes
+    of all of them. Ex: two chips with ``M4 L2`` each:
+    ``{"M": Val(8, "hdl", cite=...), "L": Val(4, "hdl", cite=...)}``.
+    ``M`` and ``L`` are those of ``jesd`` times
+    :attr:`ConverterSlot.instances`; any other key equals ``jesd``."""
 
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         """Wrap bare literals and freeze the fields."""
-        object.__setattr__(self, "jesd", _vals(self.jesd))
+        for name in ("jesd", "converter", "fpga", "fpga_jesd"):
+            object.__setattr__(self, name, _vals(getattr(self, name)))
         for name in ("sample_rate_hz", "lane_rate_hz", "xcvr_pll", "out_clk"):
             value = getattr(self, name)
             if value is not None:
@@ -698,6 +734,16 @@ class Reference:
     name and by their name in the solved configuration of the chip. Its
     outputs are :class:`RefOut` entries with ``chip`` set."""
 
+    converters: Mapping[str, Mapping[str, Val]] = field(default_factory=dict)
+    """Expected values of a converter as a whole, by slot name and by
+    their place in the converter's section of the solved configuration (a
+    dot goes one level down): clocking option, on-chip PLL.
+    Ex: ``{"mxfe": {"clocking_option": "integrated_pll",
+    "pll_config.m_vco": Val(8, "derived")}}``. Values of one link side go
+    in :attr:`RefLink.converter`. A fact the model has no value for (a
+    driver that switches the on-chip PLL off above 3 GHz) is a sentence in
+    ``evidence``."""
+
     model_only: tuple[str, ...] = ()
     """Roles the model asks the clock chip for that the board does not
     have."""
@@ -722,7 +768,7 @@ class Reference:
     def __post_init__(self) -> None:
         """Wrap bare literals and freeze the fields."""
         object.__setattr__(self, "clock", _vals(self.clock))
-        for field_name in ("plls", "upstream"):
+        for field_name in ("plls", "upstream", "converters"):
             chips = getattr(self, field_name)
             wrapped = {name: _vals(values) for name, values in chips.items()}
             object.__setattr__(self, field_name, MappingProxyType(wrapped))

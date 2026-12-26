@@ -139,7 +139,7 @@ BENCH_MXFE = BoardSpec(
 )
 
 
-def _mxfe_link(name, pll):
+def _mxfe_link(name, pll, converter):
     return RefLink(
         name,
         jesd=jesd(**_MXFE_JESD),
@@ -147,6 +147,10 @@ def _mxfe_link(name, pll):
         lane_rate_hz=val(10e9, "hdl"),
         xcvr_pll=val(pll),
         out_clk=val("XCVR_REFCLK"),
+        # The link's side of the converter, and its transceiver: values
+        # with a source that have no field of their own
+        converter=converter,
+        fpga={"vco": val(10e9, "hdl"), "d": Val(1, "derived")},
     )
 
 
@@ -157,7 +161,18 @@ def _mxfe_out(label, channel, roles, rate, divider, source="dt"):
 
 
 BENCH_MXFE_REFERENCE = Reference(
-    links=(_mxfe_link("rx", "XCVR_QPLL"), _mxfe_link("tx", "XCVR_QPLL1")),
+    links=(
+        _mxfe_link(
+            "rx",
+            "XCVR_QPLL",
+            {
+                "converter_clock": val(4e9),
+                "cddc.decimations": val([4, 4, 4, 4]),
+                "fddc.decimations": val([4] * 8),
+            },
+        ),
+        _mxfe_link("tx", "XCVR_QPLL1", {"converter_clock": val(12e9)}),
+    ),
     clock={"vcxo": val(100e6), "vco": val(3e9)},
     outputs=(
         _mxfe_out("DEV_REFCLK", 2, ("mxfe.device-clock",), 500e6, 6),
@@ -173,6 +188,14 @@ BENCH_MXFE_REFERENCE = Reference(
         RefOut("aux", 3, (), val(30.72e6), val(96), parent="vco", chip="ext"),
     ),
     upstream={"ext": {"vcxo": val(122.88e6), "vco": val(2949.12e6)}},
+    # Values of the converter as a whole, by their place in its section of
+    # the solved configuration
+    converters={
+        "mxfe": {
+            "clocking_option": val("integrated_pll"),
+            "pll_config.m_vco": Val(8, "derived"),
+        }
+    },
     model_only=("rx.fpga-link", "tx.fpga-link"),
     evidence=(CITE,),
 )
@@ -316,9 +339,12 @@ BENCH_PLL_REFERENCE = Reference(
     links=(
         RefLink(
             "rx",
-            jesd=jesd("jesd204c", **_PLL_JESD),
+            # E is a parameter of a 204C link. No converter model has it,
+            # so it is shown and not compared.
+            jesd=jesd("jesd204c", E=1, **_PLL_JESD),
             sample_rate_hz=val(1e9),
             lane_rate_hz=val(8.25e9, "hdl"),
+            converter={"converter_clock": val(8e9)},
         ),
     ),
     clock={"vcxo": val(125e6), "vco": val(2.5e9)},
@@ -460,17 +486,21 @@ def _quad_outputs(chip, first, second, spare):
 
 BENCH_QUAD_REFERENCE = Reference(
     links=(
+        # jesd is the link of one chip. The FPGA has one link over the
+        # four chips, with four times the converters and lanes.
         RefLink(
             "rx",
             jesd=jesd(**_QUAD_RX),
             sample_rate_hz=val(_QUAD_RATE),
             lane_rate_hz=val(9830.4e6, "hdl"),
+            fpga_jesd={"M": val(16, "hdl"), "L": val(8, "hdl")},
         ),
         RefLink(
             "tx",
             jesd=jesd(**_QUAD_TX),
             sample_rate_hz=val(_QUAD_RATE),
             lane_rate_hz=val(4915.2e6, "hdl"),
+            fpga_jesd={"M": val(16, "hdl"), "L": val(16, "hdl"), "F": val(2)},
         ),
     ),
     clock={"vcxo": val(122.88e6), "vco": val(2949.12e6)},

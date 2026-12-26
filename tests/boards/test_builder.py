@@ -8,7 +8,7 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, roles
-from adijif.boards.reference import chip_kind
+from adijif.boards.reference import chip_kind, iter_values
 from adijif.boards.types import (
     ClockNode,
     ConverterSlot,
@@ -478,7 +478,7 @@ def test_nested_converter_pinned_to_a_reference():
     solution = boards.solve_preset(_bench(reference=True), pin="reference")
     report = solution.report
     assert report.ok
-    assert {row.verdict for row in report.rows} == {"match"}
+    assert {row.verdict for row in report.rows} == {"match", "reported"}
     clocks = solution.config["clock"]["output_clocks"]
     assert clocks["AD9081_ref_clk"] == {"rate": 500e6, "divider": 6}
     assert clocks["adc_sysref"] == {"rate": 1953125.0, "divider": 1536}
@@ -614,6 +614,96 @@ def test_an_output_names_a_chip_of_the_preset():
         synthetic.RefOut("A", 1, (), Val(1e6, "dt"), Val(12.0, "dt"))
     with pytest.raises(ValueError, match="is disabled and cannot serve"):
         synthetic.RefOut("A", 1, ("rx.sysref",), Val(1e6, "dt"), enabled=False)
+
+
+def test_converter_and_transceiver_values_of_a_reference():
+    solution = boards.solve_preset(_bench(reference=True), pin="reference")
+    report = solution.report
+    assert report.ok
+    # Of the slot: found in the converter's section, by a dotted key
+    row = report.row("converters.mxfe.clocking_option")
+    assert (row.actual, row.verdict) == ("integrated_pll", "match")
+    row = report.row("converters.mxfe.pll_config.m_vco")
+    assert row.verdict == "reported" and row.actual is not None
+    # Of a link: its JESD section first, then its datapath
+    assert report.row("rx.converter.converter_clock").actual == 4e9
+    assert report.row("tx.converter.converter_clock").verdict == "match"
+    row = report.row("rx.converter.cddc.decimations")
+    assert (list(row.actual), row.verdict) == ([4, 4, 4, 4], "match")
+    # Of the transceiver of a link
+    row = report.row("rx.fpga.vco")
+    assert (row.actual, row.source, row.verdict) == (10e9, "hdl", "match")
+    assert report.row("tx.fpga.d").verdict == "reported"
+
+    reference = synthetic.BENCH_MXFE_REFERENCE
+    rx = dataclasses.replace(
+        reference.links[0],
+        converter={
+            "converter_clock": Val(6e9, "dt", cite="x"),
+            "cddc.decimations": Val([4, 4, 2, 2], "dt", cite="x"),
+            "no.such.key": Val(1, "dt", cite="x"),
+        },
+        fpga={"vco": Val(8e9, "hdl", cite="x")},
+    )
+    wrong = dataclasses.replace(
+        reference,
+        links=(rx, reference.links[1]),
+        converters={"mxfe": {"clocking_option": Val("direct", "dt", cite="x")}},
+    )
+    for pin, verdict in (("reference", "mismatch"), ("topology", "differs")):
+        system = boards.build_preset(_bench(reference=True), pin=pin)
+        report = boards.check(system, system.solve(), reference=wrong)
+        found = {r.path: r.actual for r in report.rows if r.verdict == verdict}
+        # A free solve may differ in the clock tree as well
+        assert set(found) >= {
+            "converters.mxfe.clocking_option",
+            "rx.converter.converter_clock",
+            "rx.converter.cddc.decimations",
+            "rx.converter.no.such.key",
+            "rx.fpga.vco",
+        }, pin
+        if pin == "reference":
+            assert len(found) == 5
+        assert found["rx.converter.no.such.key"] is None
+
+
+def test_values_of_a_single_link_converter():
+    # A part with one link has its values in converter_<NAME>
+    reference = boards.from_kuiper("zynqmp-zcu102-rev10-fmcdaq2").reference
+    rx = dataclasses.replace(
+        reference.links[0],
+        converter={"decimation": Val(1, "dt", cite="x")},
+        fpga={"progdiv": Val(40, "derived")},
+        fpga_jesd={"L": Val(4, "hdl", cite="x")},
+    )
+    more = dataclasses.replace(
+        reference,
+        links=(rx, *reference.links[1:]),
+        converters={"adc": {"clocking_option": Val("direct", "hdl", cite="x")}},
+    )
+    solution = boards.solve("daq2", "zcu102")
+    report = boards.check(solution.system, solution.config, reference=more)
+    assert report.ok
+    assert report.row("rx.converter.decimation").verdict == "match"
+    assert report.row("converters.adc.clocking_option").verdict == "match"
+    assert report.row("rx.fpga.progdiv").actual == 40
+    row = report.row("rx.fpga_jesd.L")
+    assert (row.expected, row.actual, row.verdict) == (4, 4, "match")
+    paths = [path for path, _ in iter_values(more)]
+    for path in (
+        "rx.converter.decimation",
+        "rx.fpga.progdiv",
+        "rx.fpga_jesd.L",
+        "converters.adc.clocking_option",
+    ):
+        assert path in paths
+
+
+def test_e_of_a_204c_link_is_shown():
+    solution = boards.solve_preset(synthetic.bench_pll(), pin="reference")
+    row = solution.report.row("rx.jesd.E")
+    assert (row.expected, row.actual, row.verdict) == (1, None, "reported")
+    assert solution.report.row("rx.converter.converter_clock").actual == 8e9
 
 
 def test_a_disabled_output_is_not_pinned():

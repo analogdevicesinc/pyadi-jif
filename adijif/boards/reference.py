@@ -6,10 +6,12 @@ value is compared:
 
 - JESD parameters, dividers, counts and names: exactly;
 - rates: within :data:`TOLERANCE_HZ`;
+- sequences (the decimations of a datapath): item by item;
 - transceiver PLL names: after spelling ``XCVR_QPLL`` as ``XCVR_QPLL0``.
 
-Transceiver dividers (N, M, D, the clock output rate) are never part of a
-reference, because several sets give the same clocks.
+Several sets of transceiver dividers (N, M, D, the clock output rate) give
+the same clocks. A reference that lists them (``RefLink.fpga``) asserts
+only those the design pins and gives the others the source ``derived``.
 
 Under ``pin="topology"`` the solver is free to choose another clock tree
 and transceiver PLL, so a difference there gets the verdict ``differs``
@@ -66,6 +68,12 @@ def _equal(expected: Any, actual: Any) -> bool:
         return False
     if isinstance(expected, str) or isinstance(actual, str):
         return str(expected) == str(actual)
+    if isinstance(expected, (list, tuple)):
+        return (
+            isinstance(actual, (list, tuple))
+            and len(expected) == len(actual)
+            and all(_equal(a, b) for a, b in zip(expected, actual, strict=True))
+        )
     if _is_rate(expected):
         return abs(float(expected) - float(actual)) <= TOLERANCE_HZ
     return expected == actual
@@ -140,8 +148,9 @@ def chip_values(
     Returns:
         Mapping[str, Val]: ``Reference.clock`` for the clock chip, the
         entry of ``Reference.plls`` for a PLL node, of
-        ``Reference.upstream`` for an upstream chip, and an empty mapping
-        for the FPGA.
+        ``Reference.upstream`` for an upstream chip, of
+        ``Reference.converters`` for a converter slot, and an empty
+        mapping for the FPGA.
     """
     kind = chip_kind(preset, chip)
     if kind == "clock":
@@ -150,6 +159,8 @@ def chip_values(
         return reference.plls.get(chip, {})
     if kind in ("mirror", "solved", "named"):
         return reference.upstream.get(chip, {})
+    if kind == "converter":
+        return reference.converters.get(chip, {})
     return {}
 
 
@@ -193,6 +204,12 @@ def iter_values(reference: Reference) -> Iterator[tuple[str, Val]]:
             yield f"{link.name}.xcvr_pll", link.xcvr_pll
         if link.out_clk is not None:
             yield f"{link.name}.out_clk", link.out_clk
+        for section in ("converter", "fpga", "fpga_jesd"):
+            for key, value in getattr(link, section).items():
+                yield f"{link.name}.{section}.{key}", value
+    for name, values in reference.converters.items():
+        for key, value in values.items():
+            yield f"converters.{name}.{key}", value
     for key, value in reference.clock.items():
         yield f"clock.{key}", value
     for name, values in reference.plls.items():
@@ -247,8 +264,11 @@ def stale(report: ReferenceReport, reference: Reference) -> tuple[str, ...]:
 class _Rows:
     """Collects report rows and applies the waivers of a reference."""
 
-    def __init__(self, reference: Reference, free: bool) -> None:
+    def __init__(
+        self, reference: Reference, preset: Preset, free: bool
+    ) -> None:
         self.reference = reference
+        self.preset = preset
         self.free = free
         self.rows: list[ReportRow] = []
 
@@ -301,6 +321,87 @@ class _Rows:
         )
 
 
+_MISSING = object()
+
+
+def _lookup(sections: Any, key: str) -> Any:
+    """Find a dotted key in the first section that has it.
+
+    Args:
+        sections: Sections of a solved configuration, in search order.
+            Anything that is not a mapping is skipped.
+        key: Key; a dot goes one level down.
+
+    Returns:
+        Any: The value, ``None`` when no section has the key.
+    """
+    for section in sections:
+        found = section
+        for part in key.split("."):
+            if not isinstance(found, Mapping) or part not in found:
+                found = _MISSING
+                break
+            found = found[part]
+        if found is not _MISSING:
+            return found
+    return None
+
+
+def _jesd_value(key: str, binding: Any, jesd: Mapping[str, Any]) -> Any:
+    """Value the model has for a JESD parameter of a link.
+
+    Args:
+        key: Parameter name.
+        binding: Link binding.
+        jesd: JESD section of the link in the solved configuration.
+
+    Returns:
+        Any: The value, ``None`` when the model has none.
+    """
+    if key in _JESD_FROM_CONFIG:
+        return jesd.get(key)
+    if key in ("N", "E"):
+        return getattr(binding.link, key, None)
+    return None
+
+
+def _extra_link_rows(
+    rows: _Rows, ref: Any, binding: Any, config: Mapping[str, Any]
+) -> None:
+    """Add the converter, transceiver and FPGA link rows of one link.
+
+    Args:
+        rows: Row collector.
+        ref: Expected values of the link.
+        binding: Link binding, ``None`` when the system has no such link.
+        config: Solved configuration.
+    """
+    prefix = binding.prefix if binding else ""
+    jesd = config.get(f"jesd_{prefix}", {})
+    sections = (
+        jesd,
+        config.get(f"datapath_{prefix}"),
+        config.get(f"converter_{prefix}"),
+    )
+    for key, expected in ref.converter.items():
+        actual = _lookup(sections, key) if binding else None
+        rows.add(f"{ref.name}.converter.{key}", expected, actual, tree=True)
+    fpga = (config.get(f"fpga_{prefix}"),)
+    for key, expected in ref.fpga.items():
+        actual = _lookup(fpga, key) if binding else None
+        rows.add(f"{ref.name}.fpga.{key}", expected, actual, tree=True)
+    instances = 1
+    if binding:
+        slots = rows.preset.converters
+        instances = next(s.instances for s in slots if s.slot == binding.slot)
+    for key, expected in ref.fpga_jesd.items():
+        actual = _jesd_value(key, binding, jesd) if binding else None
+        if actual is not None and key in ("M", "L"):
+            # One FPGA link over the chips of the slot
+            actual *= instances
+        rows.add(f"{ref.name}.fpga_jesd.{key}", expected, actual)
+
+
 def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
     """Add the rows of the JESD links.
 
@@ -317,20 +418,21 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
                 rows.add(f"{ref.name}.jesd.{key}", expected, None)
             rows.add(f"{ref.name}.sample_rate_hz", ref.sample_rate_hz, None)
             rows.add(f"{ref.name}.lane_rate_hz", ref.lane_rate_hz, None)
+            _extra_link_rows(rows, ref, None, config)
             continue
         jesd = config.get(f"jesd_{binding.prefix}", {})
         fpga = config.get(f"fpga_{binding.prefix}", {})
         for key, expected in ref.jesd.items():
-            if key in _JESD_FROM_CONFIG:
-                actual = jesd.get(key)
-            elif key == "N":
-                actual = getattr(binding.link, "N", None)
-            elif key == "subclass":
+            if key == "subclass":
                 sysref = f"{binding.prefix}_sysref" in board.clocks
                 actual = 1 if sysref else 0
             else:
-                actual = None
-            rows.add(f"{ref.name}.jesd.{key}", expected, actual)
+                actual = _jesd_value(key, binding, jesd)
+            # E is a parameter of a 204C link that no converter model has
+            # yet: shown until one does
+            known = key != "E" or actual is not None
+            rows.add(f"{ref.name}.jesd.{key}", expected, actual, compare=known)
+        _extra_link_rows(rows, ref, binding, config)
         rows.add(
             f"{ref.name}.sample_rate_hz",
             ref.sample_rate_hz,
@@ -461,7 +563,7 @@ def _chip_rows(
     config: Mapping[str, Any],
     upstream: Mapping[str, Any],
 ) -> None:
-    """Add the rows of the clock chip, the PLLs and the upstream chips.
+    """Add the rows of the converters, the clock chip and the other chips.
 
     Args:
         rows: Row collector.
@@ -469,6 +571,19 @@ def _chip_rows(
         config: Solved configuration.
         upstream: Configuration of the solved upstream chips, by name.
     """
+    slots = roles.slot_objects(system, system.board.preset)
+    for name, values in rows.reference.converters.items():
+        part = getattr(slots.get(name), "name", "")
+        # A part with one link has a section of its own; a part that holds
+        # its links in parts has the section "converter"
+        sections = (config.get(f"converter_{part}"), config.get("converter"))
+        for key, expected in values.items():
+            rows.add(
+                f"converters.{name}.{key}",
+                expected,
+                _lookup(sections, key),
+                tree=True,
+            )
     clock = config.get("clock", {})
     for key, expected in rows.reference.clock.items():
         rows.add(f"clock.{key}", expected, clock.get(key), tree=True)
@@ -555,7 +670,7 @@ def check(
             upstream = solve_upstream(
                 board.preset, getattr(system, "solver", "CPLEX")
             )
-    rows = _Rows(reference, free=board.pin == "topology")
+    rows = _Rows(reference, board.preset, free=board.pin == "topology")
     _link_rows(rows, system, config)
     _chip_rows(rows, system, config, upstream)
     _output_rows(rows, system, config, upstream)
