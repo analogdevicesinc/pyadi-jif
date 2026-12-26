@@ -82,3 +82,14 @@ class SystemConfiguratorPage(BasePage):
             bool: True if Result section is visible
         """
         return self.is_visible("Result")
+
+    def is_diagram_visible(self) -> bool:
+        """Check whether the diagram image is visible in the main content.
+
+        Returns:
+            bool: Whether the diagram image is visible.
+        """
+        main_content = self.page.locator(
+            '[data-testid="stMainBlockContainer"]'
+        )
+        return main_content.locator('[data-testid="stImage"]').is_visible()
