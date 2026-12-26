@@ -56,6 +56,8 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 
 By default **adijif** will try to determine valid PLL settings and necessary muxing settings to meet the **link clock** and **ref clock** requirements. The **device clock source** can also be automatically be determined by the solver.
 
+These settings are read when the solver model is built, which the first `sys.solve()` or `sys.initialize()` does. One that is changed afterwards, the dev kit included, is applied on the next `sys.solve()` or `sys.initialize()`: the system sees the change and builds the model again, so the new value is also checked again. Clock constraints that were not added as persistent go with the old model (see [Constraints and Optimization](../optimization.md)). A change made between `sys.initialize()` and `sys.do_solve()` comes too late for that solve.
+
 Below is an example of an explicit request for a separate **device clock** and since **out_clk_select** is set to *XCVR_REFCLK* it will force the **ref clock** to be equal to the **link clock**.
 
 ```{exec_code}

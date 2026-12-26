@@ -48,6 +48,10 @@ class xilinx(xilinx_bf, xilinx_draw):
 
     ``out_clk_select`` pins the link clock mux in the same way, except that
     a dict has to name every link.
+
+    The settings are read when a system builds its solver model. A system
+    that is solved again after one of them changed builds the model again,
+    so the change is applied and checked.
     """
 
     name = "Xilinx-FPGA"
@@ -273,6 +277,38 @@ class xilinx(xilinx_bf, xilinx_draw):
         "sys_clk_select",
         "qpll_clkout_rate",
     )
+
+    _model_settings = (
+        # Set by setup_by_dev_kit_name
+        "name",
+        "transceiver_type",
+        "fpga_family",
+        "fpga_package",
+        "speed_grade",
+        "ref_clock_min",
+        "ref_clock_max",
+        "max_serdes_lanes",
+        "_out_clk_selections",
+        # Link clock and reference clock rules
+        "ref_clock_constraint",
+        "out_clk_select",
+        "device_clock_source",
+        "device_clock_and_ref_clock_relation",
+        "requires_separate_link_layer_out_clock",
+        "request_device_clock",
+        "force_single_quad_tile",
+        # Transceiver PLL of each link
+        "force_cpll",
+        "force_qpll",
+        "force_qpll1",
+        "disable_qpll1",
+        "sys_clk_select",
+        "qpll_clkout_rate",
+    )
+    """Every setting that is read while the solver model is built, by the
+    system (name, lane count, link keys) and by this class. A system
+    rebuilds its model when one of them changes between two solves. A
+    setting the build starts to read has to be added here."""
 
     """ Force all transceiver sources to be from a single PLL quad.
         This will try to leverage the output dividers of the PLLs

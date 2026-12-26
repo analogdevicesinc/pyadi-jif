@@ -113,10 +113,12 @@ add an expression to `sys.model` using the solver's native API.
 ### What happens to a constraint after it is added
 
 - **It lasts as long as the solver model.** The model is rebuilt after a PLL
-  is added or a converter profile changes, and by `sys._model_reset()`; the
-  constraints added before that are gone, so a reset followed by other
-  constraints starts from none. The same holds for rates passed as
-  `sys.solve({...})`.
+  is added, a converter profile changes or a setting of `sys.fpga` changes
+  (a dev kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin), and by
+  `sys._model_reset()`; the constraints added before that are gone, so a
+  reset followed by other constraints starts from none. The same holds for
+  rates passed as `sys.solve({...})`. A system that is solved again with
+  nothing changed keeps its model and the constraints in it.
 - **`persistent=True` keeps it with the system.** A constraint added with
   `clocks.constrain(..., persistent=True)` is added again to every rebuilt
   model, so it has to be added only once. Persistent constraints add up:

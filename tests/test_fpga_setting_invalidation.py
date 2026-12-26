@@ -1,0 +1,426 @@
+"""An FPGA setting changed after a solve rebuilds the model.
+
+solve() keeps the solver model of the first call. The FPGA settings are
+read while that model is built, so a setting changed afterwards used to
+be ignored without notice: the next solve returned the old answer, a dict
+keyed by a foreign converter raised nothing, and a changed
+``ref_clock_constraint`` ended in a SolutionVerificationError blaming the
+solver. The system now compares a signature of the FPGA settings on every
+solve and rebuilds the model when it differs. An unchanged FPGA keeps its
+model, and with it the constraints that live with the model.
+"""
+
+import pytest
+
+import adijif
+
+from .common import skip_solver
+
+
+def _ad9680(kit="zcu102", sample_clock=1e9, unconstrained=False):
+    """AD9680 (M=2, L=4, 204B) on one link; 10 Gbps at 1 GSPS."""
+    system = adijif.system("ad9680", "hmc7044", "xilinx", 125e6, solver="CPLEX")
+    system.fpga.setup_by_dev_kit_name(kit)
+    if unconstrained:
+        system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.sample_clock = sample_clock
+    system.converter.decimation = 1
+    system.converter.set_quick_configuration_mode(str(0x88))
+    system.converter.K = 32
+    return system
+
+
+def _adrv9009(kit="zcu102"):
+    """ADRV9009 with two links: adc at 9.8304 Gbps, dac at 4.9152 Gbps."""
+    system = adijif.system(
+        "adrv9009", "hmc7044", "xilinx", 122.88e6, solver="CPLEX"
+    )
+    system.fpga.setup_by_dev_kit_name(kit)
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    for path, lanes in ((system.converter.adc, 2), (system.converter.dac, 4)):
+        mode = adijif.utils.get_jesd_mode_from_params(
+            path, M=4, L=lanes, S=1, Np=16
+        )
+        path.set_quick_configuration_mode(
+            mode[0]["mode"], mode[0]["jesd_class"]
+        )
+        path.sample_clock = 245.76e6
+    system.converter.adc.decimation = 8
+    system.converter.dac.interpolation = 8
+    return system
+
+
+def _fpga(cfg):
+    return cfg["fpga_AD9680"]
+
+
+def _rates(cfg):
+    return {k: v["rate"] for k, v in cfg["clock"]["output_clocks"].items()}
+
+
+# -- a pin changed after a solve takes effect ------------------------------
+
+
+@pytest.mark.parametrize(
+    "pin, value, expected",
+    [
+        ("force_qpll", True, "XCVR_QPLL0"),
+        ("force_qpll1", True, "XCVR_QPLL1"),
+        ("sys_clk_select", "XCVR_QPLL1", "XCVR_QPLL1"),
+        ("sys_clk_select", ["XCVR_QPLL0", "XCVR_QPLL1"], "XCVR_QPLL0"),
+    ],
+)
+def test_pll_pin_set_after_a_solve_is_applied(pin, value, expected):
+    # Unpinned this link is on the CPLL
+    skip_solver("CPLEX")
+    system = _ad9680()
+    assert _fpga(system.solve())["sys_clk_select"] == "XCVR_CPLL"
+
+    setattr(system.fpga, pin, value)
+
+    assert _fpga(system.solve())["sys_clk_select"] == expected
+
+
+@pytest.mark.parametrize(
+    "pin, value", [("force_cpll", True), ("disable_qpll1", True)]
+)
+def test_pin_away_from_qpll1_set_after_a_solve_is_applied(pin, value):
+    # 8.5 Gbps: the unpinned solve picks QPLL1, QPLL0 cannot lock
+    skip_solver("CPLEX")
+    system = _ad9680(sample_clock=850e6, unconstrained=True)
+    assert _fpga(system.solve())["sys_clk_select"] == "XCVR_QPLL1"
+
+    setattr(system.fpga, pin, value)
+
+    assert _fpga(system.solve())["sys_clk_select"] == "XCVR_CPLL"
+
+
+def test_per_link_pin_set_after_a_solve_is_applied():
+    skip_solver("CPLEX")
+    system = _adrv9009()
+    first = system.solve()
+    assert first["fpga_dac"]["sys_clk_select"] != "XCVR_CPLL"
+
+    system.fpga.sys_clk_select = {system.converter.dac: "XCVR_CPLL"}
+    cfg = system.solve()
+
+    assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_CPLL"
+
+
+def test_per_link_dict_changed_in_place_after_a_solve_is_applied():
+    skip_solver("CPLEX")
+    system = _adrv9009()
+    system.fpga.force_cpll = {system.converter.adc: False}
+    first = system.solve()
+    assert first["fpga_dac"]["sys_clk_select"] != "XCVR_CPLL"
+
+    system.fpga.force_cpll[system.converter.dac] = True
+    cfg = system.solve()
+
+    assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_CPLL"
+
+
+def test_qpll_clkout_rate_set_after_a_solve_is_applied():
+    # A GTY at 10 Gbps: HALF with D = 1 unpinned, FULL needs D = 2
+    skip_solver("CPLEX")
+    system = _ad9680("vcu118")
+    system.fpga.force_qpll = True
+    first = _fpga(system.solve())
+    assert (first["clkout_rate"], first["d"]) == (2, 1)
+
+    system.fpga.qpll_clkout_rate = 1
+    second = _fpga(system.solve())
+
+    assert (second["clkout_rate"], second["d"]) == (1, 2)
+
+
+def test_out_clk_select_set_after_a_solve_is_applied():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    assert _fpga(system.solve())["out_clk_select"] == "XCVR_REFCLK"
+
+    system.fpga.out_clk_select = "XCVR_PROGDIV_CLK"
+
+    assert _fpga(system.solve())["out_clk_select"] == "XCVR_PROGDIV_CLK"
+
+
+def test_ref_clock_constraint_changed_after_a_solve_gives_the_new_rule():
+    # Used to raise SolutionVerificationError: the model still held
+    # reference == link clock while the check read the new setting
+    skip_solver("CPLEX")
+    system = _ad9680()
+    first = system.solve()
+    assert _rates(first)["zcu102_AD9680_ref_clk"] == 10e9 / 40
+
+    system.fpga.ref_clock_constraint = "CORE_CLOCK_DIV2"
+    second = system.solve()
+
+    assert _rates(second)["zcu102_AD9680_ref_clk"] == 10e9 / 80
+    assert _fpga(second)["out_clk_select"] != "XCVR_REFCLK"
+
+
+def test_reference_clock_limit_changed_after_a_solve_is_applied():
+    # With the reference free of the link clock the solve picks 250 MHz
+    skip_solver("CPLEX")
+    system = _ad9680(unconstrained=True)
+    system.fpga.out_clk_select = "XCVR_PROGDIV_CLK"
+    assert _rates(system.solve())["zcu102_AD9680_ref_clk"] == 250e6
+
+    system.fpga.ref_clock_max = 130e6
+
+    assert _rates(system.solve())["zcu102_AD9680_ref_clk"] <= 130e6
+
+
+def test_lane_count_limit_changed_after_a_solve_is_applied():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+
+    system.fpga.max_serdes_lanes = 2
+
+    with pytest.raises(Exception, match="Max SERDES lanes exceeded"):
+        system.solve()
+
+
+def test_dev_kit_changed_after_a_solve_is_applied():
+    # Used to end in KeyError 'zc706_AD9680_ref_clk'
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+
+    system.fpga.setup_by_dev_kit_name("zc706")
+    cfg = system.solve()
+
+    assert "zc706_AD9680_ref_clk" in _rates(cfg)
+    assert "zcu102_AD9680_ref_clk" not in _rates(cfg)
+    assert system.fpga._transceiver_models["AD9680"].transceiver_type == "GTXE2"
+
+
+def test_pin_undone_after_a_solve_is_undone_in_the_model():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.fpga.force_qpll1 = True
+    assert _fpga(system.solve())["sys_clk_select"] == "XCVR_QPLL1"
+
+    system.fpga.force_qpll1 = False
+
+    assert _fpga(system.solve())["sys_clk_select"] == "XCVR_CPLL"
+
+
+# -- a pin that is wrong is found on the next solve --------------------------
+
+
+def test_foreign_converter_key_set_after_a_solve_raises():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+
+    system.fpga.force_cpll = {adijif.ad9680(): True}
+
+    with pytest.raises(ValueError, match="force_cpll.*another converter"):
+        system.solve()
+
+
+def test_pin_the_transceiver_lacks_set_after_a_solve_raises():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+
+    system.fpga.qpll_clkout_rate = 1
+
+    with pytest.raises(ValueError, match="qpll_clkout_rate 1.*GTHE4"):
+        system.solve()
+
+    system.fpga.qpll_clkout_rate = None
+    assert _fpga(system.solve())["sys_clk_select"] == "XCVR_CPLL"
+
+
+def test_initialize_also_sees_a_changed_setting():
+    system = _ad9680()
+    clocks = system.initialize()
+
+    system.fpga.force_qpll = True
+
+    assert system.initialize() is not clocks
+    assert system.fpga._transceiver_models["AD9680"].force_qpll is True
+
+
+# -- an unchanged FPGA keeps its model ---------------------------------------
+
+
+def test_unchanged_fpga_keeps_the_model():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+    model, clocks = system.model, system._last_clocks
+
+    system.solve()
+    system.solve()
+
+    assert system.model is model
+    assert system._last_clocks is clocks
+
+
+@pytest.mark.parametrize("kit", ["zc706", "zcu102", "vcu118", "vck190"])
+def test_unchanged_fpga_keeps_the_model_on_every_kit(kit):
+    # The build must not write to a setting the signature reads
+    skip_solver("CPLEX")
+    system = _adrv9009(kit)
+    system.solve()
+    model = system.model
+
+    system.solve()
+
+    assert system.model is model
+
+
+def test_unchanged_fpga_keeps_constraints_that_live_with_the_model():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    assert (
+        _rates(system.solve({"AD9680_sysref": 7.8125e6}))["AD9680_sysref"]
+        == 7.8125e6
+    )
+    system._last_clocks.constrain("AD9680_ref_clk", min=1e9)
+    records = list(system._clock_constraints)
+
+    assert _rates(system.solve())["AD9680_sysref"] == 7.8125e6
+    assert system._clock_constraints == records
+
+
+def test_setting_assigned_its_own_value_keeps_the_model():
+    skip_solver("CPLEX")
+    system = _adrv9009()
+    adc, dac = system.converter.adc, system.converter.dac
+    system.fpga.sys_clk_select = {adc: ["XCVR_QPLL0", "XCVR_QPLL1"]}
+    system.fpga.force_cpll = {dac: True, adc: False}
+    system.fpga.out_clk_select = {adc: "XCVR_REFCLK", dac: "XCVR_REFCLK"}
+    system.solve()
+    model = system.model
+
+    # Equal values in new objects, the dicts in another order
+    system.fpga.sys_clk_select = {adc: ["XCVR_QPLL0", "XCVR_QPLL1"]}
+    system.fpga.force_cpll = {adc: False, dac: True}
+    system.fpga.out_clk_select = {dac: "XCVR_REFCLK", adc: "XCVR_REFCLK"}
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.out_clk_select = {dac: "XCVR_REFCLK", adc: "XCVR_REFCLK"}
+    system.solve()
+
+    assert system.model is model
+
+
+def test_changed_fpga_setting_drops_constraints_that_live_with_the_model():
+    # As for every rebuild; a persistent constraint stays
+    skip_solver("CPLEX")
+    system = _ad9680()
+    clocks = system.initialize()
+    clocks.constrain("AD9680_sysref", equal_to=7.8125e6, persistent=True)
+    clocks.constrain("AD9680_ref_clk", min=1e9)
+    system.solve()
+
+    system.fpga.force_qpll = True
+    cfg = system.solve()
+
+    assert _fpga(cfg)["sys_clk_select"] == "XCVR_QPLL0"
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+    assert [
+        (record.name, record.kind) for record in system._clock_constraints
+    ] == [("AD9680_sysref", "equal_to")]
+
+
+# -- the signature -----------------------------------------------------------
+
+# Every setting the model build reads, with a value other than the one a
+# zcu102 has
+TRACKED_SETTINGS = [
+    ("name", "other"),
+    ("transceiver_type", "GTYE4"),
+    ("fpga_family", "Virtex"),
+    ("fpga_package", "FL"),
+    ("speed_grade", -1),
+    ("ref_clock_min", 70000000),
+    ("ref_clock_max", 700000000),
+    ("max_serdes_lanes", 4),
+    ("ref_clock_constraint", "Unconstrained"),
+    ("out_clk_select", "XCVR_REFCLK"),
+    ("out_clk_select", ["XCVR_REFCLK", "XCVR_PROGDIV_CLK"]),
+    ("sys_clk_select", "XCVR_CPLL"),
+    ("sys_clk_select", ["XCVR_CPLL", "XCVR_QPLL0"]),
+    ("force_cpll", True),
+    ("force_qpll", True),
+    ("force_qpll1", True),
+    ("disable_qpll1", True),
+    ("qpll_clkout_rate", 2),
+    ("qpll_clkout_rate", [1, 2]),
+    ("requires_separate_link_layer_out_clock", True),
+    ("device_clock_source", "link_clock"),
+    ("device_clock_source", ["external", "link_clock"]),
+    ("device_clock_and_ref_clock_relation", "ref_clock_eq_device_clock"),
+    ("request_device_clock", True),
+    ("force_single_quad_tile", True),
+]
+
+
+@pytest.mark.parametrize("setting, value", TRACKED_SETTINGS)
+def test_signature_changes_with_every_setting_the_build_reads(setting, value):
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zcu102")
+    before = fpga._configuration_signature()
+
+    setattr(fpga, setting, value)
+
+    assert fpga._configuration_signature() != before
+
+
+@pytest.mark.parametrize(
+    "setting, value",
+    [
+        ("force_cpll", True),
+        ("force_qpll", True),
+        ("force_qpll1", True),
+        ("disable_qpll1", True),
+        ("sys_clk_select", "XCVR_CPLL"),
+        ("qpll_clkout_rate", 2),
+        ("out_clk_select", "XCVR_REFCLK"),
+        ("requires_separate_link_layer_out_clock", True),
+    ],
+)
+def test_signature_of_a_dict_keyed_by_converters_is_stable(setting, value):
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zcu102")
+    adc, dac = adijif.ad9680(), adijif.ad9144()
+    unset = fpga._configuration_signature()
+
+    setattr(fpga, setting, {adc: value, dac: value})
+    signature = fpga._configuration_signature()
+
+    assert signature != unset
+    assert fpga._configuration_signature() == signature
+    hash(signature)
+    setattr(fpga, setting, {dac: value, adc: value})
+    assert fpga._configuration_signature() == signature
+    # Another converter object of the same part is another link
+    setattr(fpga, setting, {adijif.ad9680(): value, dac: value})
+    assert fpga._configuration_signature() != signature
+    setattr(fpga, setting, {adc: value})
+    assert fpga._configuration_signature() != signature
+
+
+def test_signature_is_the_same_for_two_fpgas_set_up_alike():
+    first, second = adijif.xilinx(), adijif.xilinx()
+    for fpga in (first, second):
+        fpga.setup_by_dev_kit_name("vcu118")
+        fpga.sys_clk_select = ["XCVR_QPLL0", "XCVR_QPLL1"]
+
+    assert first._configuration_signature() == second._configuration_signature()
+
+
+def test_signature_follows_the_dev_kit():
+    fpga = adijif.xilinx()
+    signatures = set()
+    for kit in adijif.xilinx._available_dev_kit_names:
+        fpga.setup_by_dev_kit_name(kit)
+        signatures.add(fpga._configuration_signature())
+
+    assert len(signatures) == len(adijif.xilinx._available_dev_kit_names)

@@ -461,6 +461,12 @@ class system(SystemPLL, system_draw):
         :meth:`initialize`. Or call :meth:`initialize` yourself, add
         constraints, then call :meth:`do_solve`.
 
+        The solver model of the first call is kept for the next ones, with
+        the constraints added to it. It is built again when a PLL was
+        added, a converter profile changed or a setting of ``self.fpga``
+        changed since; constraints that were not added as persistent are
+        gone then.
+
         Args:
             out_clock_constraints: Optional dict of exact target rates keyed by
                 clock name (the keys exposed by :meth:`initialize`). Values may
@@ -474,7 +480,7 @@ class system(SystemPLL, system_draw):
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
         """
-        self._invalidate_changed_converter_configuration()
+        self._invalidate_changed_configuration()
         if not self._initialized:
             clocks = self.initialize(out_clock_constraints)
         else:
@@ -592,8 +598,15 @@ class system(SystemPLL, system_draw):
                 # string as the name of another clock.
                 self.clock._add_equation([clocks[name] == rate])
 
-    def _invalidate_changed_converter_configuration(self) -> None:
-        """Rebuild for converters that explicitly track editable profile state."""
+    def _invalidate_changed_configuration(self) -> None:
+        """Rebuild the model when a setting it was built from has changed.
+
+        Covers converters that track editable profile state, and the FPGA
+        settings: they are read while the model is built, so one changed
+        after a solve would otherwise be ignored without notice. An
+        unchanged system keeps its model, and with it the constraints that
+        live with the model.
+        """
         converters = (
             self.converter
             if isinstance(self.converter, list)
@@ -605,11 +618,19 @@ class system(SystemPLL, system_draw):
             else None
             for conv in converters
         )
-        if self._initialized and signature != getattr(
-            self, "_converter_signature", signature
+        fpga_signature = (
+            self.fpga._configuration_signature()
+            if hasattr(self.fpga, "_configuration_signature")
+            else None
+        )
+        if self._initialized and (
+            signature != getattr(self, "_converter_signature", signature)
+            or fpga_signature
+            != getattr(self, "_fpga_signature", fpga_signature)
         ):
             self._model_reset()
         self._converter_signature = signature
+        self._fpga_signature = fpga_signature
 
     def initialize(self, out_clock_constraints: dict = None) -> ClocksBundle:
         """Wire all inter-component clock constraints into the solver model.
@@ -643,7 +664,7 @@ class system(SystemPLL, system_draw):
         Raises:
             Exception: FPGA and Converter disabled
         """
-        self._invalidate_changed_converter_configuration()
+        self._invalidate_changed_configuration()
         if self._initialized and self._last_clocks is not None:
             if out_clock_constraints:
                 self._apply_out_clock_constraints(
