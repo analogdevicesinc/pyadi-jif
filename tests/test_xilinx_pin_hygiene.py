@@ -648,8 +648,25 @@ def test_sys_clk_select_list_restricts_the_choice():
     # 8.5 Gbps needs an 8.5 GHz QPLL VCO: inside QPLL1's range (8 to 13 GHz)
     # and outside QPLL0's (9.8 to 16.375 GHz). The CPLL would do it too.
     skip_solver("CPLEX")
+    free = _ad9680(sample_clock=850e6)
+    assert free.converter.bit_clock == 8.5e9
+    # Left alone the link goes to QPLL1. The list leaves that one out, so
+    # the result below is the list's doing: a list that is not applied
+    # would give QPLL1 again.
+    assert free.solve()["fpga_AD9680"]["sys_clk_select"] == "XCVR_QPLL1"
+
     system = _ad9680(sample_clock=850e6)
-    assert system.converter.bit_clock == 8.5e9
+    system.fpga.sys_clk_select = ["XCVR_CPLL", "XCVR_QPLL0"]
+
+    cfg = system.solve()
+
+    assert cfg["fpga_AD9680"]["sys_clk_select"] == "XCVR_CPLL"
+
+
+def test_sys_clk_select_list_may_name_a_pll_that_cannot_lock():
+    # QPLL0 cannot lock at 8.5 Gbps (see above); the other name is used
+    skip_solver("CPLEX")
+    system = _ad9680(sample_clock=850e6)
     system.fpga.sys_clk_select = ["XCVR_QPLL0", "XCVR_QPLL1"]
 
     cfg = system.solve()
@@ -834,7 +851,35 @@ def test_disable_qpll1_removes_the_only_qpll_that_can_lock():
         system.solve()
 
 
-def test_disable_qpll1_per_converter():
+@pytest.mark.parametrize(
+    "disabled, expected", [(True, "XCVR_CPLL"), (False, "XCVR_QPLL1")]
+)
+def test_disable_qpll1_per_converter(disabled, expected):
+    # The dict form on a link that goes to QPLL1 when it is left alone
+    # (test_sys_clk_select_list_restricts_the_choice): a dict that is not
+    # applied would give QPLL1 for True as well.
+    skip_solver("CPLEX")
+    system = _ad9680(sample_clock=850e6)
+    system.fpga.disable_qpll1 = {system.converter: disabled}
+
+    cfg = system.solve()
+
+    assert cfg["fpga_AD9680"]["sys_clk_select"] == expected
+
+
+def test_disable_qpll1_per_converter_removes_the_only_qpll_that_can_lock():
+    # As test_disable_qpll1_removes_the_only_qpll_that_can_lock, by dict
+    skip_solver("CPLEX")
+    system = _ad9680(sample_clock=850e6)
+    system.fpga.sys_clk_select = ["XCVR_QPLL0", "XCVR_QPLL1"]
+    system.fpga.disable_qpll1 = {system.converter: True}
+
+    with pytest.raises(Exception, match="No solution found"):
+        system.solve()
+
+
+def test_disable_qpll1_per_converter_leaves_the_other_link_alone():
+    # Applied to every link, the dict would contradict the pin of the dac
     skip_solver("CPLEX")
     system = _adrv9009()
     system.fpga.disable_qpll1 = {system.converter.adc: True}
@@ -844,6 +889,29 @@ def test_disable_qpll1_per_converter():
 
     assert cfg["fpga_adc"]["sys_clk_select"] in ("XCVR_CPLL", "XCVR_QPLL0")
     assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_QPLL1"
+
+
+@pytest.mark.parametrize(
+    "link, name", [("adc", "ADRV9009_RX"), ("dac", "ADRV9009_TX")]
+)
+def test_disable_qpll1_per_converter_reaches_the_link_it_names(link, name):
+    # Both links can run on QPLL1 (the control below), so the error is the
+    # dict's doing, and it is about the link the dict names
+    skip_solver("CPLEX")
+    control = _adrv9009()
+    control.fpga.sys_clk_select = "XCVR_QPLL1"
+    cfg = control.solve()
+    assert cfg["fpga_adc"]["sys_clk_select"] == "XCVR_QPLL1"
+    assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_QPLL1"
+
+    system = _adrv9009()
+    system.fpga.sys_clk_select = "XCVR_QPLL1"
+    system.fpga.disable_qpll1 = {getattr(system.converter, link): True}
+
+    with pytest.raises(
+        ValueError, match=f"sys_clk_select.*{name}.*disable_qpll1"
+    ):
+        system.solve()
 
 
 def test_disable_qpll1_dict_key_that_is_not_a_converter_is_an_error():
