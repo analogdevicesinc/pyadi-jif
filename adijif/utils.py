@@ -107,18 +107,7 @@ def get_max_sample_rates(
     """
     if fpga:
         max_lanes = fpga.max_serdes_lanes
-        if int(fpga.transceiver_type[4]) == 2:
-            trx = xp.SevenSeries(
-                parent=fpga, transceiver_type=fpga.transceiver_type
-            )
-            max_lane_rate = trx.plls["QPLL"].vco_max
-        elif int(fpga.transceiver_type[4]) in [3, 4]:
-            trx = us.UltraScalePlus(
-                parent=fpga, transceiver_type=fpga.transceiver_type
-            )
-            max_lane_rate = trx.plls["QPLL"].vco_max * 2
-        else:
-            raise Exception("Unsupported FPGA transceiver type")
+        max_lane_rate = _fpga_max_lane_rate(fpga)
     else:
         max_lanes = None
         max_lane_rate = None
@@ -231,8 +220,9 @@ class _InfeasibleMode(Exception):
 def _fpga_max_lane_rate(fpga_obj: fpga) -> float:
     """Return the max lane rate the FPGA's QPLL can produce.
 
-    Mirrors the per-family logic in ``get_max_sample_rates``:
-    7-Series uses QPLL VCO max directly; UltraScale+ doubles it.
+    With the output divider at 1 the lane rate is the QPLL VCO at HALF
+    rate and twice the VCO at FULL rate. 7-Series and UltraScale(+) GTH
+    have HALF only; UltraScale(+) GTY has FULL as well.
     """
     trx_type = fpga_obj.transceiver_type
     family_digit = int(trx_type[4])
@@ -241,7 +231,9 @@ def _fpga_max_lane_rate(fpga_obj: fpga) -> float:
         return trx.plls["QPLL"].vco_max
     if family_digit in (3, 4):
         trx = us.UltraScalePlus(parent=fpga_obj, transceiver_type=trx_type)
-        return trx.plls["QPLL"].vco_max * 2
+        qpll = trx.plls["QPLL"]
+        # f_LineRate = 2 * f_VCO / (QPLL_CLKOUTRATE * D)
+        return qpll.vco_max * 2 // min(qpll.QPLL_CLKOUTRATE_available)
     raise Exception(f"Unsupported FPGA transceiver type: {trx_type}")
 
 

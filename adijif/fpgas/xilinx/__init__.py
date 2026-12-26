@@ -40,6 +40,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     - ``disable_qpll1``: never use QPLL1. ADI HDL designs wire only QPLL0
       on several boards.
 
+    ``qpll_clkout_rate`` pins the output rate of the UltraScale and
+    UltraScale+ QPLLs in the same way: 2 for HALF (lane rate = VCO / D, the
+    rate ADI HDL designs are built with), 1 for FULL (GTY only).
+
     ``out_clk_select`` pins the link clock mux in the same way, except that
     a dict has to name every link.
     """
@@ -216,6 +220,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     }
     _sys_clk_select = None
 
+    """QPLL_CLKOUTRATE values qpll_clkout_rate accepts, with the spelling
+    of the QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE attribute."""
+    _qpll_clkout_rates = {1: "FULL", 2: "HALF"}
+
     _out_clk_selections = [
         # "XCVR_OUTCLK_PCS",
         # "XCVR_OUTCLK_PMA",
@@ -246,6 +254,12 @@ class xilinx(xilinx_bf, xilinx_draw):
         ADI HDL designs wire only QPLL0 on several boards. True for every
         link, or a dict {converter: bool} like the force_* flags """
     disable_qpll1 = False
+
+    """ QPLL output rate (QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE) of GTHE3,
+        GTHE4, GTYE3 and GTYE4: 2 is HALF, 1 is FULL, None (default) leaves
+        the solver every rate the transceiver has. See the qpll_clkout_rate
+        property """
+    _qpll_clkout_rate = None
 
     """ Force all transceiver sources to be from a single PLL quad.
         This will try to leverage the output dividers of the PLLs
@@ -603,6 +617,146 @@ class xilinx(xilinx_bf, xilinx_draw):
                 + f"{self.sys_clk_selections}, or use None for no restriction"
             )
         return names if is_list else names[0]
+
+    @property
+    def qpll_clkout_rate(
+        self,
+    ) -> Union[None, int, List[int], Dict[conv, Union[None, int, List[int]]]]:
+        """Get the QPLL output rate of UltraScale/UltraScale+ transceivers.
+
+        This is the QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE attribute of the
+        GTHE3, GTHE4, GTYE3 and GTYE4 COMMON primitives. The value is the
+        QPLL_CLKOUTRATE factor of the user guide equations (UG576 and UG578
+        Table 2-13), which is also what the solved FPGA configuration
+        reports as ``clkout_rate``:
+
+        - 2: HALF rate. The QPLL output is the VCO divided by two and
+          lane rate = VCO / D. The only rate GTH transceivers have, and
+          the rate ADI HDL builds GTHE4 and GTYE4 designs with.
+        - 1: FULL rate. The QPLL output is the VCO itself and
+          lane rate = 2 * VCO / D. GTY transceivers only; needed for lane
+          rates above 16.375 Gbps.
+        - None (default): the solver chooses among the rates the
+          transceiver has, so HALF on GTH and either on GTY.
+        - A list of rates: the solver chooses among them. Rates the
+          transceiver does not have are skipped.
+        - A dict {converter: any of the above}: per link, keyed by the
+          converter object of the link. Links left out are not pinned.
+
+        A rate that the transceiver does not have, or any rate on a
+        transceiver without the setting (GTXE2, Versal), is an error when
+        the model is built.
+
+        Returns:
+            None, int, list(int), dict: QPLL output rate, in the form it
+                was set.
+        """
+        return self._qpll_clkout_rate
+
+    @qpll_clkout_rate.setter
+    def qpll_clkout_rate(
+        self,
+        value: Union[
+            None, int, List[int], Dict[conv, Union[None, int, List[int]]]
+        ],
+    ) -> None:
+        """Set the QPLL output rate of UltraScale/UltraScale+ transceivers.
+
+        2 is HALF, 1 is FULL, None leaves the choice to the solver. See
+        the getter for the forms the value can take.
+
+        Args:
+            value (None, int, List[int], dict): QPLL output rate.
+        """
+        if isinstance(value, dict):
+            self._check_converter_keys("qpll_clkout_rate", value)
+            value = {
+                converter: self._check_qpll_clkout_rate(item)
+                for converter, item in value.items()
+            }
+        else:
+            value = self._check_qpll_clkout_rate(value)
+
+        self._qpll_clkout_rate = value
+
+    def _check_qpll_clkout_rate(
+        self, value: Union[None, int, List[int]]
+    ) -> Union[None, int, List[int]]:
+        """Check one qpll_clkout_rate value: None, a rate or a list of rates.
+
+        Args:
+            value (None, int, List[int]): QPLL output rate.
+
+        Returns:
+            None, int, List[int]: The value, copied when it is a list.
+
+        Raises:
+            ValueError: Invalid qpll_clkout_rate.
+        """
+        if value is None:
+            return None
+        is_list = isinstance(value, (list, tuple))
+        rates = list(value) if is_list else [value]
+        for rate in rates:
+            if type(rate) is not int or rate not in self._qpll_clkout_rates:
+                raise ValueError(
+                    f"Invalid qpll_clkout_rate {rate!r}, options are "
+                    + ", ".join(
+                        f"{option} ({name})"
+                        for option, name in self._qpll_clkout_rates.items()
+                    )
+                )
+        if not rates:
+            raise ValueError(
+                "Invalid qpll_clkout_rate []: give at least one rate, or use "
+                + "None for no restriction"
+            )
+        return rates if is_list else rates[0]
+
+    def _pin_qpll_clkout_rate(self, converter: conv) -> None:
+        """Apply qpll_clkout_rate to the transceiver model of a converter.
+
+        The transceiver model is created for each link when the model is
+        built, so this is the only place the pin can reach its QPLLs.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Raises:
+            ValueError: The transceiver has no QPLL output rate setting, or
+                none of the selected rates.
+        """
+        rate = self._check_qpll_clkout_rate(
+            self._get_for_converter("qpll_clkout_rate", converter)
+        )
+        if rate is None:
+            return
+        transceiver = self._transceiver_models[converter.name]
+        qplls = [
+            pll
+            for pll in transceiver.plls.values()
+            if hasattr(pll, "QPLL_CLKOUTRATE")
+        ]
+        if not qplls:
+            raise ValueError(
+                f"qpll_clkout_rate {rate} for {converter.name} cannot be "
+                + f"applied: {self.transceiver_type} has no QPLL output "
+                + "rate setting. Leave it at None"
+            )
+        rates = rate if isinstance(rate, list) else [rate]
+        for pll in qplls:
+            available = pll.QPLL_CLKOUTRATE_available
+            selection = [item for item in rates if item in available]
+            if not selection:
+                raise ValueError(
+                    f"qpll_clkout_rate {rate} for {converter.name} is not "
+                    + f"available on {self.transceiver_type}, which has "
+                    + ", ".join(
+                        f"{option} ({self._qpll_clkout_rates[option]})"
+                        for option in available
+                    )
+                )
+            pll.QPLL_CLKOUTRATE = selection
 
     def _check_converter_keys(self, name: str, value: Dict) -> None:
         """Check that a per-converter setting is keyed by link converters.
@@ -1244,6 +1398,8 @@ class xilinx(xilinx_bf, xilinx_draw):
             self._transceiver_models[converter.name].force_qpll1 = force[
                 "qpll1"
             ]
+
+        self._pin_qpll_clkout_rate(converter)
 
         config = self._transceiver_models[converter.name].add_constraints(
             config, fpga_ref, converter

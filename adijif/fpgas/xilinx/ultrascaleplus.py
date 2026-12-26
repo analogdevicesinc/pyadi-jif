@@ -132,7 +132,35 @@ class CPLL(SevenSeriesCPLL):
 
 
 class QPLL(SevenSeriesQPLL):
-    """QPLL model for Ultrascale+ transceivers."""
+    """QPLL model for UltraScale and UltraScale+ transceivers.
+
+    Equations, from UG576 v1.7.1 (GTH) and UG578 v1.4 (GTY): Figure 2-13,
+    Equations 2-3 to 2-6 and Table 2-13 in both:
+
+        f_VCO       = f_REFCLK * (N + SDMDATA / 2^SDMWIDTH) / M
+        f_PLLClkout = f_VCO / QPLL_CLKOUTRATE
+        f_LineRate  = f_PLLClkout * 2 / D
+
+    QPLL_CLKOUTRATE is 2 at HALF rate, where the PLL output is the VCO
+    divided by two and lane rate = VCO / D, and 1 at FULL rate, where the
+    PLL output is the VCO itself and lane rate = 2 * VCO / D.
+
+    - GTHE3/GTHE4 have HALF only (UG576 Table 2-13: "2 (Half). This value
+      should not be changed").
+    - GTYE3/GTYE4 have both (UG578 Table 2-13: "1 (Full), 2 (Half)"). FULL
+      is what reaches lane rates above the VCO maximum of 16.375 GHz.
+
+    The VCO limits (Table 2-12) apply to f_VCO, whatever the rate.
+
+    The Linux driver computes the same thing (analogdevicesinc/linux
+    4b2e305bc496, drivers/iio/jesd204/xilinx_transceiver.c,
+    xilinx_xcvr_calc_qpll_config: "Vco_Freq = (refclk_khz * n) / m",
+    "LineRate = Vco_Freq / d", and for GTY4 only "LineRate = (2 * Vco_Freq)
+    / d. Try Full-rate"). The ADI HDL builds GTHE4 and GTYE4 with
+    QPLL0CLKOUT_RATE and QPLL1CLKOUT_RATE "HALF" (analogdevicesinc/hdl
+    4840c81f2, library/xilinx/util_adxcvr/util_adxcvr_xcm.v). So D is the
+    driver's out_div and the HDL TX_OUT_DIV / RX_OUT_DIV.
+    """
 
     force_integer_mode = True
 
@@ -163,27 +191,32 @@ class QPLL(SevenSeriesQPLL):
 
     @property
     def QPLL_CLKOUTRATE_available(self) -> List[int]:
-        """Get the QPLL_CLKOUTRATE available values."""
-        if self.parent.transceiver_type == "GTHE4":
-            return [1, 2]
-        return [1]
+        """Get the QPLL_CLKOUTRATE available values.
+
+        1 is FULL rate and 2 is HALF rate, the factor of the user guide
+        equations. GTH transceivers have HALF only, GTY have both.
+        """
+        if "GTH" in self.parent.transceiver_type:
+            return [2]
+        return [1, 2]
 
     _QPLL_CLKOUTRATE_GTY = [1, 2]
-    _QPLL_CLKOUTRATE_GTH = [1, 2]
+    _QPLL_CLKOUTRATE_GTH = [2]
 
     @property
     def QPLL_CLKOUTRATE(self) -> Union[int, List[int]]:
-        """Get the QPLL_CLKOUTRATE value."""
+        """Get the QPLL_CLKOUTRATE value: 1 (FULL), 2 (HALF) or a list."""
         if "GTH" in self.parent.transceiver_type:
             return self._QPLL_CLKOUTRATE_GTH
         return self._QPLL_CLKOUTRATE_GTY
 
     @QPLL_CLKOUTRATE.setter
-    def QPLL_CLKOUTRATE(self, val: int) -> None:
+    def QPLL_CLKOUTRATE(self, val: Union[int, List[int]]) -> None:
         """Set the QPLL_CLKOUTRATE.
 
         Args:
-            val (int): QPLL_CLKOUTRATE value.
+            val (int, List[int]): 1 (FULL), 2 (HALF), or a list of them
+                for the solver to choose from.
 
         Raises:
             ValueError: If QPLL_CLKOUTRATE is out of range.
@@ -317,7 +350,7 @@ class QPLL(SevenSeriesQPLL):
             converter.name + f"_vco_{pname}"
         ]
 
-        # Check
+        # Check: f_LineRate = f_PLLClkout * 2 / D
         pll_out = (
             fpga_ref
             * pll_config["n_dot_frac"]
@@ -430,15 +463,16 @@ class QPLL(SevenSeriesQPLL):
                 self._add_intermediate(config[converter.name + f"_n_{pname}"])
             )
 
-        config[converter.name + f"_pll_out_{pname}"] = self._add_intermediate(
+        # f_VCO = f_REFCLK * N / M. The output rate divides the clock that
+        # leaves the PLL, not the VCO, so the VCO limits below are the same
+        # at HALF and at FULL rate.
+        config[converter.name + f"_vco_{pname}"] = self._add_intermediate(
             fpga_ref
             * config[converter.name + f"_n_dot_frac_{pname}"]
-            / (
-                config[converter.name + f"_m_{pname}"]
-                * config[converter.name + f"_clkout_rate_{pname}"]
-            )
+            / config[converter.name + f"_m_{pname}"]
         )
-        config[converter.name + f"_vco_{pname}"] = self._add_intermediate(
+        # f_PLLClkout = f_VCO / QPLL_CLKOUTRATE
+        config[converter.name + f"_pll_out_{pname}"] = self._add_intermediate(
             fpga_ref
             * config[converter.name + f"_n_dot_frac_{pname}"]
             / (
@@ -452,6 +486,8 @@ class QPLL(SevenSeriesQPLL):
         )
 
         # Add constraints
+        # f_LineRate = f_PLLClkout * 2 / D: VCO / D at HALF rate, the
+        # driver's "LineRate = Vco_Freq / d", and 2 * VCO / D at FULL rate
         self._add_equation(
             [
                 if_then(

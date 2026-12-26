@@ -20,7 +20,8 @@ SETTER_CASES = [
     ("seven", "QPLL", "M", [1, 2]),
     ("seven", "QPLL", "N", [16, 20]),
     ("seven", "QPLL", "D", [1, 2]),
-    ("usp", "QPLL", "QPLL_CLKOUTRATE", [1, 2]),
+    # GTHE4 has the HALF rate (2) only
+    ("usp", "QPLL", "QPLL_CLKOUTRATE", [2]),
     ("usp", "QPLL", "SDMWIDTH", [16, 20]),
     ("versal", "RPLL", "M", [1, 2]),
     ("versal", "RPLL", "N", [5, 6]),

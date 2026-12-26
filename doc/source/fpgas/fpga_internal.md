@@ -46,6 +46,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **force_qpll1**: Force use of QPLL1 (UltraScale/UltraScale+ only)
 - **sys_clk_select**: Select the transceiver PLL by name. Options are *XCVR_CPLL*, *XCVR_QPLL0*, *XCVR_QPLL1* (*XCVR_QPLL*, the device tree name, is accepted for *XCVR_QPLL0*). One name is the same pin as the matching **force_** flag; a list of names lets the solver choose among them. Not set by default (7000 Series and UltraScale/UltraScale+)
 - **disable_qpll1**: Never use QPLL1. ADI HDL designs wire only QPLL0 on several boards (UltraScale/UltraScale+ only)
+- **qpll_clkout_rate**: Output rate of the QPLLs (the *QPLL0CLKOUT_RATE* / *QPLL1CLKOUT_RATE* attribute): *2* for HALF, where lane rate = VCO / D, or *1* for FULL, where lane rate = 2 × VCO / D. GTH transceivers have HALF only, and ADI HDL designs are built with HALF. GTY transceivers have both and the solver chooses between them unless this is set. Not set by default; the rate in use is reported as `clkout_rate` (UltraScale/UltraScale+ only)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
 - **device_clock_source**: Control the source of the **device clock**. This would be:
@@ -87,6 +88,8 @@ pprint.pprint(cfg)
 
 In the output, `out_clk_select` and `sys_clk_select` identify the link-layer and mux configuration.
 
+For the QPLLs of UltraScale and UltraScale+ transceivers the output also has `vco`, the VCO frequency (reference × `n` / `m`), `clkout_rate` (*2* for HALF, *1* for FULL) and `d`, the transceiver output divider (*TXOUT_DIV* / *RXOUT_DIV*, `out_div` in the Linux driver). The lane rate is `vco` / `d` at HALF rate and 2 × `vco` / `d` at FULL rate.
+
 
 ### Per Part Configuration
 
@@ -124,7 +127,7 @@ sys.solve()
 
 ```
 
-The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names: any other key is an error. **out_clk_select** needs an entry for every link. For **force_cpll**, **force_qpll**, **force_qpll1**, **sys_clk_select** and **disable_qpll1** a link that is left out is not pinned.
+The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names: any other key is an error. **out_clk_select** needs an entry for every link. For **force_cpll**, **force_qpll**, **force_qpll1**, **sys_clk_select**, **disable_qpll1** and **qpll_clkout_rate** a link that is left out is not pinned.
 
 ### Separate SYSREF Sources
 
