@@ -922,7 +922,9 @@ class ReportRow:
 
     verdict: str
     """``match``, ``mismatch``, ``reported`` (not compared), ``differs``
-    (a free solve chose another value), ``waived`` or ``not_modelled``."""
+    (a free solve chose another value), ``overridden`` (an override
+    replaced the design input of the row), ``waived`` or
+    ``not_modelled``. Only ``mismatch`` is a failure."""
 
     value_path: str = ""
     """Path of the value in the reference, as

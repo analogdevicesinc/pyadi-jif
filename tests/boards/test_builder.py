@@ -302,6 +302,62 @@ def test_override_of_rate_and_framing_under_topology():
     assert (adc.L, adc.F) == (2, 2)
 
 
+def test_solve_with_a_rate_and_framing_override_returns_a_solution():
+    # The reference describes the shipped rate and framing. A row whose
+    # input an override replaced is not a failure of the solve.
+    overrides = {
+        "rx.sample_rate": 500e6,
+        "rx.jesd": {"L": 2, "F": 2, "HD": 0},
+    }
+    solution = boards.solve(
+        "daq2", "zcu102", pin="topology", overrides=overrides
+    )
+    report = solution.report
+    assert report.ok
+    assert solution.config["jesd_AD9680"]["L"] == 2
+    row = report.row("rx.jesd.L")
+    assert (row.expected, row.actual, row.verdict) == (4, 2, "overridden")
+    assert report.row("rx.jesd.F").verdict == "overridden"
+    # HD of this link is derived in the reference: shown, never compared
+    assert report.row("rx.jesd.HD").verdict == "reported"
+    row = report.row("rx.sample_rate_hz")
+    assert (row.actual, row.verdict) == (500e6, "overridden")
+    # What the override left alone is still held to the reference
+    assert report.row("rx.jesd.M").verdict == "match"
+    assert report.row("rx.jesd.K").verdict == "match"
+    assert report.row("rx.lane_rate_hz").verdict == "match"
+    assert report.row("tx.sample_rate_hz").verdict == "match"
+    assert report.row("tx.jesd.L").verdict == "match"
+    # An override that states the shipped value changes nothing
+    same = boards.solve(
+        "daq2", "zcu102", pin="topology", overrides={"rx.jesd": {"L": 4}}
+    )
+    assert same.report.row("rx.jesd.L").verdict == "match"
+    solution = boards.solve(
+        "daq2", "zcu102", pin="topology", overrides={"vcxo": 100e6}
+    )
+    assert solution.report.row("clock.vcxo").verdict == "overridden"
+
+
+def test_a_framing_row_that_differs_without_an_override_still_fails():
+    # Only the rows an override names are excused
+    solution = boards.solve(
+        "daq2", "zcu102", pin="topology", overrides={"rx.jesd": {"HD": 1}}
+    )
+    reference = solution.system.board.preset.reference
+    rx = reference.links[0]
+    jesd = dict(rx.jesd)
+    jesd["L"] = Val(8, "dt", cite="x")
+    jesd["HD"] = Val(0, "dt", cite="x")
+    wrong = dataclasses.replace(
+        reference,
+        links=(dataclasses.replace(rx, jesd=jesd), reference.links[1]),
+    )
+    report = boards.check(solution.system, solution.config, reference=wrong)
+    assert [row.path for row in report.mismatches] == ["rx.jesd.L"]
+    assert report.row("rx.jesd.HD").verdict == "overridden"
+
+
 def test_override_of_an_attribute_the_model_lacks():
     with pytest.raises(ValueError, match="no public attribute 'm9'"):
         boards.build(

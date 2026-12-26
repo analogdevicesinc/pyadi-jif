@@ -26,7 +26,12 @@ either form, and :func:`known_paths` lists both.
 
 Under ``pin="topology"`` the solver is free to choose another clock tree
 and transceiver PLL, so a difference there gets the verdict ``differs``
-instead of ``mismatch``. Framing and link rates must match at both levels.
+instead of ``mismatch``. Framing and link rates must match at both levels,
+except where an override replaced them: a row whose design input an
+override names (``<link>.sample_rate``, ``<link>.jesd``, ``vcxo``) and
+whose value differs gets the verdict ``overridden``, which is not a
+failure. The reference describes the release; the override asks for
+something else.
 """
 
 from __future__ import annotations
@@ -284,6 +289,32 @@ def _under(path: str, item: str) -> bool:
     return path == item or path.startswith(item + ".")
 
 
+def overridden_paths(overrides: Mapping[str, Any]) -> set[str]:
+    """Row paths whose design input a set of overrides replaces.
+
+    Args:
+        overrides: Override values by key, as given to ``build``.
+
+    Returns:
+        set[str]: ``<link>.sample_rate_hz`` and ``<link>.lane_rate_hz`` for
+        a rate override, the named ``<link>.jesd.<key>`` and
+        ``<link>.fpga_jesd.<key>`` rows and the lane rate for a framing
+        override, and ``clock.vcxo`` for ``vcxo``.
+    """
+    found = set()
+    for key, value in overrides.items():
+        link, _, rest = str(key).partition(".")
+        if key == "vcxo":
+            found.add("clock.vcxo")
+        elif rest == "sample_rate":
+            found |= {f"{link}.sample_rate_hz", f"{link}.lane_rate_hz"}
+        elif rest == "jesd" and isinstance(value, Mapping):
+            found.add(f"{link}.lane_rate_hz")
+            for name in value:
+                found |= {f"{link}.jesd.{name}", f"{link}.fpga_jesd.{name}"}
+    return found
+
+
 def stale(report: ReferenceReport, reference: Reference) -> tuple[str, ...]:
     """List the declared gaps of a reference that no longer exist.
 
@@ -323,11 +354,16 @@ class _Rows:
     """Collects report rows and applies the waivers of a reference."""
 
     def __init__(
-        self, reference: Reference, preset: Preset, free: bool
+        self,
+        reference: Reference,
+        preset: Preset,
+        free: bool,
+        overridden: set[str],
     ) -> None:
         self.reference = reference
         self.preset = preset
         self.free = free
+        self.overridden = overridden
         self.rows: list[ReportRow] = []
 
     def _hidden(self, paths: tuple[str, ...]) -> bool:
@@ -375,6 +411,8 @@ class _Rows:
             verdict = "reported"
         elif same:
             verdict = "match"
+        elif path in self.overridden:
+            verdict = "overridden"
         elif any(item in self.reference.waived for item in paths):
             verdict = "waived"
         elif tree and self.free:
@@ -762,7 +800,12 @@ def check(
             upstream = solve_upstream(
                 board.preset, getattr(system, "solver", "CPLEX")
             )
-    rows = _Rows(reference, board.preset, free=board.pin == "topology")
+    rows = _Rows(
+        reference,
+        board.preset,
+        free=board.pin == "topology",
+        overridden=overridden_paths(board.overrides),
+    )
     _link_rows(rows, system, config)
     _chip_rows(rows, system, config, upstream)
     _output_rows(rows, system, config, upstream)
