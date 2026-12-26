@@ -431,15 +431,21 @@ class hmc7044(hmc7044_bf):
             raise Exception("Unknown solver {}".format(self.solver))
 
         # PLL2 equations
-        self._add_equation(
-            [
-                self.config["vcxod"] <= self.pfd_max * self.config["r2"],
-                self.config["vcxod"] * self.config["n2"]
-                <= self.vco_max * self.config["r2"],
-                self.config["vcxod"] * self.config["n2"]
-                >= self.vco_min * self.config["r2"],
-            ]
-        )
+        eqs = [
+            self.config["vcxod"] <= self.pfd_max * self.config["r2"],
+            self.config["vcxod"] * self.config["n2"]
+            <= self.vco_max * self.config["r2"],
+            self.config["vcxod"] * self.config["n2"]
+            >= self.vco_min * self.config["r2"],
+        ]
+        if self.solver == "CPLEX" and not isinstance(vcxo, (int, float)):
+            eqs.extend(
+                [
+                    vcxo >= self.vcxo_min,
+                    vcxo <= self.vcxo_max,
+                ]
+            )
+        self._add_equation(eqs)
 
         # Objectives: minimize r2 (VCXO input divider) at clock-divider tier.
         self._add_objective(
@@ -460,6 +466,11 @@ class hmc7044(hmc7044_bf):
         """
         # FIXME: ADD SPLIT m1 configuration support
         self._last_config = None
+        if isinstance(vcxo, (int, float)):
+            assert self.vcxo_max >= vcxo >= self.vcxo_min, (
+                f"VCXO frequency {vcxo} out of range "
+                f"[{self.vcxo_min}, {self.vcxo_max}]"
+            )
         vcxo = self._parse_reference(vcxo)
         self._setup_solver_constraints(vcxo)
 

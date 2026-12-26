@@ -545,3 +545,27 @@ def test_ad9528_vcxo_double_attribute():
     # Test that attribute can be set
     clk.use_vcxo_double = True
     assert clk.use_vcxo_double is True
+
+
+@pytest.mark.parametrize(
+    "clk_cls,low_vcxo,high_vcxo",
+    [
+        (adijif.ltc6952, 0.5e6, 600e6),
+        (adijif.hmc7044, 5e6, 600e6),
+        (adijif.ad9523_1, 10e6, 300e6),
+        (adijif.ad9528, 10e6, 300e6),
+    ],
+)
+def test_clock_vcxo_limits_enforced(clk_cls, low_vcxo, high_vcxo):
+    """Test that clock chips enforce vcxo_min and vcxo_max."""
+    for bad_vcxo in (low_vcxo, high_vcxo):
+        clk = clk_cls(solver="CPLEX")
+        with pytest.raises(AssertionError, match="VCXO frequency"):
+            clk.set_requested_clocks(bad_vcxo, [100e6], ["CLK"])
+
+    clk = clk_cls(solver="CPLEX")
+    vcxo = adijif.types.range(int(low_vcxo), int(high_vcxo), int(25e6), "vcxo")
+    clk.set_requested_clocks(vcxo, [100e6], ["CLK"])
+    clk.solve()
+    cfg = clk.get_config()
+    assert clk.vcxo_min <= cfg["vcxo"] <= clk.vcxo_max
