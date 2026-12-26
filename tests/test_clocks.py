@@ -330,6 +330,26 @@ def test_ad9528_validate(solver):
 
 
 @pytest.mark.parametrize("solver", ["gekko", "CPLEX"])
+def test_ad9528_reports_the_m1_output(solver):
+    """'m1_out' is the rate the channel dividers divide, as on the AD9523-1."""
+    skip_solver(solver)
+    clk = adijif.ad9528(solver=solver)
+    clk.n2 = 10
+    clk.use_vcxo_double = False
+
+    clk.set_requested_clocks(122.88e6, [245760000, 122880000], ["ADC", "FPGA"])
+    clk.solve()
+    o = clk.get_config()
+
+    assert o["m1"] == 3
+    assert o["vco"] == 3686400000.0
+    assert o["m1_out"] == 1228800000.0
+    assert o["m1_out"] == o["vco"] / o["m1"]
+    for out in o["output_clocks"].values():
+        assert out["rate"] == o["m1_out"] / out["divider"]
+
+
+@pytest.mark.parametrize("solver", ["gekko", "CPLEX"])
 def test_ad9528_sysref(solver):
     skip_solver(solver)
     n2 = 10

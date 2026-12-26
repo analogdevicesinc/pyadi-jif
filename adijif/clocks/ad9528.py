@@ -273,7 +273,9 @@ class ad9528(ad9528_bf):
             solution (CpoSolveResult): CPlex solution. Only needed for CPlex solver
 
         Returns:
-            Dict: Dictionary of clocking rates and dividers for configuration
+            Dict: Dictionary of clocking rates and dividers for configuration.
+                ``vco`` is the PLL2 VCO rate and ``m1_out`` the rate after
+                the M1 VCO divider, which the channel dividers divide down.
 
         Raises:
             Exception: If solver is not called first
@@ -327,6 +329,7 @@ class ad9528(ad9528_bf):
             }
 
         config["output_clocks"] = output_cfg
+        config["m1_out"] = clk
 
         return self._cache_config(config)
 
