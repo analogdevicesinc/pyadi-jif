@@ -49,20 +49,60 @@ BUILDABLE = [line.boot_dir for line in LINES if line.status != "blocked"]
 BLOCKED = [line.boot_dir for line in LINES if line.status == "blocked"]
 
 
+def family_modules():
+    """The test data module of every family, by family name."""
+    return {
+        info.name: importlib.import_module(f"{families.__name__}.{info.name}")
+        for info in sorted(
+            pkgutil.iter_modules(families.__path__), key=lambda m: m.name
+        )
+    }
+
+
 def spot_checks():
     """Spot checks of every family module, by boot directory."""
     found = {}
-    for info in pkgutil.iter_modules(families.__path__):
-        module = importlib.import_module(f"{families.__name__}.{info.name}")
+    for name, module in family_modules().items():
         for boot_dir, checks in module.SPOT_CHECKS.items():
             assert boot_dir not in found, f"{boot_dir} has spot checks twice"
             line = BY_BOOT_DIR.get(boot_dir)
-            assert line is not None, f"{info.name}: unknown {boot_dir}"
-            assert line.family == info.name, (
-                f"{boot_dir} belongs to family {line.family}, not {info.name}"
+            assert line is not None, f"{name}: unknown {boot_dir}"
+            assert line.family == name, (
+                f"{boot_dir} belongs to family {line.family}, not {name}"
             )
             found[boot_dir] = checks
     return found
+
+
+def family_checks():
+    """The ``check_*`` functions of every family module, with an id."""
+    found = []
+    for name, module in family_modules().items():
+        for attr, item in sorted(vars(module).items()):
+            if attr.startswith("check_") and callable(item):
+                found.append((f"{name}.{attr}", item))
+    return found
+
+
+def ready_boards():
+    """Boards with a line that is ready, read from the manifest alone."""
+    return _boards_where(lambda line: line.status == "ready")
+
+
+def boards_on(carrier):
+    """Boards with a line on a Kuiper carrier name."""
+    return _boards_where(lambda line: line.carrier == carrier)
+
+
+def _boards_where(wanted):
+    from adijif import boards
+
+    names = {
+        boards.from_kuiper(line.boot_dir).board.name
+        for line in LINES
+        if wanted(line)
+    }
+    return [name for name in boards.list_boards() if name in names]
 
 
 def lookup(config, path):

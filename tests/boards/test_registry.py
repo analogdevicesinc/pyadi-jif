@@ -13,7 +13,7 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, types
-from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot
+from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot, PllNode
 
 from . import manifest, synthetic
 
@@ -219,42 +219,40 @@ def test_ready_entries_cannot_be_demoted_quietly():
     assert len(manifest.BUILDABLE) >= 2
 
 
-def test_daq2_is_ready():
-    for carrier in ("zcu102", "zc706"):
-        preset = boards.get_preset("daq2", carrier)
-        assert preset.status == "ready"
-        assert preset.blockers == ()
-        assert preset.variant == "default"
-        assert not preset.provisional
-        assert preset.reference is boards.reference("daq2", carrier)
+def test_every_family_has_test_data():
+    assert set(manifest.family_modules()) == set(FAMILIES)
 
 
-def test_daq_family_blockers():
-    m4 = boards.get_preset("daq2", "zcu102", "m4_l4")
-    assert m4.status == "blocked"
-    assert any("250 MSPS" in text for text in m4.blockers)
-    for carrier in ("zcu102", "zc706"):
-        daq3 = boards.get_preset("daq3", carrier)
-        assert daq3.status == "blocked"
-        assert any("AD9528 SYSREF generator" in t for t in daq3.blockers)
-        assert any("no design is entered" in t for t in daq3.blockers)
-
-
-def test_arria10_entry_is_blocked():
-    preset = boards.from_kuiper("socfpga_arria10_socdk_fmcomms8")
-    assert preset.entry.arch == "arria10"
-    assert preset.entry.kuiper_carrier == "socdk"
-    assert preset.carrier == "a10soc"
-    assert preset.status == "blocked"
-    assert any("a10soc" in text for text in preset.blockers)
+@pytest.mark.parametrize(
+    "check", [pytest.param(c, id=i) for i, c in manifest.family_checks()]
+)
+def test_family_check(check):
+    # What is particular to a family is asserted in the module of the
+    # family, tests/boards/families/<family>.py
+    check()
 
 
 def test_missing_parts_are_found_without_a_list():
-    preset = boards.from_kuiper("zynqmp-zcu102-rev10-ad9144-fmc-ebz")
-    assert any("'ad9516'" in text for text in preset.blockers)
-    preset = boards.from_kuiper("zynq-zc706-adv7511-fmcomms11")
-    for part in ("ad9625", "ad9162", "fixed_clock"):
-        assert any(repr(part) in text for text in preset.blockers), part
+    # Invented parts: no list of what adijif lacks is kept anywhere
+    spec = BoardSpec(
+        name="bench",
+        title="bench",
+        converters=(
+            ConverterSlot("adc", "ad0001"),
+            ConverterSlot("dac", "ad9144"),
+        ),
+        clock=ClockNode("clk", "ad0002"),
+        plls=(PllNode("lo", "ad0003", "inline", "vcxo", drives=("adc",)),),
+    )
+    preset = registry.make_preset(spec, "zcu102", "default")
+    assert preset.status == "blocked"
+    for text in (
+        "adijif has no converter model 'ad0001'",
+        "adijif has no clock model 'ad0002'",
+        "adijif has no PLL model 'ad0003'",
+    ):
+        assert text in preset.blockers
+    assert not any("ad9144" in text for text in preset.blockers)
 
 
 @pytest.mark.parametrize(
@@ -307,12 +305,39 @@ def test_from_kuiper(boot_dir):
     assert same.entry is preset.entry
 
 
+def _parts(spec):
+    parts = {slot.part.lower() for slot in spec.converters}
+    for variants in spec.carriers.values():
+        for variant in variants:
+            parts |= {slot.part.lower() for slot in variant.converters or ()}
+    return parts
+
+
 def test_list_boards_filters():
-    assert boards.list_boards(status="ready") == ["daq2"]
+    # What is expected is read from the manifest and from the boards, so
+    # that a family that is entered changes no line here
+    names = boards.list_boards()
+    assert boards.list_boards(status="ready") == manifest.ready_boards()
+    assert "daq2" in manifest.ready_boards()
+    for carrier in sorted({line.carrier for line in manifest.LINES}):
+        assert boards.list_boards(carrier=carrier) == manifest.boards_on(
+            carrier
+        ), carrier
+    assert boards.list_boards(carrier="socdk") == boards.list_boards(
+        carrier="a10soc"
+    )
+    for part in registry.converter_parts():
+        expected = [
+            name
+            for name in names
+            if part.lower() in _parts(boards.get_board(name))
+        ]
+        assert boards.list_boards(converter=part.upper()) == expected, part
     assert set(boards.list_boards(converter="AD9680")) == {"daq2", "daq3"}
-    versal = boards.list_boards(carrier="vck190")
-    assert "ad9084_ebz" in versal and "daq2" not in versal
-    assert boards.list_boards(carrier="socdk") == ["fmcomms8"]
+    for status in ("ready", "partial", "blocked"):
+        for name in boards.list_boards(status=status):
+            found = boards.list_presets(name)
+            assert any(preset.status == status for preset in found)
 
 
 def test_an_unknown_filter_is_an_error_not_an_empty_list():
@@ -349,9 +374,17 @@ def test_list_presets():
     ]
 
 
-def test_reference_of_a_blocked_preset():
+@pytest.mark.parametrize("boot_dir", manifest.BOOT_DIRS)
+def test_reference_of_an_entry(boot_dir):
+    preset = boards.from_kuiper(boot_dir)
+    name = (preset.board.name, preset.carrier, preset.variant)
+    if preset.reference is not None:
+        assert boards.reference(*name) is preset.reference
+        return
+    # An entry without a reference is blocked, and says so
+    assert preset.status == "blocked"
     with pytest.raises(boards.BoardNotBuildable, match="no reference"):
-        boards.reference("daq3", "zcu102")
+        boards.reference(*name)
 
 
 def test_catalog_is_json_safe():
@@ -363,11 +396,16 @@ def test_catalog_is_json_safe():
     daq2 = next(b for b in data["boards"] if b["name"] == "daq2")
     presets = {p["name"]: p for p in daq2["presets"]}
     assert presets["daq2/zcu102/default"]["status"] == "ready"
-    assert presets["daq2/zcu102/m4_l4"]["blockers"]
     kuiper = presets["daq2/zc706/default"]["kuiper"]
     assert kuiper["boot_dir"] == "zynq-zc706-adv7511-fmcdaq2"
     count = sum(len(b["presets"]) for b in data["boards"])
     assert count == 62
+    # Every preset has the status of its line in the manifest
+    for board in data["boards"]:
+        for preset in board["presets"]:
+            line = manifest.BY_BOOT_DIR[preset["kuiper"]["boot_dir"]]
+            assert preset["status"] == line.status, preset["name"]
+            assert bool(preset["blockers"]) == (line.status == "blocked")
 
 
 def test_register_rejects_a_taken_name():
@@ -473,14 +511,14 @@ def test_the_registry_does_not_depend_on_what_was_imported_first():
         "from adijif.boards import registry\n"
         "print(boards.get_preset('daq2', 'zcu102').family)\n"
         "print(registry.family_of(boards.get_board('daq3')))\n"
-        "print([t for t in boards.get_preset('daq3', 'zcu102').blockers"
-        " if 'no design is entered' in t][0])\n"
         "print(','.join(boards.list_boards()))\n"
         "print(','.join(b['family'] for b in boards.catalog()['boards']))\n"
+        "import json\n"
+        "print(json.dumps(boards.catalog(), sort_keys=True))\n"
     )
     plain = _fresh(report)
     assert plain[:2] == ["daq", "daq"]
-    assert "adijif/boards/designs/daq.py" in plain[2]
+    assert "" not in plain[3].split(",")
     for module in (
         "designs.daq",
         "designs.mxfe",

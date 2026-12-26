@@ -10,7 +10,10 @@
 # on its lines; a later change that blocks the entry again fails the test.
 #
 # One group per family. A family is the module of that name in
-# adijif/boards/designs and adijif/boards/releases/kuiper_2026_r1.
+# adijif/boards/designs and adijif/boards/releases/kuiper_2026_r1, and in
+# tests/boards/families, which holds the spot checks of the entries that
+# are not blocked and whatever else is asserted about the family alone.
+# The shared tests read what they expect from this file.
 
 # family: adc_misc
 zynqmp  zcu102  ad9083     zynqmp-zcu102-rev10-ad9083-fmc-ebz  blocked

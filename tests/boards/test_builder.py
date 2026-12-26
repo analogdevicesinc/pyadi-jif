@@ -499,12 +499,16 @@ def test_out_clk_for_one_link_only_is_refused():
 
 
 def test_blocked_preset_is_not_built():
-    with pytest.raises(boards.BoardNotBuildable) as info:
-        boards.build("daq2", "zcu102", "m4_l4")
-    assert info.value.name == "daq2/zcu102/m4_l4"
-    assert any("250 MSPS" in text for text in info.value.blockers)
-    with pytest.raises(NotImplementedError):
-        boards.solve("daq3", "zcu102")
+    # An invented board, so that no family that is entered changes this
+    preset = synthetic.PRESETS["bench_new_part"]
+    assert preset.status == "blocked"
+    for call in (boards.build_preset, boards.solve_preset):
+        with pytest.raises(boards.BoardNotBuildable) as info:
+            call(preset)
+        assert info.value.name == "bench_new_part/zcu102/default"
+        assert info.value.blockers == preset.blockers
+        assert "adijif has no converter model 'AD0000'" in str(info.value)
+    assert issubclass(boards.BoardNotBuildable, NotImplementedError)
 
 
 def test_configure_hook_and_deviations():

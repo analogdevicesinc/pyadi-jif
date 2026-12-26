@@ -5,6 +5,10 @@ dividers and rates are those of ``adi-daq2.dtsi``; the transceiver PLL of
 each link is the one the carrier's device tree selects.
 """
 
+import pytest
+
+from adijif import boards
+
 _DAQ2_COMMON = {
     "clock.vcxo": 125e6,
     "clock.vco": 3e9,
@@ -75,3 +79,34 @@ SPOT_CHECKS = {
         "fpga_AD9144.vco": 10e9,
     },
 }
+
+
+def check_daq2_is_ready():
+    for carrier in ("zcu102", "zc706"):
+        preset = boards.get_preset("daq2", carrier)
+        assert preset.status == "ready"
+        assert preset.blockers == ()
+        assert preset.variant == "default"
+        assert not preset.provisional
+        assert preset.reference is boards.reference("daq2", carrier)
+
+
+def check_daq2_m4_l4_waits_for_its_rates():
+    preset = boards.get_preset("daq2", "zcu102", "m4_l4")
+    assert preset.status == "blocked"
+    assert any("250 MSPS" in text for text in preset.blockers)
+    with pytest.raises(boards.BoardNotBuildable) as info:
+        boards.build("daq2", "zcu102", "m4_l4")
+    assert info.value.name == "daq2/zcu102/m4_l4"
+    assert any("250 MSPS" in text for text in info.value.blockers)
+
+
+def check_daq3_waits_for_the_sysref_generator():
+    for carrier in ("zcu102", "zc706"):
+        preset = boards.get_preset("daq3", carrier)
+        assert preset.status == "blocked"
+        assert any("AD9528 SYSREF generator" in t for t in preset.blockers)
+        assert any("no design is entered" in t for t in preset.blockers)
+        assert any("designs/daq.py" in t for t in preset.blockers)
+        with pytest.raises(NotImplementedError):
+            boards.solve("daq3", carrier)
