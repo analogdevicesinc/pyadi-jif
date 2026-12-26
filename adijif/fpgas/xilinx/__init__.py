@@ -12,6 +12,7 @@ from ...solvers import (
     GK_Operators,
     GKVariable,
 )
+from ..carriers import get_carrier, list_carriers
 from .bf import CPLLConfigurationError, xilinx_bf
 from .sevenseries import SevenSeries as SSTransceiver
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
@@ -463,16 +464,13 @@ class xilinx(xilinx_bf, xilinx_draw):
             )
             # raise Exception(f"Unknown transceiver type {self.transceiver_type}")
 
-    _available_dev_kit_names = [
-        "zcu102",
-        "zc706",
-        "vcu118",
-        "adsy1100",
-        "vck190",
-    ]
+    _available_dev_kit_names = list_carriers(vendor="xilinx")
 
     def setup_by_dev_kit_name(self, name: str) -> None:
         """Configure object based on board name. Ex: zc706, zcu102.
+
+        The board values come from the carrier table in
+        :mod:`adijif.fpgas.carriers`.
 
         Args:
             name (str): Name of dev kit. Ex: zc706, zcu102
@@ -485,61 +483,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         if board_name not in self._available_dev_kit_names:
             raise Exception(f"No boardname found in library for {name}")
 
-        # Start each board setup from the device-family defaults. Some boards
-        # restrict these capabilities, but those restrictions must not leak
-        # into a repeated setup or a later selection of another board.
-        self._out_clk_selections = list(type(self)._out_clk_selections)
-        self._out_clk_select = list(type(self)._out_clk_select)
-
-        if board_name == "zc706":
-            self.transceiver_type = "GTXE2"
-            self.fpga_family = "Zynq"
-            self.fpga_package = "FF"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 670000000
-            self.max_serdes_lanes = 8
-            # default PROGDIV not available
-            o = self._out_clk_selections.copy()
-            del o[o.index("XCVR_PROGDIV_CLK")]
-            self._out_clk_selections = o
-            self._out_clk_select = o
-        elif board_name == "zcu102":
-            self.transceiver_type = "GTHE4"
-            self.fpga_family = "Zynq"
-            self.fpga_package = "FF"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 820000000
-            self.max_serdes_lanes = 8
-        elif board_name == "vcu118":
-            # XCVU9P-L2FLGA2104
-            self.transceiver_type = "GTYE4"
-            self.fpga_family = "Virtex"
-            self.fpga_package = "FL"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 820000000
-            self.max_serdes_lanes = 24
-        elif board_name == "adsy1100":
-            # ADI VPX Module
-            # VU11P: xcvu11p-flgb2104-2-i
-            self.transceiver_type = "GTYE4"
-            self.fpga_family = "Virtex"
-            self.fpga_package = "FL"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000  # NEED TO VERIFY
-            self.ref_clock_max = 820000000  # NEED TO VERIFY
-            self.max_serdes_lanes = 24  # Connected to AD9084
-        elif board_name == "vck190":
-            # XCVC1902-2VSVA2197E (Versal Premium)
-            self.transceiver_type = "GTYE5"
-            self.fpga_family = "Versal"
-            self.fpga_package = "SV"  # VSVA package
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 875000000  # Higher than Gen 4's 820 MHz
-            self.max_serdes_lanes = 12  # Limited by pinout on eval board
+        get_carrier(board_name).apply(self)
         self.name = name
 
     def determine_pll(self, bit_clock: int, fpga_ref_clock: int) -> Dict:
