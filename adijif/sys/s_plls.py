@@ -125,6 +125,9 @@ class SystemPLL:
                     )
                 )
                 clock_names.append(f"{name}_fpga_ref_clk")
+                self._clock_solution_names[f"{name}_fpga_ref_clk"] = (
+                    f"{self.fpga.name}_{name}_ref_clk"
+                )
                 # sys_refs.append(config[name + "_fpga_ref_clk"])
 
                 if need_separate_link_clock:
@@ -134,6 +137,9 @@ class SystemPLL:
                         )
                     )
                     clock_names.append(f"{name}_fpga_device_clk")
+                    self._clock_solution_names[f"{name}_fpga_device_clk"] = (
+                        f"{self.fpga.name}_{name}_device_clk"
+                    )
 
         else:
             config[f"{conv.name}_fpga_ref_clk"] = (
@@ -142,6 +148,9 @@ class SystemPLL:
                 )
             )
             clock_names.append(f"{conv.name}_fpga_ref_clk")
+            self._clock_solution_names[f"{conv.name}_fpga_ref_clk"] = (
+                f"{self.fpga.name}_{conv.name}_ref_clk"
+            )
             # sys_refs.append(config[f"{conv.name}_fpga_ref_clk"])
 
             if need_separate_link_clock:
@@ -151,6 +160,9 @@ class SystemPLL:
                     )
                 )
                 clock_names.append(f"{conv.name}_fpga_device_clk")
+                self._clock_solution_names[f"{conv.name}_fpga_device_clk"] = (
+                    f"{self.fpga.name}_{conv.name}_device_clk"
+                )
 
         return config, clock_names
 

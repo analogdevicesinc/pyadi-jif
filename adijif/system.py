@@ -25,8 +25,14 @@ from adijif.converters.converter import converter as convc
 from adijif.optimization import Objective, apply_objectives, collect_objectives
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
-from adijif.sys.clocks_bundle import ClocksBundle
+from adijif.sys.clocks_bundle import ClockConstraint, ClocksBundle
 from adijif.sys.s_plls import SystemPLL
+from adijif.sys.verification import (
+    DEFAULT_CHECKS,
+    SolutionCheck,
+    SolutionVerificationError,
+    Violation,
+)
 from adijif.system_draw import system_draw as system_draw
 from adijif.types import arb_source as arb_sourcec
 from adijif.types import range as rangec
@@ -50,6 +56,14 @@ class system(SystemPLL, system_draw):
     Debug_Solver = False
     solver = "CPLEX"
     _solution = None
+
+    strict_clock_constraints = False
+    """Raise when a clock-constraint dict passed to :meth:`solve` or
+    :meth:`initialize` holds a key that names no clock or a value that is
+    not a rate. Off by default: such entries are reported with ``print`` and
+    skipped. When on, the names a solution uses for the FPGA clocks (e.g.
+    ``zcu102_adc_ref_clk``) are accepted as well, so the ``output_clocks`` of
+    an earlier solve can be passed back in."""
 
     _plls = []
     _initialized = False
@@ -164,6 +178,48 @@ class system(SystemPLL, system_draw):
         self._solution = None
         self._initialized = False
         self._last_clocks = None
+        # Constraints on clocks belong to the system: keep them for the next
+        # model, apart from the ones that only make sense in the old one.
+        self._clock_constraints = [
+            record for record in self._clock_constraints if record.persistent
+        ]
+        for record in self._clock_constraints:
+            record.applied = []
+
+    def clear_clock_constraints(self) -> None:
+        """Remove every clock constraint added through a clocks bundle.
+
+        Covers constraints added with :meth:`ClocksBundle.constrain` and
+        the ones passed as ``out_clock_constraints``. Constraints written
+        to ``self.model`` directly are not tracked and stay.
+        """
+        if self._last_clocks is not None:
+            self._last_clocks.clear_constraints()
+        self._clock_constraints = []
+
+    def verify_solution(self, config: Dict) -> None:
+        """Check a solved configuration against the rules it has to obey.
+
+        Runs every check in ``solution_checks`` on the values in
+        ``config``. :meth:`do_solve` calls this on each result, because the
+        CPLEX engine can return a solution for a model that holds two
+        contradicting equalities on one clock. Set ``solution_checks`` to an
+        empty list to skip the checks, or append a callable
+        ``check(system, config) -> List[Violation]`` to add one.
+
+        Args:
+            config: Configuration as returned by :meth:`solve`.
+
+        Raises:
+            SolutionVerificationError: A returned value breaks a rule. The
+                message names each clock with the expected and the returned
+                rate.
+        """
+        violations: List[Violation] = []
+        for check in self.solution_checks:
+            violations.extend(check(self, config))
+        if violations:
+            raise SolutionVerificationError(violations)
 
     def __init__(
         self,
@@ -196,6 +252,9 @@ class system(SystemPLL, system_draw):
         self._initialized = False
         self._last_clocks = None
         self._user_objectives: List[Objective] = []
+        self._clock_constraints: List[ClockConstraint] = []
+        self._clock_solution_names: Dict[str, str] = {}
+        self.solution_checks: List[SolutionCheck] = list(DEFAULT_CHECKS)
 
         # Validate arb_source compatibility with solver
         if isinstance(vcxo, arb_sourcec) and self.solver == "gekko":
@@ -471,24 +530,57 @@ class system(SystemPLL, system_draw):
 
         Unknown clock names are skipped with a printed warning. Unknown value
         types are skipped with a printed warning. This preserves the
-        pre-existing behavior of the ``out_clock_constraints`` kwarg.
+        pre-existing behavior of the ``out_clock_constraints`` kwarg. With
+        ``strict_clock_constraints`` set, both raise instead, and a key may
+        also be the name a clock has in a solution's ``output_clocks``.
+
+        The constraints last as long as the solver model, as they always
+        did; use :meth:`ClocksBundle.constrain` for constraints that have to
+        outlive a model reset.
+
+        Args:
+            clocks: Clocks of the initialized system.
+            out_clock_constraints: Target rate per clock name.
+
+        Raises:
+            KeyError: Strict mode and a key names no clock.
+            ValueError: Strict mode and a value is not a rate, or a clock
+                already has a different equality.
         """
-        for occ in out_clock_constraints:
-            if occ in clocks.keys():
-                if isinstance(out_clock_constraints[occ], dict):
-                    d = out_clock_constraints[occ]
-                    if "rate" in d:
-                        self.clock._add_equation([clocks[occ] == d["rate"]])
-                    else:
-                        print(f"Input constraint {occ} ignored. Bad type")
-                elif type(out_clock_constraints[occ]) in [float, int]:
-                    self.clock._add_equation(
-                        [clocks[occ] == out_clock_constraints[occ]]
-                    )
-                else:
-                    print(f"Input constraint {occ} ignored. Bad type")
+        strict = self.strict_clock_constraints
+        rates: List[Tuple[str, Union[int, float]]] = []
+        for occ, value in out_clock_constraints.items():
+            if strict:
+                try:
+                    name = clocks.resolve_name(occ)
+                except KeyError:
+                    raise KeyError(
+                        f"Unknown clock name '{occ}' in clock constraints. "
+                        f"Valid names: {clocks.valid_names()}"
+                    ) from None
+            elif occ in clocks.keys():
+                name = occ
             else:
                 print(f"Input constraint {occ} not used")
+                continue
+
+            if isinstance(value, dict) and "rate" in value:
+                rate = value["rate"]
+            elif type(value) in [float, int]:
+                rate = value
+            elif strict:
+                raise ValueError(
+                    f"Clock constraint for '{occ}' must be a rate or a dict "
+                    f"with a 'rate' key, got {value!r}"
+                )
+            else:
+                print(f"Input constraint {occ} ignored. Bad type")
+                continue
+            rates.append((name, rate))
+
+        # Nothing is added when strict mode rejects an entry
+        for name, rate in rates:
+            clocks.constrain(name, equal_to=rate, persistent=False)
 
     def _invalidate_changed_converter_configuration(self) -> None:
         """Rebuild for converters that explicitly track editable profile state."""
@@ -564,6 +656,7 @@ class system(SystemPLL, system_draw):
 
         clock_names: List[str] = []
         config = {}
+        self._clock_solution_names = {}
         if self.enable_converter_clocks:
             convs: List[convc] = (
                 self.converter
@@ -753,14 +846,25 @@ class system(SystemPLL, system_draw):
 
             apply_objectives(self.model, self.solver, collect_objectives(self))
 
-        clocks = ClocksBundle(config, owner=self)
+        clocks = ClocksBundle(
+            config, owner=self, solution_names=self._clock_solution_names
+        )
+
+        # Constraints added through an earlier bundle outlive a model reset
+        try:
+            clocks._restore()
+        except KeyError:
+            # Leave an unwired model behind, not a half-wired one
+            self._model_reset()
+            raise
+
+        self._last_clocks = clocks
+        self._initialized = True
 
         # Add user explicit constraints
         if out_clock_constraints:
             self._apply_out_clock_constraints(clocks, out_clock_constraints)
 
-        self._last_clocks = clocks
-        self._initialized = True
         return clocks
 
     def do_solve(self) -> Dict:
@@ -771,6 +875,8 @@ class system(SystemPLL, system_draw):
 
         Raises:
             Exception: Solver invalid
+            SolutionVerificationError: The returned solution breaks a clock
+                rule; raised by :meth:`verify_solution`.
         """
         # Call solvers
         if self.solver == "gekko":
@@ -780,8 +886,10 @@ class system(SystemPLL, system_draw):
         else:
             raise Exception("Unknown solver {}".format(self.solver))
 
-        # Organize data
-        return self._get_configs()
+        # Organize data, then make sure the engine kept to the rules
+        config = self._get_configs()
+        self.verify_solution(config)
+        return config
 
     def determine_clocks(self) -> List:
         """Defined clocking requirements and search over all possible dividers.

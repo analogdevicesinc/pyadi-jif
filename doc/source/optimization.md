@@ -110,6 +110,33 @@ and `{converter}_fpga_device_clk`.
 For shapes not covered by these helpers, index the bundle directly and
 add an expression to `sys.model` using the solver's native API.
 
+### What happens to a constraint after it is added
+
+- **It stays with the system.** A constraint added with `constrain` is added
+  again when the solver model is rebuilt (after a PLL is added or a converter
+  profile changes). `sys.clear_clock_constraints()` removes them all. Rates
+  passed as `sys.solve({...})` last only as long as the current model.
+- **One equality per clock.** A second `equal_to` with a different rate on
+  the same clock raises `ValueError`; pass `replace=True` to swap the earlier
+  constraints on that clock for the new ones.
+- **Every solve is checked.** After the solver returns, the rates in the
+  result are compared with your constraints, with the clock chip's own
+  arithmetic, and with the FPGA reference rules (`ref_clock_constraint` and
+  the reported `out_clk_select`). A result that breaks one of them raises
+  `adijif.SolutionVerificationError`, which names the clock, the expected
+  rate and the returned rate. The usual cause is a pin that contradicts a
+  built-in rule: with the default `sys.fpga.ref_clock_constraint =
+  "CORE_CLOCK"` the FPGA reference must be the lane rate / 40 (or / 66), so
+  set it to `"Unconstrained"` before pinning the reference to another rate.
+  The checks are the callables in `sys.solution_checks`.
+- **Names from a solution work too.** A solve reports the FPGA clocks as
+  `{fpga}_{converter}_ref_clk` and `{fpga}_{converter}_device_clk`.
+  `constrain` accepts those names, and `clocks.solution_name(name)` gives the
+  reported name of a clock. To pass the `output_clocks` of an earlier solve
+  back into `sys.solve(...)`, set `sys.strict_clock_constraints = True`: every
+  key must then name a clock, and an unknown key raises `KeyError` with the
+  valid names instead of being printed and skipped.
+
 ## Step 3: Inspect active objectives
 
 Constraints rule out invalid configurations; *objectives* rank the
