@@ -625,6 +625,12 @@ class system(SystemPLL, system_draw):
         from the first call is returned. Use :meth:`solve` instead if you
         want a single end-to-end call.
 
+        When the wiring raises, for example on an FPGA setting the board
+        cannot do, the model is reset before the error is passed on. The
+        system is then as it was before the call: correct the setting and
+        solve again on the same object. Persistent clock constraints stay,
+        as for any reset.
+
         Args:
             out_clock_constraints: Dict of exact target rates of generated
                 clocks. Must be dict of values or dict of dicts that contain
@@ -645,6 +651,36 @@ class system(SystemPLL, system_draw):
                 )
             return self._last_clocks
 
+        try:
+            clocks = self._wire_model()
+        except Exception:
+            # Leave an unwired model behind, not a half-wired one: wiring
+            # it a second time would fail on the variables already in it
+            self._model_reset()
+            raise
+
+        self._last_clocks = clocks
+        self._initialized = True
+
+        # Add user explicit constraints
+        if out_clock_constraints:
+            self._apply_out_clock_constraints(clocks, out_clock_constraints)
+
+        return clocks
+
+    def _wire_model(self) -> ClocksBundle:
+        """Write the constraints of every component into the solver model.
+
+        The model is half wired when this raises; :meth:`initialize` resets
+        it then.
+
+        Returns:
+            ClocksBundle: Clocks that flow between the components, with the
+            persistent constraints of an earlier model applied.
+
+        Raises:
+            Exception: FPGA and Converter disabled
+        """
         if not self.enable_converter_clocks and not self.enable_fpga_clocks:
             raise Exception("Converter and/or FPGA clocks must be enabled")
 
@@ -674,11 +710,9 @@ class system(SystemPLL, system_draw):
                 else [self.converter]
             )
 
-            # Setup clock chip
-            self.clock.setup_constraints(self.vcxo)
-
             # A per-converter FPGA setting keyed by anything but a link of
-            # this system would be ignored by every link
+            # this system would be ignored by every link. Checked before
+            # anything is written to the model.
             links: List[convc] = []
             for conv in convs:
                 if conv._nested:
@@ -686,6 +720,9 @@ class system(SystemPLL, system_draw):
                 else:
                     links.append(conv)
             self.fpga._check_link_settings(links)
+
+            # Setup clock chip
+            self.clock.setup_constraints(self.vcxo)
 
             # Initialize loop variables for clock constraints
             self.fpga.configs = []  # reset
@@ -861,20 +898,7 @@ class system(SystemPLL, system_draw):
         )
 
         # Persistent constraints of an earlier bundle outlive a model reset
-        try:
-            clocks._restore()
-        except KeyError:
-            # Leave an unwired model behind, not a half-wired one
-            self._model_reset()
-            raise
-
-        self._last_clocks = clocks
-        self._initialized = True
-
-        # Add user explicit constraints
-        if out_clock_constraints:
-            self._apply_out_clock_constraints(clocks, out_clock_constraints)
-
+        clocks._restore()
         return clocks
 
     def do_solve(self) -> Dict:
