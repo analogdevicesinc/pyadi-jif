@@ -75,6 +75,9 @@ def _number(value: Any) -> Any:
     return value
 
 
+SOLVERS = ("CPLEX",)
+"""Solvers a board preset can be solved with."""
+
 NOT_SETTINGS = ("model", "solver", "name", "config")
 """Public attributes of a model that hold its machinery, not a setting."""
 
@@ -616,6 +619,40 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> list[str]:
     return pinned
 
 
+def _check_preset(preset: Any) -> None:
+    """Refuse anything that is not a preset.
+
+    Args:
+        preset: Argument of a function that takes a preset.
+
+    Raises:
+        TypeError: It is not a :class:`adijif.boards.types.Preset`.
+    """
+    if not isinstance(preset, Preset):
+        raise TypeError(
+            f"This function takes a Preset, not {type(preset).__name__}."
+            " get_preset and from_kuiper return one for a board of the"
+            " registry, and build and solve take the names"
+        )
+
+
+def _check_solver(solver: Any) -> None:
+    """Refuse a solver the board presets cannot be solved with.
+
+    Args:
+        solver: Solver name.
+
+    Raises:
+        ValueError: The name is not in :data:`SOLVERS`.
+    """
+    if solver not in SOLVERS:
+        raise ValueError(
+            f"Board presets cannot be solved with solver={solver!r}: the"
+            " FPGA transceiver models they use have no other form."
+            f" Choices: {', '.join(SOLVERS)}"
+        )
+
+
 def build_preset(
     preset: Preset,
     *,
@@ -638,13 +675,17 @@ def build_preset(
 
     Raises:
         BoardNotBuildable: The preset is blocked.
-        ValueError: Unknown pin level or override key, an override that
-            contradicts a pin, or board data the models reject.
+        TypeError: ``preset`` is not a preset, or ``overrides`` is not a
+            mapping.
+        ValueError: Unknown pin level, solver or override key, an override
+            that contradicts a pin, or board data the models reject.
     """
     from adijif.system import system as system_class
 
+    _check_preset(preset)
     if pin not in PINS:
         raise ValueError(f"Unknown pin {pin!r}. Choices: {', '.join(PINS)}")
+    _check_solver(solver)
     if preset.blockers or preset.design is None:
         blockers = preset.blockers or ("no design is entered",)
         raise BoardNotBuildable(preset.name, blockers)
@@ -751,8 +792,12 @@ def solve_upstream(preset: Preset, solver: str = "CPLEX") -> dict[str, Any]:
         dict[str, Any]: Configuration of each solved chip, by node name.
 
     Raises:
-        ValueError: A node states outputs and no reference rate.
+        TypeError: ``preset`` is not a preset.
+        ValueError: A node states outputs and no reference rate, or the
+            solver is unknown.
     """
+    _check_preset(preset)
+    _check_solver(solver)
     found = {}
     for node in preset.board.upstream:
         if not node.outputs:

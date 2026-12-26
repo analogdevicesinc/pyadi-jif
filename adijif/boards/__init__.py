@@ -53,9 +53,34 @@ from adijif.boards.types import (
 )
 
 __all__ = [
+    "DEFAULT_RELEASE",
+    "OVERRIDE_KEYS",
+    "TOLERANCE_HZ",
+    "BoardContext",
     "BoardNotBuildable",
+    "BoardSolution",
+    "BoardSpec",
+    "ClockNode",
+    "Conflict",
+    "ConverterSlot",
+    "Deviation",
+    "KuiperEntry",
+    "LinkSetup",
+    "PinnedSolveFailed",
+    "PllNode",
+    "Preset",
+    "ProfileRef",
+    "RefLink",
+    "RefOut",
+    "Reference",
     "ReferenceMismatch",
+    "ReferenceReport",
+    "ReportRow",
+    "SysrefPolicy",
+    "Val",
+    "Variant",
     "build",
+    "build_preset",
     "catalog",
     "check",
     "from_kuiper",
@@ -67,6 +92,8 @@ __all__ = [
     "reference",
     "register",
     "solve",
+    "solve_preset",
+    "solve_upstream",
 ]
 
 
@@ -86,6 +113,10 @@ def list_boards(
 
     Returns:
         list[str]: Board names.
+
+    Raises:
+        ValueError: No board has the carrier, the converter or the status
+            asked for. The message lists the choices.
     """
     return _registry.board_names(carrier, converter, status)
 
@@ -117,6 +148,11 @@ def list_presets(
 
     Returns:
         list[Preset]: Presets, the default variant of each carrier first.
+        Empty when the board is not on the carrier.
+
+    Raises:
+        ValueError: No board has the carrier. The message lists the
+            choices.
     """
     return _registry.presets(board, carrier, release)
 
@@ -188,12 +224,20 @@ def reference(
         Reference: Expected values with their sources.
 
     Raises:
-        BoardNotBuildable: No reference is entered for the preset.
+        BoardNotBuildable: The preset is an entry of the release and no
+            reference is entered for it yet.
+        ValueError: The preset is not an entry of the release, so there
+            is nothing it could be compared with.
     """
     preset = _registry.get_preset(board, carrier, variant, release)
+    if preset.entry is None:
+        raise ValueError(
+            f"{preset.name} is not an entry of {release}, so it has no"
+            " reference. boards.kuiper_entries() lists the entries"
+        )
     if preset.reference is None:
         blockers = preset.blockers or (
-            f"{preset.name} is not an entry of {release}",
+            f"no reference is entered for {preset.name}",
         )
         raise BoardNotBuildable(preset.name, blockers)
     return preset.reference
@@ -250,7 +294,11 @@ def solve_preset(preset: Preset, **build_kwargs: Any) -> BoardSolution:
         BoardSolution: The system, its configuration, the configuration
         of the upstream clock chips, and the report.
 
+    A board that is not in the registry is solved this way, from a preset
+    made with ``adijif.boards.registry.make_preset``.
+
     Raises:
+        TypeError: ``preset`` is not a preset.
         PinnedSolveFailed: The preset has no solution with the pins of its
             reference applied. The message lists them.
         ReferenceMismatch: An asserted value of the reference is not

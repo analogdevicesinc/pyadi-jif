@@ -11,7 +11,7 @@ import pytest
 
 import adijif
 from adijif import boards
-from adijif.boards import registry
+from adijif.boards import registry, types
 from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot
 
 from . import manifest
@@ -69,10 +69,35 @@ def test_public_names():
         "register",
         "BoardNotBuildable",
         "ReferenceMismatch",
+        # for a board of the user, which has no name in the registry
+        "build_preset",
+        "solve_preset",
+        "solve_upstream",
+        "PinnedSolveFailed",
+        "OVERRIDE_KEYS",
+        "TOLERANCE_HZ",
+        "DEFAULT_RELEASE",
     ):
         assert name in boards.__all__
         assert hasattr(boards, name)
     assert adijif.boards is boards
+
+
+def test_every_data_type_is_public():
+    # What a design or a release module is written with, and what a
+    # solve returns, can be imported from the package
+    declared = {
+        name
+        for name, item in vars(types).items()
+        if isinstance(item, type)
+        and item.__module__ == types.__name__
+        and not name.startswith("_")
+    }
+    assert declared <= set(boards.__all__), declared - set(boards.__all__)
+    assert sorted(boards.__all__) == sorted(set(boards.__all__))
+    namespace = {}
+    exec("from adijif.boards import *", namespace)  # noqa: S102
+    assert set(boards.__all__) <= set(namespace)
 
 
 def test_import_does_not_load_or_solve():
@@ -287,6 +312,27 @@ def test_list_boards_filters():
     versal = boards.list_boards(carrier="vck190")
     assert "ad9084_ebz" in versal and "daq2" not in versal
     assert boards.list_boards(carrier="socdk") == ["fmcomms8"]
+
+
+def test_an_unknown_filter_is_an_error_not_an_empty_list():
+    with pytest.raises(ValueError, match="Unknown carrier 'bogus'") as info:
+        boards.list_boards(carrier="bogus")
+    assert "zcu102" in str(info.value) and "socdk" in str(info.value)
+    with pytest.raises(ValueError, match="Unknown carrier 'bogus'"):
+        boards.list_presets(carrier="bogus")
+    with pytest.raises(ValueError, match="Unknown carrier 'bogus'"):
+        boards.list_presets("daq2", carrier="bogus")
+    with pytest.raises(ValueError, match="Unknown converter 'bogus'") as info:
+        boards.list_boards(converter="bogus")
+    assert "ad9680" in str(info.value)
+    with pytest.raises(ValueError, match="Unknown status 'bogus'"):
+        boards.list_boards(status="bogus")
+    # A carrier that exists and that the board is not on is no error
+    assert boards.list_presets("daq2", carrier="vck190") == []
+    assert boards.list_boards(carrier="ZCU-102", converter="AD9680") == [
+        "daq2",
+        "daq3",
+    ]
 
 
 def test_list_presets():

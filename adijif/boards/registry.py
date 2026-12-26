@@ -712,6 +712,57 @@ def from_kuiper(boot_dir: str, release: str = DEFAULT_RELEASE) -> Preset:
     )
 
 
+def carrier_names(release: str = DEFAULT_RELEASE) -> list[str]:
+    """Names a carrier filter accepts.
+
+    Args:
+        release: Release whose entries name carriers the Kuiper way.
+
+    Returns:
+        list[str]: The adijif and the Kuiper name of every carrier a board
+        is on, sorted.
+    """
+    load()
+    names: set[str] = set()
+    for spec in _BOARDS.values():
+        names.update(spec.carriers)
+        for entry in _board_entries(spec, release):
+            names.update((entry.carrier, entry.kuiper_carrier))
+    return sorted(names)
+
+
+def converter_parts() -> list[str]:
+    """Names a converter filter accepts.
+
+    Returns:
+        list[str]: The converter parts of every board and variant, sorted.
+    """
+    load()
+    parts: set[str] = set()
+    for spec in _BOARDS.values():
+        parts.update(slot.part for slot in spec.converters)
+        for variants in spec.carriers.values():
+            for variant in variants:
+                parts.update(slot.part for slot in variant.converters or ())
+    return sorted(parts)
+
+
+def _known(what: str, name: str, names: list[str]) -> None:
+    """Refuse a filter value that no board has.
+
+    Args:
+        what: ``"carrier"`` or ``"converter"``.
+        name: Value of the filter.
+        names: Values that exist.
+
+    Raises:
+        ValueError: ``name`` is none of ``names``. Case and punctuation do
+            not matter.
+    """
+    if normalize(name) not in {normalize(item) for item in names}:
+        raise ValueError(f"Unknown {what} {name!r}. Choices: {_choices(names)}")
+
+
 def presets(
     board: str | None = None,
     carrier: str | None = None,
@@ -733,6 +784,8 @@ def presets(
     load()
     resolve = release or DEFAULT_RELEASE
     entries(resolve)
+    if carrier:
+        _known("carrier", carrier, carrier_names(resolve))
     specs = [get_board(board)] if board else list(_BOARDS.values())
     found = []
     for spec in specs:
@@ -767,13 +820,16 @@ def board_names(
         list[str]: Names in registration order.
 
     Raises:
-        ValueError: Unknown status.
+        ValueError: Unknown status, or a carrier or converter that no
+            board has.
     """
     load()
     if status is not None and status not in STATUSES:
         raise ValueError(
             f"Unknown status {status!r}. Choices: {_choices(STATUSES)}"
         )
+    if converter:
+        _known("converter", converter, converter_parts())
     names = []
     for spec in _BOARDS.values():
         found = presets(spec.name, carrier)

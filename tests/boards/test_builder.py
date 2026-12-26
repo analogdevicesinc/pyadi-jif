@@ -135,6 +135,46 @@ def test_a_free_solve_can_be_brought_to_the_shipped_clocks():
     assert {row.verdict for row in report.rows} == {"match", "reported"}
 
 
+def test_the_solver_is_checked_when_the_system_is_built():
+    # Every carrier is a Xilinx one, whose transceiver model is solved
+    # with CPLEX only
+    for solver in ("gekko", "cplex", None):
+        with pytest.raises(ValueError, match="Choices: CPLEX") as info:
+            boards.build("daq2", "zcu102", solver=solver)
+        assert repr(solver) in str(info.value)
+    with pytest.raises(ValueError, match="Choices: CPLEX"):
+        boards.solve("daq2", "zc706", pin="topology", solver="gekko")
+    with pytest.raises(ValueError, match="Choices: CPLEX"):
+        boards.solve_upstream(synthetic.bench_mxfe(), solver="gekko")
+
+
+def test_a_preset_is_what_is_built():
+    for call in (boards.build_preset, boards.solve_preset):
+        with pytest.raises(TypeError, match="takes a Preset") as info:
+            call(None)
+        assert "get_preset" in str(info.value)
+        with pytest.raises(TypeError, match="takes a Preset, not str"):
+            call("daq2")
+
+
+def test_reference_of_a_preset_that_is_no_entry():
+    # Not blocked: it is ready and can be built. It has no reference
+    # because no release ships it.
+    preset = synthetic.bench_mxfe()
+    assert preset.status == "ready" and preset.entry is None
+    spec = preset.board
+    boards.register(spec)
+    try:
+        with pytest.raises(ValueError) as info:
+            boards.reference(spec.name, "zcu102")
+        text = str(info.value)
+        assert "is not an entry of kuiper_2026_r1" in text
+        assert "blocked" not in text
+        assert not isinstance(info.value, boards.BoardNotBuildable)
+    finally:
+        registry._reset()
+
+
 def test_unknown_pin_lists_the_choices():
     with pytest.raises(ValueError, match="Choices: reference, topology"):
         boards.build("daq2", "zcu102", pin="strict")
