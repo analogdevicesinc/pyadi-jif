@@ -68,16 +68,16 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._use_gearbox = {}
         self._sps = {}
 
+    force_separate_device_clock: bool = False
     """Force generation of separate device clock from the clock chip. In many
     cases, the ref clock and device clock can be the same."""
-    force_separate_device_clock: bool = False
 
+    _ref_clock_constraint = "CORE_CLOCK"
     """Constrain reference clock to be specific values. Options:
     - CORE_CLOCK: Make reference clock the same as the core clock (LR/40 or LR/66)
     - CORE_CLOCK_DIV2: Make reference clock the same as the core clock divided by 2
     - Unconstrained: No constraints on reference clock. Simply meet PLL constraints
     """
-    _ref_clock_constraint = "CORE_CLOCK"
 
     max_serdes_lanes = 24
 
@@ -213,26 +213,29 @@ class xilinx(xilinx_bf, xilinx_draw):
         "XCVR_QPLL0",
         "XCVR_QPLL1",
     ]
+    """Names of the transceiver PLLs that sys_clk_select accepts."""
+
+    _sys_clk_select_aliases = {"XCVR_QPLL": "XCVR_QPLL0"}
     """Other spellings sys_clk_select accepts. XCVR_QPLL is the device tree
     (adxcvr) name of QPLL0."""
-    _sys_clk_select_aliases = {"XCVR_QPLL": "XCVR_QPLL0"}
 
     _sys_clk_select_versal = ("XCVR_RPLL", "XCVR_LCPLL")
     """Names a solve reports for the PLLs of a Versal transceiver.
     sys_clk_select does not take them yet."""
 
-    """Transceiver PLL behind each sys_clk_select name, spelled as in the
-    force_<pll> flags and in the reported PLL type."""
     _sys_clk_select_plls = {
         "XCVR_CPLL": "cpll",
         "XCVR_QPLL0": "qpll",
         "XCVR_QPLL1": "qpll1",
     }
+    """Transceiver PLL behind each sys_clk_select name, spelled as in the
+    force_<pll> flags and in the reported PLL type."""
+
     _sys_clk_select = None
 
+    _qpll_clkout_rates = {1: "FULL", 2: "HALF"}
     """QPLL_CLKOUTRATE values qpll_clkout_rate accepts, with the spelling
     of the QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE attribute."""
-    _qpll_clkout_rates = {1: "FULL", 2: "HALF"}
 
     _out_clk_selections = [
         # "XCVR_OUTCLK_PCS",
@@ -249,30 +252,28 @@ class xilinx(xilinx_bf, xilinx_draw):
         "XCVR_PROGDIV_CLK",
     ]
 
+    force_qpll = False
     """ Force use of QPLL for transceiver source.
         Like force_qpll1 and force_cpll: True for every link, or a dict
         {converter: bool} keyed by the converter object of each link """
-    force_qpll = False
 
-    """ Force use of QPLL1 for transceiver source (GTHE3,GTHE4,GTYE4)"""
     force_qpll1 = False
+    """ Force use of QPLL1 for transceiver source (GTHE3,GTHE4,GTYE4)"""
 
-    """ Force use of CPLL for transceiver source """
     force_cpll = False
+    """ Force use of CPLL for transceiver source """
 
+    disable_qpll1 = False
     """ Keep QPLL1 out of the PLLs the solver may choose (GTHE3,GTHE4,GTYE4).
         ADI HDL designs wire only QPLL0 on several boards. True for every
         link, or a dict {converter: bool} like the force_* flags """
-    disable_qpll1 = False
 
+    _qpll_clkout_rate = None
     """ QPLL output rate (QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE) of GTHE3,
         GTHE4, GTYE3 and GTYE4: 2 is HALF, 1 is FULL, None (default) leaves
         the solver every rate the transceiver has. See the qpll_clkout_rate
         property """
-    _qpll_clkout_rate = None
 
-    """ Settings that take a {converter: value} dict in which a link may be
-        left out. out_clk_select is not one: its dict names every link """
     _per_converter_settings = (
         "force_cpll",
         "force_qpll",
@@ -281,6 +282,8 @@ class xilinx(xilinx_bf, xilinx_draw):
         "sys_clk_select",
         "qpll_clkout_rate",
     )
+    """ Settings that take a {converter: value} dict in which a link may be
+        left out. out_clk_select is not one: its dict names every link """
 
     _model_settings = (
         # Set by setup_by_dev_kit_name
@@ -312,33 +315,37 @@ class xilinx(xilinx_bf, xilinx_draw):
     """Every setting that is read while the solver model is built, by the
     system (name, lane count, link keys) and by this class. A system
     rebuilds its model when one of them changes between two solves. A
-    setting the build starts to read has to be added here."""
+    setting the build starts to read has to be added here.
+    requires_separate_link_layer_out_clock is listed although the build
+    does not read it at present: the system asks for a separate link
+    layer output clock for every link."""
 
+    force_single_quad_tile = False
     """ Force all transceiver sources to be from a single PLL quad.
         This will try to leverage the output dividers of the PLLs
     """
-    force_single_quad_tile = False
 
+    request_device_clock = False
     """ Request that clock chip generated device clock
         device clock == LMFC/40
         NOTE: THIS IS NOT FPGA REF CLOCK
     """
-    request_device_clock = False
 
     _clock_names: List[str] = []
 
-    """When PROGDIV, this will be set to the value of the divider"""
     _used_progdiv = {}
+    """When PROGDIV, this will be set to the value of the divider"""
 
-    """FPGA target Fmax rate use to determine link layer output rate"""
     target_Fmax = 500e6
+    """FPGA target Fmax rate use to determine link layer output rate"""
 
-    """Device and reference clock relation"""
     _device_clock_and_ref_clock_relation_options = [
         "NA",
         "ref_clock_2x_device_clock",
         "ref_clock_eq_device_clock",
     ]
+    """Device and reference clock relation"""
+
     _device_clock_and_ref_clock_relation = "NA"
 
     @property
@@ -380,8 +387,8 @@ class xilinx(xilinx_bf, xilinx_draw):
     # """Require generation of separate clock specifically for link layer"""
     # requires_separate_link_layer_out_clock = True
 
-    """Require generation of separate core clock (LR/40 or LR/66)"""
     requires_core_clock_from_device_clock = False
+    """Require generation of separate core clock (LR/40 or LR/66)"""
 
     _device_clock_source_options = ["external", "link_clock", "ref_clock"]
     _device_clock_source = ["external"]

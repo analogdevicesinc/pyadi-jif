@@ -42,10 +42,10 @@ def _freeze_setting(value: Any) -> Any:
 class fpga(core, gekko_translation, metaclass=ABCMeta):
     """Parent metaclass for all FPGA classes."""
 
+    requires_separate_link_layer_out_clock: bool = False
     """Generate another clock for link layer output.
     This is used when the GEARBOX is enabled in HDL within link layer core.
     """
-    requires_separate_link_layer_out_clock: bool = False
 
     _model_settings: Tuple[str, ...] = ()
     """Names of the attributes that are read while the solver model is
