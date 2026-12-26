@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta content="Xilinx FPGA clocking model." name="description" />
+
+    <title>FPGA Reference &#8212; pyadi-jif v0.1.8 documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=081d7bdb" />
+    <link rel="stylesheet" type="text/css" href="../../_static/css/style.css?v=632a43e7" />
+    <script async="async" src="../../_static/app.umd.js?v=6d6e615b"></script>
+    <link rel="icon" href="../../_static/favicon.png"/>
+    <link rel="index" title="Index" href="../../genindex/" />
+    <link rel="search" title="Search" href="../../search/" />
+    <link rel="next" title="JESD204 Reference" href="../jesd/" />
+    <link rel="prev" title="PLLs Reference" href="../plls/" />
+   
+  
+  
+  
+  <meta name="repository" content="pyadi-jif">
+  <meta name="version" content="">
+  
+    <meta name="page_source_suffix" content=".md">
+  
+  
+  
+
+
+<style>
+  body {
+    
+  }
+
+  body.dark {
+    
+  }
+
+  @media (prefers-color-scheme: dark) {
+    body:not(.light) {
+      
+    }
+  }
+</style>
+  </head>
+  
+    <body>
+  
+  <input type="checkbox" id="input-show-toc">
+  <input type="checkbox" id="input-show-localtoc">
+  <input type="checkbox" id="input-show-repotoc">
+
+  
+  <div class="search-area">
+    <form action="" method="get">
+      <input type="text" name="q" aria-labelledby="search-documentation" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" role="search" placeholder="Search"/>
+      <button class="icon"></button>
+    </form>
+  </div>
+  
+
+  <header>
+    <div id="left">
+      <label id="show-sidebar" class="icon" for="input-show-toc" title="Show/hide index"></label>
+    </div>
+    <div id="right">
+      <span>
+        <a id="logo-org" href="https://developer.analog.com/" aria-label="Analog Devices Inc. landing page"></a>
+        <div class="vertical-divider"></div>
+        
+        <label id="show-repotoc" for="input-show-repotoc" title="Show/hide docs">Documentation</label>
+        
+        <a id="logo" href="../../">
+          <div>pyadi-jif</div>
+        </a>
+      </span>
+      <span class="reverse">
+        <label id="show-localtoc" class="icon" for="input-show-localtoc" title="Show/hide contents"></label>
+      </span>
+    </div>
+  </header>
+
+
+  <div class="repotoc-tree overlay">
+    <root>
+  <a href="../../index.html" class="current">pyadi-jif</a>
+</root>
+
+  </div>
+    <div class="localtoc">
+      <div class="tocwrapper">
+        <div class="header localtoc-header">
+          <a id="scroll-up" href="#top-anchor" title="Back to top"></a>
+        </div>
+        <nav>
+          <ul>
+<li><a class="reference internal" href="#">FPGA Reference</a><ul>
+<li><a class="reference internal" href="#amd-xilinx">AMD (Xilinx)</a><ul>
+<li><a class="reference internal" href="#xilinx-fpga-diagram">Xilinx FPGA diagram</a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx"><code class="docutils literal notranslate"><span class="pre">xilinx</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.determine_pll"><code class="docutils literal notranslate"><span class="pre">xilinx.determine_pll()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.device_clock_and_ref_clock_relation"><code class="docutils literal notranslate"><span class="pre">xilinx.device_clock_and_ref_clock_relation</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.device_clock_source"><code class="docutils literal notranslate"><span class="pre">xilinx.device_clock_source</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.disable_qpll1"><code class="docutils literal notranslate"><span class="pre">xilinx.disable_qpll1</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.force_cpll"><code class="docutils literal notranslate"><span class="pre">xilinx.force_cpll</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.force_qpll"><code class="docutils literal notranslate"><span class="pre">xilinx.force_qpll</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.force_qpll1"><code class="docutils literal notranslate"><span class="pre">xilinx.force_qpll1</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.force_separate_device_clock"><code class="docutils literal notranslate"><span class="pre">xilinx.force_separate_device_clock</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.force_single_quad_tile"><code class="docutils literal notranslate"><span class="pre">xilinx.force_single_quad_tile</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.fpga_generation"><code class="docutils literal notranslate"><span class="pre">xilinx.fpga_generation()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.get_config"><code class="docutils literal notranslate"><span class="pre">xilinx.get_config()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.get_required_clock_names"><code class="docutils literal notranslate"><span class="pre">xilinx.get_required_clock_names()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.get_required_clocks"><code class="docutils literal notranslate"><span class="pre">xilinx.get_required_clocks()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.max_lane_rate"><code class="docutils literal notranslate"><span class="pre">xilinx.max_lane_rate</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.out_clk_select"><code class="docutils literal notranslate"><span class="pre">xilinx.out_clk_select</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.qpll_clkout_rate"><code class="docutils literal notranslate"><span class="pre">xilinx.qpll_clkout_rate</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.ref_clock_constraint"><code class="docutils literal notranslate"><span class="pre">xilinx.ref_clock_constraint</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.request_device_clock"><code class="docutils literal notranslate"><span class="pre">xilinx.request_device_clock</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.requires_core_clock_from_device_clock"><code class="docutils literal notranslate"><span class="pre">xilinx.requires_core_clock_from_device_clock</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.setup_by_dev_kit_name"><code class="docutils literal notranslate"><span class="pre">xilinx.setup_by_dev_kit_name()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.sys_clk_select"><code class="docutils literal notranslate"><span class="pre">xilinx.sys_clk_select</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.sys_clk_selections"><code class="docutils literal notranslate"><span class="pre">xilinx.sys_clk_selections</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.target_Fmax"><code class="docutils literal notranslate"><span class="pre">xilinx.target_Fmax</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.trx_gen"><code class="docutils literal notranslate"><span class="pre">xilinx.trx_gen()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.xilinx.trx_variant"><code class="docutils literal notranslate"><span class="pre">xilinx.trx_variant()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#amd-xilinx-transceivers">AMD (Xilinx) Transceivers</a><ul>
+<li><a class="reference internal" href="#module-adijif.fpgas.xilinx.sevenseries">AMD (Xilinx) 7 Series Transceivers</a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL"><code class="docutils literal notranslate"><span class="pre">CPLL</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.D"><code class="docutils literal notranslate"><span class="pre">CPLL.D</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.M"><code class="docutils literal notranslate"><span class="pre">CPLL.M</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.N1"><code class="docutils literal notranslate"><span class="pre">CPLL.N1</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.N2"><code class="docutils literal notranslate"><span class="pre">CPLL.N2</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.add_constraints"><code class="docutils literal notranslate"><span class="pre">CPLL.add_constraints()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.get_config"><code class="docutils literal notranslate"><span class="pre">CPLL.get_config()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.vco_max"><code class="docutils literal notranslate"><span class="pre">CPLL.vco_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL.vco_min"><code class="docutils literal notranslate"><span class="pre">CPLL.vco_min</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL"><code class="docutils literal notranslate"><span class="pre">QPLL</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.D"><code class="docutils literal notranslate"><span class="pre">QPLL.D</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.M"><code class="docutils literal notranslate"><span class="pre">QPLL.M</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.N"><code class="docutils literal notranslate"><span class="pre">QPLL.N</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.add_constraints"><code class="docutils literal notranslate"><span class="pre">QPLL.add_constraints()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.get_config"><code class="docutils literal notranslate"><span class="pre">QPLL.get_config()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.vco_max"><code class="docutils literal notranslate"><span class="pre">QPLL.vco_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL.vco_min"><code class="docutils literal notranslate"><span class="pre">QPLL.vco_min</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries"><code class="docutils literal notranslate"><span class="pre">SevenSeries</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries.add_constraints"><code class="docutils literal notranslate"><span class="pre">SevenSeries.add_constraints()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries.add_plls"><code class="docutils literal notranslate"><span class="pre">SevenSeries.add_plls()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries.get_config"><code class="docutils literal notranslate"><span class="pre">SevenSeries.get_config()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#module-adijif.fpgas.xilinx.ultrascaleplus">AMD (Xilinx) UltraScale+ Transceivers</a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.CPLL"><code class="docutils literal notranslate"><span class="pre">CPLL</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.CPLL.vco_max"><code class="docutils literal notranslate"><span class="pre">CPLL.vco_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.CPLL.vco_min"><code class="docutils literal notranslate"><span class="pre">CPLL.vco_min</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL"><code class="docutils literal notranslate"><span class="pre">QPLL</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.QPLL_CLKOUTRATE"><code class="docutils literal notranslate"><span class="pre">QPLL.QPLL_CLKOUTRATE</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.QPLL_CLKOUTRATE_available"><code class="docutils literal notranslate"><span class="pre">QPLL.QPLL_CLKOUTRATE_available</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMDATA_max"><code class="docutils literal notranslate"><span class="pre">QPLL.SDMDATA_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMDATA_min"><code class="docutils literal notranslate"><span class="pre">QPLL.SDMDATA_min</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMWIDTH"><code class="docutils literal notranslate"><span class="pre">QPLL.SDMWIDTH</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.add_constraints"><code class="docutils literal notranslate"><span class="pre">QPLL.add_constraints()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.get_config"><code class="docutils literal notranslate"><span class="pre">QPLL.get_config()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.vco_max"><code class="docutils literal notranslate"><span class="pre">QPLL.vco_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.vco_min"><code class="docutils literal notranslate"><span class="pre">QPLL.vco_min</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL1"><code class="docutils literal notranslate"><span class="pre">QPLL1</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL1.vco_max"><code class="docutils literal notranslate"><span class="pre">QPLL1.vco_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL1.vco_min"><code class="docutils literal notranslate"><span class="pre">QPLL1.vco_min</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus"><code class="docutils literal notranslate"><span class="pre">UltraScalePlus</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.add_constraints"><code class="docutils literal notranslate"><span class="pre">UltraScalePlus.add_constraints()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.add_plls"><code class="docutils literal notranslate"><span class="pre">UltraScalePlus.add_plls()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.get_config"><code class="docutils literal notranslate"><span class="pre">UltraScalePlus.get_config()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#carrier-boards">Carrier boards</a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.CARRIERS"><code class="docutils literal notranslate"><span class="pre">CARRIERS</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier"><code class="docutils literal notranslate"><span class="pre">Carrier</span></code></a><ul>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.apply"><code class="docutils literal notranslate"><span class="pre">Carrier.apply()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.fpga_family"><code class="docutils literal notranslate"><span class="pre">Carrier.fpga_family</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.fpga_model"><code class="docutils literal notranslate"><span class="pre">Carrier.fpga_model</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.fpga_package"><code class="docutils literal notranslate"><span class="pre">Carrier.fpga_package</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.kuiper_names"><code class="docutils literal notranslate"><span class="pre">Carrier.kuiper_names</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.max_serdes_lanes"><code class="docutils literal notranslate"><span class="pre">Carrier.max_serdes_lanes</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.name"><code class="docutils literal notranslate"><span class="pre">Carrier.name</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.notes"><code class="docutils literal notranslate"><span class="pre">Carrier.notes</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.out_clk_exclude"><code class="docutils literal notranslate"><span class="pre">Carrier.out_clk_exclude</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.ref_clock_max"><code class="docutils literal notranslate"><span class="pre">Carrier.ref_clock_max</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.ref_clock_min"><code class="docutils literal notranslate"><span class="pre">Carrier.ref_clock_min</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.speed_grade"><code class="docutils literal notranslate"><span class="pre">Carrier.speed_grade</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.transceiver_type"><code class="docutils literal notranslate"><span class="pre">Carrier.transceiver_type</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.vendor"><code class="docutils literal notranslate"><span class="pre">Carrier.vendor</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.Carrier.verified"><code class="docutils literal notranslate"><span class="pre">Carrier.verified</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.get_carrier"><code class="docutils literal notranslate"><span class="pre">get_carrier()</span></code></a></li>
+<li><a class="reference internal" href="#adijif.fpgas.carriers.list_carriers"><code class="docutils literal notranslate"><span class="pre">list_carriers()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+        </nav>
+      </div>
+    </div>
+
+  
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+    <a id="logo" href="../../">
+      <img class="only-light" src="../../_static/logos/PyADI-JIF_logo_cropped.png"/>
+      <img class="only-dark" src="../../_static/logos/PyADI-JIF_logo_w_cropped.png"/>
+    </a><input id="input-switch-toc" type="checkbox">
+<label id="show-repotoc" for="input-switch-toc">
+All content
+</label>
+<label id="show-toc" for="input-switch-toc">
+Content on this topic
+</label>
+<div class="repotoc-tree">
+  <root>
+  <a href="../../index.html" class="current">pyadi-jif</a>
+</root>
+
+</div>
+<div class="toc-tree">
+  <p class="caption" role="heading">
+  <span class="caption-text">User Guide &amp; Workflows</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../install/">Installing PyADI-JIF</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../tools_quickstart/">JIF Tools Quick Start Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../tools/">JIF Tools Explorer</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../flow/">Usage Flows</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">AI &amp; Automation</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../local_agent_cli/">Local agent CLI</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../mcp_server/">pyadi-jif MCP Server</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Advanced Use Cases</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../optimization/">Constraints and Optimization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../jif_dt/">Export solved configurations to pyadi-dt</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../draw/">Drawings</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Hardware Models &amp; Parameters</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../converters/">Data converters</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../converter_profiles/">Using externally generated converter profiles</a></li>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-1" id="toctree-collapse-1"/><div class="collapse"><a class="reference internal" href="../../clocking/">Clocking</a><label for="toctree-collapse-1"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/clock_chips/">Clock Chip Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/plls/">PLL Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/external_sysref/">External SYSREF Usage</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/adf4030_architecture/">ADF4030 Clock-Distribution Architectures</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-2" id="toctree-collapse-2"/><div class="collapse"><a class="reference internal" href="../../fpgas/">FPGAs</a><label for="toctree-collapse-2"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../fpgas/fpgas/">FPGA Configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../fpgas/fpga_internal/">FPGA Clocking</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../parts/">Supported Parts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../defs/">JESD204 Definitions</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Developer &amp; API Reference</span>
+</p>
+
+<ul class="current">
+<li class="toctree-l1 current"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-3" id="toctree-collapse-3" checked=""/><div class="collapse"><a class="reference internal" href="../">Reference APIs</a><label for="toctree-collapse-3"><div class="icon"></div></label></div><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="../converters/">Converter Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../adrv9042/">ADRV9042</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../clocks/">Clock Chip Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../plls/">PLLs Reference</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">FPGA Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../jesd/">JESD204 Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture_tools/">Architecture Tools Reference</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../developers/">Developer documentation</a></li>
+</ul>
+
+
+</div>
+        </div>
+      </div>
+
+  <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper" id="top-anchor">
+          <div class="body-header">
+  <nav class="breadcrumb"><ol><li><a href="../">Reference APIs</a></li></ol></nav>
+</div>
+          <div class="body" role="main">
+            
+  <section id="fpga-reference">
+<h1>FPGA Reference<a class="headerlink" href="#fpga-reference" title="Link to this heading"></a></h1>
+<section id="amd-xilinx">
+<h2>AMD (Xilinx)<a class="headerlink" href="#amd-xilinx" title="Link to this heading"></a></h2>
+<section id="xilinx-fpga-diagram">
+<h3>Xilinx FPGA diagram<a class="headerlink" href="#xilinx-fpga-diagram" title="Link to this heading"></a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">adijif</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jif</span>
+
+<span class="n">fpga</span> <span class="o">=</span> <span class="n">jif</span><span class="o">.</span><span class="n">xilinx</span><span class="p">()</span>
+<span class="n">fpga</span><span class="o">.</span><span class="n">setup_by_dev_kit_name</span><span class="p">(</span><span class="s2">"vcu118"</span><span class="p">)</span>
+
+<span class="n">dc</span> <span class="o">=</span> <span class="n">jif</span><span class="o">.</span><span class="n">ad9680</span><span class="p">()</span>
+
+<span class="n">fpga_ref</span> <span class="o">=</span> <span class="n">jif</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">arb_source</span><span class="p">(</span><span class="s2">"FPGA_REF"</span><span class="p">)</span>
+<span class="n">link_out_ref</span> <span class="o">=</span> <span class="n">jif</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">arb_source</span><span class="p">(</span><span class="s2">"LINK_OUT_REF"</span><span class="p">)</span>
+
+<span class="n">clocks</span> <span class="o">=</span> <span class="n">fpga</span><span class="o">.</span><span class="n">get_required_clocks</span><span class="p">(</span><span class="n">dc</span><span class="p">,</span> <span class="n">fpga_ref</span><span class="p">(</span><span class="n">fpga</span><span class="o">.</span><span class="n">model</span><span class="p">),</span> <span class="n">link_out_ref</span><span class="p">(</span><span class="n">fpga</span><span class="o">.</span><span class="n">model</span><span class="p">))</span>
+
+<span class="n">solution</span> <span class="o">=</span> <span class="n">fpga</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="n">LogVerbosity</span><span class="o">=</span><span class="s2">"Quiet"</span><span class="p">)</span>
+
+<span class="n">settings</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="n">clock_values</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="k">for</span> <span class="n">clk</span> <span class="ow">in</span> <span class="p">[</span><span class="n">fpga_ref</span><span class="p">,</span> <span class="n">link_out_ref</span><span class="p">]:</span>
+    <span class="n">clock_values</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">clk</span><span class="o">.</span><span class="n">get_config</span><span class="p">(</span><span class="n">solution</span><span class="p">))</span>
+<span class="n">settings</span><span class="p">[</span><span class="s2">"clocks"</span><span class="p">]</span> <span class="o">=</span> <span class="n">clock_values</span>
+<span class="n">settings</span><span class="p">[</span><span class="s2">"fpga"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fpga</span><span class="o">.</span><span class="n">get_config</span><span class="p">(</span><span class="n">dc</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"clocks"</span><span class="p">][</span><span class="s2">"FPGA_REF"</span><span class="p">],</span> <span class="n">solution</span><span class="p">)</span>
+
+<span class="n">image_data</span> <span class="o">=</span> <span class="n">fpga</span><span class="o">.</span><span class="n">draw</span><span class="p">(</span><span class="n">settings</span><span class="p">)</span>
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"xilinx_diagram.svg"</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">image_data</span><span class="p">)</span>
+</pre></div>
+</div>
+<figure class="align-default" id="xilinx-diagram">
+<a class="reference internal image-reference" href="../../_images/xilinx_diagram.svg"><img alt="../../_images/xilinx_diagram.svg" src="../../_images/xilinx_diagram.svg" style="width: 80%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">Xilinx FPGA clock tree (VCU118 with AD9680)</span><a class="headerlink" href="#xilinx-diagram" title="Link to this image"></a></p>
+</figcaption>
+</figure>
+<p id="module-adijif.fpgas.xilinx">Xilinx FPGA clocking model.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.</span></span><span class="sig-name descname"><span class="pre">xilinx</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx" title="Link to this definition"></a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">xilinx_bf</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">xilinx_draw</span></code></p>
+<p>Xilinx FPGA clocking model.</p>
+<p>This model captures different limitations of the Xilinx
+PLLs and interfaces used for JESD.</p>
+<p>Currently only Zynq 7000 devices have been fully tested.</p>
+<p>The transceiver PLL of each link is left to the solver unless it is
+pinned. All of these take one value for every link, or a dict keyed by
+the converter object of a link (<code class="docutils literal notranslate"><span class="pre">sys.converter</span></code>, or
+<code class="docutils literal notranslate"><span class="pre">sys.converter.adc</span></code> for a part with several links); links left out of
+a dict are not pinned, and a key that is not a link of the system is an
+error:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">force_cpll</span></code>, <code class="docutils literal notranslate"><span class="pre">force_qpll</span></code>, <code class="docutils literal notranslate"><span class="pre">force_qpll1</span></code>: use that PLL.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sys_clk_select</span></code>: the PLL, or list of PLLs to choose from, by name
+(“XCVR_CPLL”, “XCVR_QPLL0”, “XCVR_QPLL1”).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">disable_qpll1</span></code>: never use QPLL1. ADI HDL designs wire only QPLL0
+on several boards.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">qpll_clkout_rate</span></code> pins the output rate of the UltraScale and
+UltraScale+ QPLLs in the same way: 2 for HALF (lane rate = VCO / D, the
+rate ADI HDL designs are built with), 1 for FULL (GTY only). Unpinned,
+a GTY uses FULL only where HALF cannot make the lane rate.</p>
+<p><code class="docutils literal notranslate"><span class="pre">out_clk_select</span></code> pins the link clock mux in the same way, except that
+a dict has to name every link.</p>
+<p>The settings are read when a system builds its solver model. A system
+that is solved again after one of them changed builds the model again,
+so the change is applied and checked.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.determine_pll">
+<span class="sig-name descname"><span class="pre">determine_pll</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bit_clock</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref_clock</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.determine_pll" title="Link to this definition"></a></dt>
+<dd><p>Determine if configuration is possible with CPLL or QPLL.</p>
+<p>CPLL is checked first and will check QPLL if that case is
+invalid.</p>
+<p>This is only used for brute-force implementations.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>bit_clock (int): Equivalent to lane rate in bits/second
+fpga_ref_clock (int): System reference clock</p>
+</dd>
+<dt>Returns:</dt><dd><p>Dict: Dictionary of PLL configuration</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.device_clock_and_ref_clock_relation">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">device_clock_and_ref_clock_relation</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.device_clock_and_ref_clock_relation" title="Link to this definition"></a></dt>
+<dd><p>Get device clock and reference clock relation.</p>
+<p>Device clock and reference clock relation can be set to:
+- NA: No relation
+- ref_clock_2x_device_clock: Reference clock is 2x device clock
+- ref_clock_eq_device_clock: Reference clock is equal to device clock</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>str: Device clock and reference clock relation.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.device_clock_source">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">device_clock_source</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.device_clock_source" title="Link to this definition"></a></dt>
+<dd><p>Get device clock source.</p>
+<p>Device clock source can be set to:
+- external: External clock from clock chip
+- link_clock: Link layer clock is reused for as device clock
+- ref_clock: Reference clock is reused for device clock</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>str: Device clock source.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.disable_qpll1">
+<span class="sig-name descname"><span class="pre">disable_qpll1</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.disable_qpll1" title="Link to this definition"></a></dt>
+<dd><p>Keep QPLL1 out of the PLLs the solver may choose (GTHE3,GTHE4,GTYE4).
+ADI HDL designs wire only QPLL0 on several boards. True for every
+link, or a dict {converter: bool} like the force_* flags</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.force_cpll">
+<span class="sig-name descname"><span class="pre">force_cpll</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.force_cpll" title="Link to this definition"></a></dt>
+<dd><p>Force use of CPLL for transceiver source</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.force_qpll">
+<span class="sig-name descname"><span class="pre">force_qpll</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.force_qpll" title="Link to this definition"></a></dt>
+<dd><p>Force use of QPLL for transceiver source.
+Like force_qpll1 and force_cpll: True for every link, or a dict
+{converter: bool} keyed by the converter object of each link</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.force_qpll1">
+<span class="sig-name descname"><span class="pre">force_qpll1</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.force_qpll1" title="Link to this definition"></a></dt>
+<dd><p>Force use of QPLL1 for transceiver source (GTHE3,GTHE4,GTYE4)</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.force_separate_device_clock">
+<span class="sig-name descname"><span class="pre">force_separate_device_clock</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.force_separate_device_clock" title="Link to this definition"></a></dt>
+<dd><p>Force generation of separate device clock from the clock chip. In many
+cases, the ref clock and device clock can be the same.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.force_single_quad_tile">
+<span class="sig-name descname"><span class="pre">force_single_quad_tile</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.force_single_quad_tile" title="Link to this definition"></a></dt>
+<dd><p>Force all transceiver sources to be from a single PLL quad.
+This will try to leverage the output dividers of the PLLs</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.fpga_generation">
+<span class="sig-name descname"><span class="pre">fpga_generation</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.fpga_generation" title="Link to this definition"></a></dt>
+<dd><p>Get FPGA generation 7000, US, US+… based on transceiver type.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>str: FPGA generation</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unknown transceiver generation</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.get_config">
+<span class="sig-name descname"><span class="pre">get_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">solution</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoSolveResult</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Dict</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.get_config" title="Link to this definition"></a></dt>
+<dd><p>Extract configurations from solver results.</p>
+<p>Collect internal FPGA configuration and output clock definitions.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><dl class="simple">
+<dt>converter (conv): Converter object connected to FPGA who config is</dt><dd><p>collected</p>
+</dd>
+<dt>fpga_ref (int or float): Reference clock generated for FPGA for specific</dt><dd><p>converter</p>
+</dd>
+<dt>solution (CpoSolveResult): CPlex solution and only needed for CPlex</dt><dd><p>solver</p>
+</dd>
+</dl>
+</dd>
+<dt>Returns:</dt><dd><p>Dict: Dictionary of clocking rates and dividers for configuration.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Invalid PLL configuration.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.get_required_clock_names">
+<span class="sig-name descname"><span class="pre">get_required_clock_names</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.get_required_clock_names" title="Link to this definition"></a></dt>
+<dd><p>Get list of strings of names of requested clocks.</p>
+<p>This list of names is for the clocks defined by get_required_clocks</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>List[str]: List of strings of clock names in order</p>
+</dd>
+<dt>Raises:</dt><dd><dl class="simple">
+<dt>Exception: Clock have not been enumerated aka get_required_clocks not</dt><dd><p>not called yet.</p>
+</dd>
+</dl>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.get_required_clocks">
+<span class="sig-name descname"><span class="pre">get_required_clocks</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">CpoIntVar</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">link_out_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">CpoIntVar</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">List</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.get_required_clocks" title="Link to this definition"></a></dt>
+<dd><p>Get necessary clocks for QPLL/CPLL configuration.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><dl class="simple">
+<dt>converter (conv): Converter object of converter connected to</dt><dd><p>FPGA</p>
+</dd>
+<dt>fpga_ref (int, GKVariable, GK_Intermediate, GK_Operators, CpoIntVar):</dt><dd><p>Abstract or concrete reference to FPGA reference clock</p>
+</dd>
+<dt>link_out_ref (int or GKVariable): Reference clock generated for FPGA</dt><dd><p>link layer output, also called device clock</p>
+</dd>
+</dl>
+</dd>
+<dt>Returns:</dt><dd><p>List: List of solver variables and constraints</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: If solver is not valid
+Exception: Link layer out clock required</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.max_lane_rate">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">max_lane_rate</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.max_lane_rate" title="Link to this definition"></a></dt>
+<dd><p>Maximum serializer line rate for the configured transceiver type.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>float: Line-rate ceiling in bits/second.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: If the transceiver type has no known ceiling.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.out_clk_select">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">out_clk_select</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">converter</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.out_clk_select" title="Link to this definition"></a></dt>
+<dd><p>Get current PLL clock output mux options for link layer clock.</p>
+<p>Valid options are: “XCVR_REFCLK”, “XCVR_REFCLK_DIV2”, “XCVR_PROGDIV_CLK”
+If a list of these is provided, the solver will determine one to use.
+A dict {converter: name or list} sets this per link and has to name
+every link.</p>
+<p>The value reads back in the form it was set: a name set as a string
+is returned as that string, not as a one-item list. Each link
+treats a string as a list of one.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>str, list(str), dict: Mux selection for link layer clock.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.qpll_clkout_rate">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">qpll_clkout_rate</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">converter</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.qpll_clkout_rate" title="Link to this definition"></a></dt>
+<dd><p>Get the QPLL output rate of UltraScale/UltraScale+ transceivers.</p>
+<p>This is the QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE attribute of the
+GTHE3, GTHE4, GTYE3 and GTYE4 COMMON primitives. The value is the
+QPLL_CLKOUTRATE factor of the user guide equations (UG576 and UG578
+Table 2-13), which is also what the solved FPGA configuration
+reports as <code class="docutils literal notranslate"><span class="pre">clkout_rate</span></code>:</p>
+<ul class="simple">
+<li><p>2: HALF rate. The QPLL output is the VCO divided by two and
+lane rate = VCO / D. The only rate GTH transceivers have, and
+the rate ADI HDL builds GTHE4 and GTYE4 designs with.</p></li>
+<li><p>1: FULL rate. The QPLL output is the VCO itself and
+lane rate = 2 * VCO / D. GTY transceivers only; needed for lane
+rates above 16.375 Gbps. Pinned to FULL, every D is open.</p></li>
+<li><p>None (default): the solver chooses among the rates the
+transceiver has: HALF on GTH. On GTY, HALF wherever HALF can
+make the lane rate and FULL, with D = 1, where it cannot. FULL
+with a larger D is the same VCO as HALF with D / 2 and is
+reported as that, which is what the Linux driver programs.</p></li>
+<li><p>A list of rates: the solver chooses among them, in the same
+way. Rates the transceiver does not have are skipped.</p></li>
+<li><p>A dict {converter: any of the above}: per link, keyed by the
+converter object of the link. Links left out are not pinned.</p></li>
+</ul>
+<p>A rate that the transceiver does not have, or any rate on a
+transceiver without the setting (GTXE2, Versal), is an error when
+the model is built.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><dl class="simple">
+<dt>None, int, list(int), dict: QPLL output rate, in the form it</dt><dd><p>was set.</p>
+</dd>
+</dl>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.ref_clock_constraint">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">ref_clock_constraint</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.ref_clock_constraint" title="Link to this definition"></a></dt>
+<dd><p>Get reference clock constraint.</p>
+<p>Reference clock constraint can be set to:
+- CORE_CLOCK: Make reference clock the same as the core clock (LR/40 or LR/66)
+- CORE_CLOCK_DIV2: Make reference clock the same as the core clock divided by 2
+- Unconstrained: No constraints on reference clock. Simply meet PLL constraints</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>str: Reference clock constraint.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.request_device_clock">
+<span class="sig-name descname"><span class="pre">request_device_clock</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.request_device_clock" title="Link to this definition"></a></dt>
+<dd><p>Request that clock chip generated device clock
+device clock == LMFC/40
+NOTE: THIS IS NOT FPGA REF CLOCK</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.requires_core_clock_from_device_clock">
+<span class="sig-name descname"><span class="pre">requires_core_clock_from_device_clock</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.requires_core_clock_from_device_clock" title="Link to this definition"></a></dt>
+<dd><p>Require generation of separate core clock (LR/40 or LR/66)</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.setup_by_dev_kit_name">
+<span class="sig-name descname"><span class="pre">setup_by_dev_kit_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.setup_by_dev_kit_name" title="Link to this definition"></a></dt>
+<dd><p>Configure object based on board name. Ex: zc706, zcu102.</p>
+<p>The board values come from the carrier table in
+<a class="reference internal" href="#module-adijif.fpgas.carriers" title="adijif.fpgas.carriers"><code class="xref py py-mod docutils literal notranslate"><span class="pre">adijif.fpgas.carriers</span></code></a>.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>name (str): Name of dev kit. Ex: zc706, zcu102</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unsupported board requested.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.sys_clk_select">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">sys_clk_select</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">converter</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.sys_clk_select" title="Link to this definition"></a></dt>
+<dd><p>Get the transceiver PLL selection for the SERDES clock.</p>
+<p>Valid options are: “XCVR_CPLL”, “XCVR_QPLL0”, “XCVR_QPLL1”.
+“XCVR_QPLL”, the device tree name of QPLL0, is accepted as well and
+reads back as “XCVR_QPLL0”.</p>
+<ul class="simple">
+<li><p>None (default): the solver chooses among the transceiver’s PLLs.</p></li>
+<li><p>One name: every link uses that PLL. This is the same pin as
+force_cpll, force_qpll or force_qpll1.</p></li>
+<li><p>A list of names: the solver chooses among them. Names of PLLs
+the transceiver does not have are skipped.</p></li>
+<li><p>A dict {converter: name or list}: per link, keyed by the
+converter object of the link. Links left out are not restricted.</p></li>
+</ul>
+<p>A selection none of whose PLLs exists on the transceiver, or which
+contradicts a force flag or disable_qpll1, is an error when the
+model is built. The PLL each link ends up on is reported as
+<code class="docutils literal notranslate"><span class="pre">sys_clk_select</span></code> in the solved FPGA configuration.</p>
+<p>Versal transceivers have an RPLL and an LCPLL, reported as
+“XCVR_RPLL” and “XCVR_LCPLL”. These cannot be selected through
+this setting yet: both names are refused, and any selection is an
+error when the model of a Versal part is built. Leave it at None
+there.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><dl class="simple">
+<dt>None, str, list(str), dict: PLL selection, in the form it was</dt><dd><p>set.</p>
+</dd>
+</dl>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.sys_clk_selections">
+<span class="sig-name descname"><span class="pre">sys_clk_selections</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">['XCVR_CPLL',</span> <span class="pre">'XCVR_QPLL0',</span> <span class="pre">'XCVR_QPLL1']</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.sys_clk_selections" title="Link to this definition"></a></dt>
+<dd><p>Names of the transceiver PLLs that sys_clk_select accepts.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.target_Fmax">
+<span class="sig-name descname"><span class="pre">target_Fmax</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">500000000.0</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.target_Fmax" title="Link to this definition"></a></dt>
+<dd><p>FPGA target Fmax rate use to determine link layer output rate</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.trx_gen">
+<span class="sig-name descname"><span class="pre">trx_gen</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.trx_gen" title="Link to this definition"></a></dt>
+<dd><p>Get transceiver generation (2,3,4,5).</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>int: generation of transceiver</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.xilinx.trx_variant">
+<span class="sig-name descname"><span class="pre">trx_variant</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.xilinx.trx_variant" title="Link to this definition"></a></dt>
+<dd><p>Get transceiver variant (GTX, GTH, GTY, …).</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>str: Transceiver variant</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="amd-xilinx-transceivers">
+<h3>AMD (Xilinx) Transceivers<a class="headerlink" href="#amd-xilinx-transceivers" title="Link to this heading"></a></h3>
+<section id="module-adijif.fpgas.xilinx.sevenseries">
+<span id="amd-xilinx-7-series-transceivers"></span><h4>AMD (Xilinx) 7 Series Transceivers<a class="headerlink" href="#module-adijif.fpgas.xilinx.sevenseries" title="Link to this heading"></a></h4>
+<p>7 series transceiver model.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.sevenseries.</span></span><span class="sig-name descname"><span class="pre">CPLL</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent_transceiver</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoModel</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL" title="Link to this definition"></a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">PLLCommon</span></code></p>
+<p>Channel PLL (CPLL) for 7 series FPGAs.</p>
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.D">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">D</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.D" title="Link to this definition"></a></dt>
+<dd><p>Get the D value for the CPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.M">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">M</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.M" title="Link to this definition"></a></dt>
+<dd><p>Get the M value for the CPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.N1">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">N1</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.N1" title="Link to this definition"></a></dt>
+<dd><p>Get the N1 value for the CPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.N2">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">N2</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.N2" title="Link to this definition"></a></dt>
+<dd><p>Get the N2 value for the CPLL.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.add_constraints">
+<span class="sig-name descname"><span class="pre">add_constraints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">CpoIntVar</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.add_constraints" title="Link to this definition"></a></dt>
+<dd><p>Add Channel PLL (CPLL) constraints.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+fpga_ref (int, CpoIntVar): FPGA reference clock.
+converter (conv): Converter object.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.get_config">
+<span class="sig-name descname"><span class="pre">get_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">CpoIntVar</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.get_config" title="Link to this definition"></a></dt>
+<dd><p>Get CPLL configuration.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+converter (conv): Converter object.
+fpga_ref (int, CpoIntVar): FPGA reference clock.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.vco_max">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.vco_max" title="Link to this definition"></a></dt>
+<dd><p>Get the maximum VCO frequency for the transceiver type.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>int: Maximum VCO frequency.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unsupported transceiver type.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.CPLL.vco_min">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.CPLL.vco_min" title="Link to this definition"></a></dt>
+<dd><p>Get the minimum VCO frequency for the transceiver type.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>int: Minimum VCO frequency.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unsupported transceiver type.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.sevenseries.</span></span><span class="sig-name descname"><span class="pre">QPLL</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent_transceiver</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoModel</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL" title="Link to this definition"></a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">PLLCommon</span></code></p>
+<p>QPLL for 7 series FPGAs.</p>
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.D">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">D</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.D" title="Link to this definition"></a></dt>
+<dd><p>Get the D value for the QPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.M">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">M</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.M" title="Link to this definition"></a></dt>
+<dd><p>Get the M value for the QPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.N">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">N</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.N" title="Link to this definition"></a></dt>
+<dd><p>Get the N value for the QPLL.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.add_constraints">
+<span class="sig-name descname"><span class="pre">add_constraints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">CpoIntVar</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.add_constraints" title="Link to this definition"></a></dt>
+<dd><p>Add constraints for QPLL for 7 series FPGAs.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+fpga_ref (int, CpoIntVar): FPGA reference clock.
+converter (conv): Converter object.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unsupported transceiver type.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.get_config">
+<span class="sig-name descname"><span class="pre">get_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">float</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.get_config" title="Link to this definition"></a></dt>
+<dd><p>Get QPLL configuration for 7 series FPGAs.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+converter (conv): Converter object.
+fpga_ref (Union[int, float]): FPGA reference clock.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.vco_max">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.vco_max" title="Link to this definition"></a></dt>
+<dd><p>Get the maximum VCO frequency for the transceiver type.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>int: Maximum VCO frequency.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unsupported transceiver type.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.QPLL.vco_min">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.QPLL.vco_min" title="Link to this definition"></a></dt>
+<dd><p>Get the minimum VCO frequency for the transceiver type.</p>
+<dl class="simple">
+<dt>Returns:</dt><dd><p>int: Minimum VCO frequency.</p>
+</dd>
+<dt>Raises:</dt><dd><p>Exception: Unsupported transceiver type.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.SevenSeries">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.sevenseries.</span></span><span class="sig-name descname"><span class="pre">SevenSeries</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">speed_grade</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'-2'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">transceiver_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'GTXE2'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries" title="Link to this definition"></a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">XilinxPLL</span></code></p>
+<p>7 series Transceiver model.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.SevenSeries.add_constraints">
+<span class="sig-name descname"><span class="pre">add_constraints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoIntVar</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries.add_constraints" title="Link to this definition"></a></dt>
+<dd><p>Add constraints for PLLs.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+fpga_ref (int, CpoIntVar): FPGA reference clock.
+converter (conv): Converter object.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.SevenSeries.add_plls">
+<span class="sig-name descname"><span class="pre">add_plls</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries.add_plls" title="Link to this definition"></a></dt>
+<dd><p>Add PLLs to the model.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.sevenseries.SevenSeries.get_config">
+<span class="sig-name descname"><span class="pre">get_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">float</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.sevenseries.SevenSeries.get_config" title="Link to this definition"></a></dt>
+<dd><p>Get PLL configuration.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+converter (conv): Converter object.
+fpga_ref (Union[int, float]): FPGA reference clock.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="module-adijif.fpgas.xilinx.ultrascaleplus">
+<span id="amd-xilinx-ultrascale-transceivers"></span><h4>AMD (Xilinx) UltraScale+ Transceivers<a class="headerlink" href="#module-adijif.fpgas.xilinx.ultrascaleplus" title="Link to this heading"></a></h4>
+<p>Ultrascale+ PLLs transceiver models.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.CPLL">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.ultrascaleplus.</span></span><span class="sig-name descname"><span class="pre">CPLL</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent_transceiver</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoModel</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.CPLL" title="Link to this definition"></a></dt>
+<dd><p>Bases: <a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.CPLL" title="adijif.fpgas.xilinx.sevenseries.CPLL"><code class="xref py py-class docutils literal notranslate"><span class="pre">CPLL</span></code></a></p>
+<p>CPLL model for Ultrascale+ transceivers.</p>
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.CPLL.vco_max">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.CPLL.vco_max" title="Link to this definition"></a></dt>
+<dd><p>Get the VCO max frequency in Hz for CPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.CPLL.vco_min">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.CPLL.vco_min" title="Link to this definition"></a></dt>
+<dd><p>Get the VCO min frequency in Hz for CPLL.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.ultrascaleplus.</span></span><span class="sig-name descname"><span class="pre">QPLL</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent_transceiver</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoModel</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL" title="Link to this definition"></a></dt>
+<dd><p>Bases: <a class="reference internal" href="#adijif.fpgas.xilinx.sevenseries.QPLL" title="adijif.fpgas.xilinx.sevenseries.QPLL"><code class="xref py py-class docutils literal notranslate"><span class="pre">QPLL</span></code></a></p>
+<p>QPLL model for UltraScale and UltraScale+ transceivers.</p>
+<p>Equations, from UG576 v1.7.1 (GTH) and UG578 v1.4 (GTY): Figure 2-13,
+Equations 2-3 to 2-6 and Table 2-13 in both:</p>
+<blockquote>
+<div><p>f_VCO       = f_REFCLK * (N + SDMDATA / 2^SDMWIDTH) / M
+f_PLLClkout = f_VCO / QPLL_CLKOUTRATE
+f_LineRate  = f_PLLClkout * 2 / D</p>
+</div></blockquote>
+<p>QPLL_CLKOUTRATE is 2 at HALF rate, where the PLL output is the VCO
+divided by two and lane rate = VCO / D, and 1 at FULL rate, where the
+PLL output is the VCO itself and lane rate = 2 * VCO / D.</p>
+<ul class="simple">
+<li><p>GTHE3/GTHE4 have HALF only (UG576 Table 2-13: “2 (Half). This value
+should not be changed”).</p></li>
+<li><p>GTYE3/GTYE4 have both (UG578 Table 2-13: “1 (Full), 2 (Half)”). FULL
+is what reaches lane rates above the VCO maximum of 16.375 GHz.
+FULL with output divider D is the same N, M and VCO as HALF with
+D / 2, so when both rates are open the model uses FULL only for a
+divider HALF has no twin for (D = 1). The result is then the driver’s
+and D the divider of an HDL design built at HALF.</p></li>
+</ul>
+<p>The VCO limits (Table 2-12) apply to f_VCO, whatever the rate.</p>
+<p>The Linux driver computes the same thing (analogdevicesinc/linux
+4b2e305bc496, drivers/iio/jesd204/xilinx_transceiver.c,
+xilinx_xcvr_calc_qpll_config: “Vco_Freq = (refclk_khz * n) / m”,
+“LineRate = Vco_Freq / d”, and for GTY4 only “LineRate = (2 * Vco_Freq)
+/ d. Try Full-rate”). The ADI HDL builds GTHE4 and GTYE4 with
+QPLL0CLKOUT_RATE and QPLL1CLKOUT_RATE “HALF” (analogdevicesinc/hdl
+4840c81f2, library/xilinx/util_adxcvr/util_adxcvr_xcm.v). So D is the
+driver’s out_div and the HDL TX_OUT_DIV / RX_OUT_DIV.</p>
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.QPLL_CLKOUTRATE">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">QPLL_CLKOUTRATE</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.QPLL_CLKOUTRATE" title="Link to this definition"></a></dt>
+<dd><p>Get the QPLL_CLKOUTRATE value: 1 (FULL), 2 (HALF) or a list.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.QPLL_CLKOUTRATE_available">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">QPLL_CLKOUTRATE_available</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.QPLL_CLKOUTRATE_available" title="Link to this definition"></a></dt>
+<dd><p>Get the QPLL_CLKOUTRATE available values.</p>
+<p>1 is FULL rate and 2 is HALF rate, the factor of the user guide
+equations. GTH transceivers have HALF only, GTY have both.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMDATA_max">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">SDMDATA_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMDATA_max" title="Link to this definition"></a></dt>
+<dd><p>Get the SDMDATA_max value.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMDATA_min">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">SDMDATA_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMDATA_min" title="Link to this definition"></a></dt>
+<dd><p>Get the SDMDATA_min value.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMWIDTH">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">SDMWIDTH</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.SDMWIDTH" title="Link to this definition"></a></dt>
+<dd><p>Get the SDMWIDTH value.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.add_constraints">
+<span class="sig-name descname"><span class="pre">add_constraints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">CpoIntVar</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.add_constraints" title="Link to this definition"></a></dt>
+<dd><p>Add constraints for the Transceiver.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+fpga_ref (int, CpoIntVar): FPGA reference clock.
+converter (conv): Converter object.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.get_config">
+<span class="sig-name descname"><span class="pre">get_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">float</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.get_config" title="Link to this definition"></a></dt>
+<dd><p>Get the configuration of the QPLL.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+converter (conv): Converter object.
+fpga_ref (int, float): FPGA reference clock.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.vco_max">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.vco_max" title="Link to this definition"></a></dt>
+<dd><p>Get the VCO max frequency in Hz for QPLL.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL.vco_min">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL.vco_min" title="Link to this definition"></a></dt>
+<dd><p>Get the VCO min frequency in Hz for QPLL.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL1">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.ultrascaleplus.</span></span><span class="sig-name descname"><span class="pre">QPLL1</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent_transceiver</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">CpoModel</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL1" title="Link to this definition"></a></dt>
+<dd><p>Bases: <a class="reference internal" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL" title="adijif.fpgas.xilinx.ultrascaleplus.QPLL"><code class="xref py py-class docutils literal notranslate"><span class="pre">QPLL</span></code></a></p>
+<p>QPLL1 model for Ultrascale+ transceivers.</p>
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL1.vco_max">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL1.vco_max" title="Link to this definition"></a></dt>
+<dd><p>VCO max frequency in Hz for QPLL1.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.QPLL1.vco_min">
+<em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">vco_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.QPLL1.vco_min" title="Link to this definition"></a></dt>
+<dd><p>VCO min frequency in Hz for QPLL1.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.xilinx.ultrascaleplus.</span></span><span class="sig-name descname"><span class="pre">UltraScalePlus</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">speed_grade</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'-2'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">transceiver_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'GTXE2'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus" title="Link to this definition"></a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">XilinxPLL</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">core</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">gekko_translation</span></code></p>
+<p>Ultrascale+ PLLs transceiver models.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.add_constraints">
+<span class="sig-name descname"><span class="pre">add_constraints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">float</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.add_constraints" title="Link to this definition"></a></dt>
+<dd><p>Add constraints for PLLs.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+fpga_ref (int, float): FPGA reference clock.
+converter (conv): Converter object.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.add_plls">
+<span class="sig-name descname"><span class="pre">add_plls</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.add_plls" title="Link to this definition"></a></dt>
+<dd><p>Add PLLs to the model.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.get_config">
+<span class="sig-name descname"><span class="pre">get_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converter</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">converter</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_ref</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">float</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#adijif.fpgas.xilinx.ultrascaleplus.UltraScalePlus.get_config" title="Link to this definition"></a></dt>
+<dd><p>Get the configuration of the PLLs.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>config (dict): Configuration dictionary.
+converter (conv): Converter object.
+fpga_ref (int, float): FPGA reference clock.</p>
+</dd>
+<dt>Returns:</dt><dd><p>dict: Updated configuration dictionary.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+</section>
+</section>
+<section id="carrier-boards">
+<span id="adijif-fpgas-carriers"></span><h2>Carrier boards<a class="headerlink" href="#carrier-boards" title="Link to this heading"></a></h2>
+<p>The dev kits that <code class="docutils literal notranslate"><span class="pre">setup_by_dev_kit_name</span></code> accepts, with the transceiver
+type and limits each one sets, are the entries of one table.</p>
+<p id="module-adijif.fpgas.carriers">FPGA carrier boards (dev kits) and their transceiver limits.</p>
+<p>This table is the single source for the carriers adijif knows. The FPGA
+models’ <code class="docutils literal notranslate"><span class="pre">setup_by_dev_kit_name</span></code> and the frequency planner’s <code class="docutils literal notranslate"><span class="pre">DEV_KITS</span></code>
+are derived from it, filtered by vendor.</p>
+<p>The module must stay free of imports from the FPGA models so they can
+import it without a cycle.</p>
+<dl class="py data">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.CARRIERS">
+<span class="sig-prename descclassname"><span class="pre">adijif.fpgas.carriers.</span></span><span class="sig-name descname"><span class="pre">CARRIERS</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#adijif.fpgas.carriers.Carrier" title="adijif.fpgas.carriers.Carrier"><span class="pre">Carrier</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">(Carrier(name='zcu102',</span> <span class="pre">vendor='xilinx',</span> <span class="pre">fpga_model='xilinx',</span> <span class="pre">transceiver_type='GTHE4',</span> <span class="pre">fpga_family='Zynq',</span> <span class="pre">fpga_package='FF',</span> <span class="pre">speed_grade=-2,</span> <span class="pre">ref_clock_min=60000000,</span> <span class="pre">ref_clock_max=820000000,</span> <span class="pre">max_serdes_lanes=8,</span> <span class="pre">out_clk_exclude=(),</span> <span class="pre">kuiper_names=(),</span> <span class="pre">verified=True,</span> <span class="pre">notes=''),</span> <span class="pre">Carrier(name='zc706',</span> <span class="pre">vendor='xilinx',</span> <span class="pre">fpga_model='xilinx',</span> <span class="pre">transceiver_type='GTXE2',</span> <span class="pre">fpga_family='Zynq',</span> <span class="pre">fpga_package='FF',</span> <span class="pre">speed_grade=-2,</span> <span class="pre">ref_clock_min=60000000,</span> <span class="pre">ref_clock_max=670000000,</span> <span class="pre">max_serdes_lanes=8,</span> <span class="pre">out_clk_exclude=('XCVR_PROGDIV_CLK',),</span> <span class="pre">kuiper_names=(),</span> <span class="pre">verified=True,</span> <span class="pre">notes='default</span> <span class="pre">PROGDIV</span> <span class="pre">not</span> <span class="pre">available'),</span> <span class="pre">Carrier(name='vcu118',</span> <span class="pre">vendor='xilinx',</span> <span class="pre">fpga_model='xilinx',</span> <span class="pre">transceiver_type='GTYE4',</span> <span class="pre">fpga_family='Virtex',</span> <span class="pre">fpga_package='FL',</span> <span class="pre">speed_grade=-2,</span> <span class="pre">ref_clock_min=60000000,</span> <span class="pre">ref_clock_max=820000000,</span> <span class="pre">max_serdes_lanes=24,</span> <span class="pre">out_clk_exclude=(),</span> <span class="pre">kuiper_names=(),</span> <span class="pre">verified=True,</span> <span class="pre">notes='XCVU9P-L2FLGA2104'),</span> <span class="pre">Carrier(name='adsy1100',</span> <span class="pre">vendor='xilinx',</span> <span class="pre">fpga_model='xilinx',</span> <span class="pre">transceiver_type='GTYE4',</span> <span class="pre">fpga_family='Virtex',</span> <span class="pre">fpga_package='FL',</span> <span class="pre">speed_grade=-2,</span> <span class="pre">ref_clock_min=60000000,</span> <span class="pre">ref_clock_max=820000000,</span> <span class="pre">max_serdes_lanes=24,</span> <span class="pre">out_clk_exclude=(),</span> <span class="pre">kuiper_names=(),</span> <span class="pre">verified=False,</span> <span class="pre">notes='ADI</span> <span class="pre">VPX</span> <span class="pre">Module.</span> <span class="pre">VU11P:</span> <span class="pre">xcvu11p-flgb2104-2-i.</span> <span class="pre">ref_clock_min</span> <span class="pre">and</span> <span class="pre">ref_clock_max:</span> <span class="pre">NEED</span> <span class="pre">TO</span> <span class="pre">VERIFY.</span> <span class="pre">max_serdes_lanes:</span> <span class="pre">connected</span> <span class="pre">to</span> <span class="pre">AD9084.'),</span> <span class="pre">Carrier(name='vck190',</span> <span class="pre">vendor='xilinx',</span> <span class="pre">fpga_model='xilinx',</span> <span class="pre">transceiver_type='GTYE5',</span> <span class="pre">fpga_family='Versal',</span> <span class="pre">fpga_package='SV',</span> <span class="pre">speed_grade=-2,</span> <span class="pre">ref_clock_min=60000000,</span> <span class="pre">ref_clock_max=875000000,</span> <span class="pre">max_serdes_lanes=12,</span> <span class="pre">out_clk_exclude=(),</span> <span class="pre">kuiper_names=(),</span> <span class="pre">verified=True,</span> <span class="pre">notes=&quot;XCVC1902-2VSVA2197E</span> <span class="pre">(Versal</span> <span class="pre">Premium).</span> <span class="pre">fpga_package:</span> <span class="pre">VSVA</span> <span class="pre">package.</span> <span class="pre">ref_clock_max:</span> <span class="pre">higher</span> <span class="pre">than</span> <span class="pre">Gen</span> <span class="pre">4's</span> <span class="pre">820</span> <span class="pre">MHz.</span> <span class="pre">max_serdes_lanes:</span> <span class="pre">limited</span> <span class="pre">by</span> <span class="pre">pinout</span> <span class="pre">on</span> <span class="pre">eval</span> <span class="pre">board.&quot;))</span></em><a class="headerlink" href="#adijif.fpgas.carriers.CARRIERS" title="Link to this definition"></a></dt>
+<dd><p>Known carriers, in the order dev kit lists show them.</p>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">adijif.fpgas.carriers.</span></span><span class="sig-name descname"><span class="pre">Carrier</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vendor</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">transceiver_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_family</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fpga_package</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">speed_grade</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ref_clock_min</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ref_clock_max</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_serdes_lanes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out_clk_exclude</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">kuiper_names</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verified</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#adijif.fpgas.carriers.Carrier" title="Link to this definition"></a></dt>
+<dd><p>One FPGA carrier board.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.apply">
+<span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fpga</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.apply" title="Link to this definition"></a></dt>
+<dd><p>Configure an FPGA object for this carrier.</p>
+<p>Output clock capabilities start from the defaults of the FPGA
+object’s class on every call, so a restriction of one carrier does
+not leak into a repeated setup or a later selection of another one.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>fpga: FPGA model instance to configure. Ex: <code class="docutils literal notranslate"><span class="pre">adijif.xilinx()</span></code>.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.fpga_family">
+<span class="sig-name descname"><span class="pre">fpga_family</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.fpga_family" title="Link to this definition"></a></dt>
+<dd><p>Device family. Ex: <code class="docutils literal notranslate"><span class="pre">&quot;Zynq&quot;</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.fpga_model">
+<span class="sig-name descname"><span class="pre">fpga_model</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.fpga_model" title="Link to this definition"></a></dt>
+<dd><p>Registry name of the FPGA class that models the carrier.
+Ex: <code class="docutils literal notranslate"><span class="pre">&quot;xilinx&quot;</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.fpga_package">
+<span class="sig-name descname"><span class="pre">fpga_package</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.fpga_package" title="Link to this definition"></a></dt>
+<dd><p>Package code. Ex: <code class="docutils literal notranslate"><span class="pre">&quot;FF&quot;</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.kuiper_names">
+<span class="sig-name descname"><span class="pre">kuiper_names</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.kuiper_names" title="Link to this definition"></a></dt>
+<dd><p>Names Kuiper Linux uses for the carrier.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.max_serdes_lanes">
+<span class="sig-name descname"><span class="pre">max_serdes_lanes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.max_serdes_lanes" title="Link to this definition"></a></dt>
+<dd><p>Transceiver lanes the board can use for JESD.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.name">
+<span class="sig-name descname"><span class="pre">name</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.name" title="Link to this definition"></a></dt>
+<dd><p>Dev kit name, lower case. Ex: <code class="docutils literal notranslate"><span class="pre">&quot;zcu102&quot;</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.notes">
+<span class="sig-name descname"><span class="pre">notes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">''</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.notes" title="Link to this definition"></a></dt>
+<dd><p>Part number and remarks on the values.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.out_clk_exclude">
+<span class="sig-name descname"><span class="pre">out_clk_exclude</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.out_clk_exclude" title="Link to this definition"></a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">out_clk_select</span></code> options the board cannot use.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.ref_clock_max">
+<span class="sig-name descname"><span class="pre">ref_clock_max</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.ref_clock_max" title="Link to this definition"></a></dt>
+<dd><p>Highest transceiver reference clock in Hz.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.ref_clock_min">
+<span class="sig-name descname"><span class="pre">ref_clock_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.ref_clock_min" title="Link to this definition"></a></dt>
+<dd><p>Lowest transceiver reference clock in Hz.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.speed_grade">
+<span class="sig-name descname"><span class="pre">speed_grade</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.speed_grade" title="Link to this definition"></a></dt>
+<dd><p>Speed grade. Ex: <code class="docutils literal notranslate"><span class="pre">-2</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.transceiver_type">
+<span class="sig-name descname"><span class="pre">transceiver_type</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.transceiver_type" title="Link to this definition"></a></dt>
+<dd><p>Transceiver primitive. Ex: <code class="docutils literal notranslate"><span class="pre">&quot;GTHE4&quot;</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.vendor">
+<span class="sig-name descname"><span class="pre">vendor</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.vendor" title="Link to this definition"></a></dt>
+<dd><p>FPGA vendor, lower case. Ex: <code class="docutils literal notranslate"><span class="pre">&quot;xilinx&quot;</span></code>.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.Carrier.verified">
+<span class="sig-name descname"><span class="pre">verified</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#adijif.fpgas.carriers.Carrier.verified" title="Link to this definition"></a></dt>
+<dd><p>False when a limit above still needs to be confirmed.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.get_carrier">
+<span class="sig-prename descclassname"><span class="pre">adijif.fpgas.carriers.</span></span><span class="sig-name descname"><span class="pre">get_carrier</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#adijif.fpgas.carriers.Carrier" title="adijif.fpgas.carriers.Carrier"><span class="pre">Carrier</span></a></span></span><a class="headerlink" href="#adijif.fpgas.carriers.get_carrier" title="Link to this definition"></a></dt>
+<dd><p>Look up a carrier by name.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>name: Name of dev kit, in any case. Ex: zc706, ZCU102</p>
+</dd>
+<dt>Returns:</dt><dd><p>The carrier’s table entry.</p>
+</dd>
+<dt>Raises:</dt><dd><p>ValueError: No carrier with that name is in the table.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="adijif.fpgas.carriers.list_carriers">
+<span class="sig-prename descclassname"><span class="pre">adijif.fpgas.carriers.</span></span><span class="sig-name descname"><span class="pre">list_carriers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">vendor</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#adijif.fpgas.carriers.list_carriers" title="Link to this definition"></a></dt>
+<dd><p>Names of the known carriers, in table order.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><dl class="simple">
+<dt>vendor: Only list carriers of this FPGA vendor. Ex: <code class="docutils literal notranslate"><span class="pre">&quot;xilinx&quot;</span></code>.</dt><dd><p>All carriers are listed when omitted.</p>
+</dd>
+</dl>
+</dd>
+<dt>Returns:</dt><dd><p>A new list of carrier names.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</section>
+</section>
+
+
+          </div>
+              <div class="related">
+                &nbsp;
+    <a href="../plls/" title="Previous document (Alt+Shift+LeftArrow)" class="prev">PLLs Reference</a>
+    <a href="../jesd/" title="Next document (Alt+Shift+RightArrow)" class="next">JESD204 Reference</a>
+              </div>
+          
+        </div>
+      </div>
+  </div>
+
+  <label id="cancel-area-show-toc" for="input-show-toc"></label>
+  <label id="cancel-area-show-localtoc" for="input-show-localtoc"></label>
+    <footer>
+      &#169;2020-2026, Analog Devices Inc.
+      
+      |
+      Made with <a href="https://www.sphinx-doc.org/">Sphinx</a>
+      &amp; <a href="https://github.com/analogdevicesinc/doctools">Doctools</a>
+      
+    </footer>
+  </body>
+</html>
