@@ -114,6 +114,24 @@ def test_ltc6953_as_system_clock_chip():
     assert len(again["out_dividers"]) == len(names)
 
 
+@pytest.mark.drawing
+def test_ltc6953_as_system_clock_chip_draws():
+    """A system clocked by the LTC6953 draws, with the chip fed by REF_IN."""
+    skip_solver("CPLEX")
+    sys = adijif.system("ad9144", "ltc6953", "xilinx", 2e9, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+    cfg = sys.solve()
+
+    diagram = sys.draw(cfg)
+
+    assert "LTC6953" in diagram
+    assert "REF_IN" in diagram
+    assert "AD9144" in diagram
+
+    # The standalone drawing still works on the same solved model
+    assert "LTC6953" in sys.clock.draw()
+
+
 def test_ltc6952_m_setter():
     """Verify LTC6952 m setter."""
     clk = adijif.ltc6952()
