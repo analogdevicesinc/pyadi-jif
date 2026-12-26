@@ -15,8 +15,10 @@ observed on hardware.
     code at all: the file does not contain the strings ``jesd204``,
     ``sysref`` or ``lmfc``. Every output keeps its ``adi,channel-divider``.
     The consumers do not change it either. ``drivers/iio/adc/ad9208.c``
-    (which binds ``adi,ad9680``, line 1678) only enables the ``adc_sysref``
-    clock (lines 751-757). ``ad9144_update_sysref`` in
+    (which binds ``adi,ad9680``, line 1678) returns from
+    ``ad9208_request_clks`` before it looks up ``adc_sysref`` when the node
+    is a jesd204 device (lines 744-745), and only enables the clock
+    otherwise (lines 751-757). ``ad9144_update_sysref`` in
     ``drivers/iio/frequency/ad9144.c`` (lines 417-460) returns early without
     a ``dac_sysref`` clock, and would keep a rate that divides the LMFC
     (``ad9144_check_sysref_rate``, lines 406-415).
@@ -32,6 +34,28 @@ observed on hardware.
     framework (``hmc7044_calc_out_div``, lines 436-453). The link rates come
     from ``drivers/jesd204/jesd204-core.c``: ``jesd204_link_get_rate``
     (lines 219-264) and ``jesd204_link_get_lmfc_lemc_rate`` (lines 396-447).
+
+``ad9528``
+    ``drivers/iio/frequency/ad9528.c``: the SYSREF generator divides
+    ``vco / (2 * M1 * N2)``, which is VCXO / 2 without the doubler and R1
+    (``sysref_src_pll2``, line 1077), by K. ``adi,sysref-k-div`` is only
+    the value at probe (lines 1079-1080 and 1161).
+    ``ad9528_jesd204_link_supported`` (lines 1292-1331) reduces the LMFC or
+    LEMC rate of every link, in whole hertz, with
+    ``ad9528_lmfc_lemc_validate`` (lines 1245-1290), and
+    ``ad9528_jesd204_link_pre_setup`` (lines 1371-1414) takes
+    ``adi,jesd204-desired-sysref-frequency-hz`` when it divides the result,
+    or halves the result while it is above
+    ``adi,jesd204-max-sysref-frequency-hz``, and writes
+    ``K = sysref_src_pll2 / result``, rounded and limited to 1..65535.
+
+``adf4030``
+    ``drivers/iio/frequency/adf4030.c``: ``adf4030_jesd204_link_supported``
+    (lines 1153-1185) sets the BSYNC rate to the LMFC or LEMC rate of the
+    link, in micro-hertz, through ``adf4030_set_odiva_freq`` (lines
+    297-318). ``adf4030_compute_odiv`` (lines 274-295) refuses a rate
+    outside 0.65 MHz to 200 MHz, one the VCO rate is no multiple of, and a
+    divider outside 10..4095.
 """
 
 from __future__ import annotations
@@ -41,20 +65,24 @@ from fractions import Fraction
 from math import gcd
 from typing import Any, Callable, Mapping, Sequence
 
-from adijif.boards.types import LinkSetup, Number, SysrefPolicy
+from adijif.boards.types import JESD_ENCODINGS, LinkSetup, Number, SysrefPolicy
 
 MICROHZ_PER_HZ = 1_000_000
 
 HMC7044_OUT_DIV_MIN = 1
 HMC7044_OUT_DIV_MAX = 4094  # hmc7044.c:245
+AD9528_K_DIV_MAX = 65535  # ad9528.c:1259 and 1398
+ADF4030_BSYNC_HZ_MIN = 650_000  # adf4030.c:146
+ADF4030_BSYNC_HZ_MAX = 200_000_000  # adf4030.c:147
+ADF4030_O_DIV_MIN = 10  # adf4030.c:152
+ADF4030_O_DIV_MAX = 4095  # adf4030.c:153
 _INT_MAX = 2**31 - 1
 
-_ENCODING = {
-    "jesd204b": (10, 8),
-    "jesd204c": (66, 64),
-    "jesd204c_8b10b": (10, 8),
-    "jesd204c_64b80b": (80, 64),
-}
+# The classes a LinkSetup can have, with the encoding of
+# jesd204_link_get_rate (jesd204-core.c:229-252). The driver also knows
+# 204C with 8B10B and with 64B80B. No board of a release uses them and
+# the converter models have no name for them.
+_ENCODING = JESD_ENCODINGS
 
 
 def _div_round_closest(a: int, b: int) -> int:
@@ -103,8 +131,8 @@ def link_lane_rate_hz(
         M: Converters.
         L: Lanes.
         Np: Bits per sample.
-        jesd_class: ``"jesd204b"`` or ``"jesd204c"`` (64B66B). Also
-            ``"jesd204c_8b10b"`` and ``"jesd204c_64b80b"``.
+        jesd_class: ``"jesd204b"`` or ``"jesd204c"`` (64B66B), as in
+            :attr:`adijif.boards.types.LinkSetup.jesd_class`.
 
     Returns:
         int: Lane rate in hertz.
@@ -154,8 +182,8 @@ def link_lmfc_lemc_uhz(
         int: Rate in micro-hertz, rounded down.
     """
     lane = link_lane_rate_hz(sample_rate_hz, M, L, Np, jesd_class)
-    if jesd_class in ("jesd204c", "jesd204c_64b80b"):
-        bkw = 66 if jesd_class == "jesd204c" else 80
+    if jesd_class == "jesd204c":
+        bkw = 66
         if multiblocks_in_emb:
             div = bkw * 32 * multiblocks_in_emb
         else:
@@ -342,6 +370,213 @@ def hmc7044_sysref(
     )
 
 
+def rational_best_approximation(
+    numerator: int, denominator: int, max_numerator: int, max_denominator: int
+) -> tuple[int, int]:
+    """Kernel ``rational_best_approximation`` (``lib/math/rational.c``).
+
+    Args:
+        numerator: Numerator of the fraction to approximate.
+        denominator: Its denominator.
+        max_numerator: Largest numerator of the result.
+        max_denominator: Largest denominator of the result.
+
+    Returns:
+        tuple[int, int]: Numerator and denominator of the closest fraction
+        within the limits, found through the continued fraction as the
+        kernel does (lines 36-107).
+    """
+    n, d = numerator, denominator
+    n0, d1 = 0, 0
+    n1, d0 = 1, 1
+    while d:
+        dp = d
+        a = n // d
+        n, d = dp, n % d
+        n2 = n0 + a * n1
+        d2 = d0 + a * d1
+        if n2 > max_numerator or d2 > max_denominator:
+            limits = []
+            if d1:
+                limits.append((max_denominator - d0) // d1)
+            if n1:
+                limits.append((max_numerator - n0) // n1)
+            t = min(limits)
+            if not d1 or 2 * t > a or (2 * t == a and d0 * dp > d1 * d):
+                n1 = n0 + t * n1
+                d1 = d0 + t * d1
+            break
+        n0, n1 = n1, n2
+        d0, d1 = d1, d2
+    return n1, d1
+
+
+def _ad9528_validate(
+    current: int, source_hz: int, dividend: int, divisor: int
+) -> int:
+    """``ad9528_lmfc_lemc_validate``: fold one link rate into the result.
+
+    Args:
+        current: Result so far (``jdev_lmfc_lemc_gcd``), 0 at the start.
+        source_hz: Rate into the K divider (``sysref_src_pll2``).
+        dividend: ``source_hz`` for the first link, the result so far for
+            the others.
+        divisor: LMFC or LEMC rate of the link in whole hertz.
+
+    Returns:
+        int: New result in hertz.
+
+    Raises:
+        ValueError: The driver rejects the link (``-EINVAL``).
+    """
+    if divisor > dividend:
+        _, best_den = rational_best_approximation(
+            dividend, divisor, AD9528_K_DIV_MAX, AD9528_K_DIV_MAX
+        )
+        divisor //= best_den
+    gcd_val = gcd(dividend, divisor)
+    if gcd_val >= _div_round_closest(source_hz, AD9528_K_DIV_MAX):
+        return gcd_val
+    rem = _rem(dividend, divisor)
+    rem_l = _rem(dividend, divisor - 1)
+    rem_u = _rem(dividend, divisor + 1)
+    if rem_l > rem and rem_u > rem:
+        return min(current, divisor) if current else divisor
+    raise ValueError(
+        f"The AD9528 driver rejects a link rate of {divisor} Hz with"
+        f" {source_hz} Hz into the SYSREF generator"
+    )
+
+
+@dataclass(frozen=True)
+class Ad9528Sysref:
+    """SYSREF the AD9528 driver ends up with."""
+
+    rate_hz: Fraction
+    """Rate of the SYSREF generator: its input over K."""
+
+    k_divider: int
+    """K the driver writes when the links start."""
+
+    source_hz: int
+    """Rate into the K divider (``sysref_src_pll2``) as the driver holds
+    it, in whole hertz."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+def ad9528_sysref(
+    vcxo_hz: int,
+    link_rates_hz: Sequence[int],
+    *,
+    m1: int,
+    n2: int,
+    r1: int = 1,
+    doubler: bool = False,
+    max_sysref_hz: int | None = None,
+    desired_sysref_hz: int = 0,
+) -> Ad9528Sysref:
+    """SYSREF rate the AD9528 driver sets when the links start.
+
+    Args:
+        vcxo_hz: ``adi,vcxo-freq``.
+        link_rates_hz: LMFC or LEMC rate of each link in whole hertz, in
+            the order the links are started: :func:`link_lmfc_lemc_uhz`
+            divided by 1e6, rounded down.
+        m1: ``adi,pll2-vco-div-m1``.
+        n2: ``adi,pll2-n2-div``.
+        r1: ``adi,pll2-r1-div``.
+        doubler: ``adi,pll2-freq-doubler-enable`` is present.
+        max_sysref_hz: ``adi,jesd204-max-sysref-frequency-hz``. Without the
+            property the driver uses ``INT_MAX``.
+        desired_sysref_hz: ``adi,jesd204-desired-sysref-frequency-hz``.
+
+    Returns:
+        Ad9528Sysref: Rate, K and the rate into the K divider.
+
+    Raises:
+        ValueError: No link is given, or the driver rejects a link.
+    """
+    if not link_rates_hz:
+        raise ValueError("At least one link rate is needed")
+    ndiv = m1 * n2
+    vco = vcxo_hz * (2 if doubler else 1) * ndiv // r1  # ad9528.c:1051-1053
+    source = vco // (ndiv * 2)  # ad9528.c:1077
+    result = 0
+    for index, rate in enumerate(link_rates_hz):
+        dividend = result if index else source
+        result = _ad9528_validate(result, source, dividend, rate)
+
+    ceiling = _INT_MAX if max_sysref_hz is None else max_sysref_hz
+    if desired_sysref_hz and result % desired_sysref_hz == 0:
+        result = desired_sysref_hz
+    else:
+        while result > ceiling and _rem(result, result >> 1) == 0:
+            result >>= 1
+    k_divider = _div_round_closest(source, result)
+    k_divider = max(1, min(AD9528_K_DIV_MAX, k_divider))
+    exact = Fraction(vcxo_hz * (2 if doubler else 1), r1 * 2)
+    return Ad9528Sysref(
+        rate_hz=exact / k_divider, k_divider=k_divider, source_hz=source
+    )
+
+
+@dataclass(frozen=True)
+class Adf4030Sysref:
+    """SYSREF the ADF4030 driver ends up with."""
+
+    rate_hz: Fraction
+    """BSYNC rate: the VCO rate over the output divider."""
+
+    o_divider: int
+    """Output divider (ODIVA)."""
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+def adf4030_sysref(vco_hz: int, link_rates_uhz: Sequence[int]) -> Adf4030Sysref:
+    """SYSREF rate the ADF4030 driver sets when the links start.
+
+    Args:
+        vco_hz: ``adi,vco-frequency-hz``.
+        link_rates_uhz: LMFC or LEMC rate of each link in micro-hertz, in
+            the order the links are started. See
+            :func:`link_lmfc_lemc_uhz`. The driver sets the rate of each in
+            turn, so the last one stays.
+
+    Returns:
+        Adf4030Sysref: Rate and output divider.
+
+    Raises:
+        ValueError: No link is given, or the driver rejects a rate
+            (``-EINVAL`` from ``adf4030_compute_odiv``).
+    """
+    if not link_rates_uhz:
+        raise ValueError("At least one link rate is needed")
+    divider = 0
+    for rate_uhz in link_rates_uhz:
+        whole = rate_uhz // MICROHZ_PER_HZ
+        if not ADF4030_BSYNC_HZ_MIN <= whole <= ADF4030_BSYNC_HZ_MAX:
+            raise ValueError(
+                f"The ADF4030 driver rejects a BSYNC rate of {whole} Hz: it"
+                f" has to be between {ADF4030_BSYNC_HZ_MIN} and"
+                f" {ADF4030_BSYNC_HZ_MAX} Hz"
+            )
+        divider, rem = divmod(vco_hz * MICROHZ_PER_HZ, rate_uhz)
+        if rem:
+            raise ValueError(
+                f"The ADF4030 driver rejects a BSYNC rate of {rate_uhz} uHz:"
+                f" it does not divide the VCO rate of {vco_hz} Hz"
+            )
+        if not ADF4030_O_DIV_MIN <= divider <= ADF4030_O_DIV_MAX:
+            raise ValueError(
+                f"The ADF4030 driver rejects a BSYNC rate of {rate_uhz} uHz:"
+                f" the divider {divider} is outside"
+                f" {ADF4030_O_DIV_MIN}..{ADF4030_O_DIV_MAX}"
+            )
+    return Adf4030Sysref(rate_hz=Fraction(vco_hz, divider), o_divider=divider)
+
+
 def _rule_dt_divider(
     params: Mapping[str, Any], links: Sequence[LinkSetup]
 ) -> Fraction:
@@ -355,6 +590,113 @@ def _rule_dt_divider(
         Fraction: SYSREF rate in hertz.
     """
     return dt_divider(params["parent_hz"], params["divider"])
+
+
+def _link_rates_uhz(
+    params: Mapping[str, Any], links: Sequence[LinkSetup]
+) -> list[int]:
+    """LMFC or LEMC rate of the links of a variant, in start order.
+
+    Args:
+        params: Optionally ``links`` (names in start order, default the
+            variant's order) and ``multiblocks_in_emb`` (E by link name).
+        links: Links of the variant.
+
+    Returns:
+        list[int]: Rates in micro-hertz.
+
+    Raises:
+        ValueError: ``links`` names a link the variant does not have.
+    """
+    by_name = {link.name: link for link in links}
+    order = params.get("links") or tuple(by_name)
+    unknown = [name for name in order if name not in by_name]
+    if unknown:
+        raise ValueError(
+            f"Unknown link {unknown[0]!r}. Choices: {', '.join(by_name)}"
+        )
+    emb = params.get("multiblocks_in_emb", {})
+    return [
+        link_lmfc_lemc_uhz(
+            by_name[name].sample_rate_hz,
+            by_name[name].M,
+            by_name[name].L,
+            by_name[name].Np,
+            by_name[name].F,
+            by_name[name].K,
+            by_name[name].jesd_class,
+            emb.get(name, 0),
+        )
+        for name in order
+    ]
+
+
+def _needs(rule: str, params: Mapping[str, Any], *names: str) -> None:
+    """Refuse a policy that lacks an input of its rule.
+
+    Args:
+        rule: Rule name.
+        params: Inputs of the policy.
+        names: Required input names.
+
+    Raises:
+        ValueError: An input is missing.
+    """
+    if any(name not in params for name in names):
+        quoted = [repr(name) for name in names]
+        listing = " and ".join(
+            filter(None, (", ".join(quoted[:-1]), quoted[-1]))
+        )
+        raise ValueError(f"SYSREF rule {rule!r} needs {listing}")
+
+
+def _rule_ad9528(
+    params: Mapping[str, Any], links: Sequence[LinkSetup]
+) -> Fraction:
+    """Evaluate the ``ad9528`` rule.
+
+    Args:
+        params: ``vcxo_hz``, ``m1`` and ``n2``, and optionally ``r1``,
+            ``doubler``, ``max_sysref_hz``, ``desired_sysref_hz``,
+            ``links`` (names in start order, default the variant's order)
+            and ``multiblocks_in_emb`` (E by link name).
+        links: Links of the variant.
+
+    Returns:
+        Fraction: SYSREF rate in hertz.
+    """
+    _needs("ad9528", params, "vcxo_hz", "m1", "n2")
+    rates = [rate // MICROHZ_PER_HZ for rate in _link_rates_uhz(params, links)]
+    return ad9528_sysref(
+        params["vcxo_hz"],
+        rates,
+        m1=params["m1"],
+        n2=params["n2"],
+        r1=params.get("r1", 1),
+        doubler=params.get("doubler", False),
+        max_sysref_hz=params.get("max_sysref_hz"),
+        desired_sysref_hz=params.get("desired_sysref_hz", 0),
+    ).rate_hz
+
+
+def _rule_adf4030(
+    params: Mapping[str, Any], links: Sequence[LinkSetup]
+) -> Fraction:
+    """Evaluate the ``adf4030`` rule.
+
+    Args:
+        params: ``vco_hz``, and optionally ``links`` (names in start
+            order, default the variant's order) and ``multiblocks_in_emb``
+            (E by link name).
+        links: Links of the variant.
+
+    Returns:
+        Fraction: SYSREF rate in hertz.
+    """
+    _needs("adf4030", params, "vco_hz")
+    return adf4030_sysref(
+        params["vco_hz"], _link_rates_uhz(params, links)
+    ).rate_hz
 
 
 def _rule_hmc7044(
@@ -375,27 +717,8 @@ def _rule_hmc7044(
     Raises:
         ValueError: ``links`` names a link the variant does not have.
     """
-    by_name = {link.name: link for link in links}
-    order = params.get("links") or tuple(by_name)
-    unknown = [name for name in order if name not in by_name]
-    if unknown:
-        raise ValueError(
-            f"Unknown link {unknown[0]!r}. Choices: {', '.join(by_name)}"
-        )
-    emb = params.get("multiblocks_in_emb", {})
-    rates = [
-        link_lmfc_lemc_uhz(
-            by_name[name].sample_rate_hz,
-            by_name[name].M,
-            by_name[name].L,
-            by_name[name].Np,
-            by_name[name].F,
-            by_name[name].K,
-            by_name[name].jesd_class,
-            emb.get(name, 0),
-        )
-        for name in order
-    ]
+    _needs("hmc7044", params, "pll2_hz")
+    rates = _link_rates_uhz(params, links)
     return hmc7044_sysref(
         params["pll2_hz"],
         rates,
@@ -411,8 +734,11 @@ Rule = Callable[[Mapping[str, Any], Sequence[LinkSetup]], Fraction]
 RULES: dict[str, Rule] = {
     "dt_divider": _rule_dt_divider,
     "hmc7044": _rule_hmc7044,
+    "ad9528": _rule_ad9528,
+    "adf4030": _rule_adf4030,
 }
-"""Rules by name."""
+"""Rules by name. The rule of a clock chip that several families use
+belongs here, so that two families do not each register one."""
 
 
 def register_rule(name: str, rule: Rule) -> Rule:

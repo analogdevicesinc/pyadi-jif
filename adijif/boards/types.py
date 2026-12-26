@@ -40,6 +40,10 @@ SOURCES = ("dt", "runtime", "hdl", "profile", "derived")
     worked out from the other values. It is reported and never compared.
 """
 
+JESD_ENCODINGS = {"jesd204b": (10, 8), "jesd204c": (66, 64)}
+"""Line bits per data bits of each JESD class a link can have: 8B10B for
+204B and 64B66B for 204C."""
+
 STATUSES = ("ready", "partial", "blocked")
 PINS = ("reference", "topology")
 
@@ -340,15 +344,22 @@ class LinkSetup:
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
-        """Freeze the mapping fields."""
+        """Check the JESD class and freeze the mapping fields.
+
+        Raises:
+            ValueError: Unknown JESD class.
+        """
+        if self.jesd_class not in JESD_ENCODINGS:
+            raise ValueError(
+                f"Link {self.name!r}: unknown JESD class {self.jesd_class!r}."
+                f" Choices: {', '.join(JESD_ENCODINGS)}"
+            )
         _freeze_fields(self)
 
     @property
     def encoding(self) -> Fraction:
         """Line encoding overhead: 10/8 for 204B, 66/64 for 204C."""
-        if self.jesd_class == "jesd204b":
-            return Fraction(10, 8)
-        return Fraction(66, 64)
+        return Fraction(*JESD_ENCODINGS[self.jesd_class])
 
     @property
     def lane_rate_hz(self) -> Fraction:

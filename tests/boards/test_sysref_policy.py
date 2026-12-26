@@ -11,9 +11,12 @@ import pytest
 
 from adijif.boards import sysref_policy
 from adijif.boards.sysref_policy import (
+    ad9528_sysref,
+    adf4030_sysref,
     hmc7044_calc_out_div,
     hmc7044_sysref,
     link_lmfc_lemc_uhz,
+    rational_best_approximation,
 )
 from adijif.boards.types import LinkSetup, SysrefPolicy
 
@@ -152,7 +155,213 @@ def test_hmc7044_rule_from_a_variant():
 
 def test_unknown_rule_lists_the_choices():
     with pytest.raises(ValueError, match="Choices: dt_divider, hmc7044"):
-        sysref_policy.evaluate(SysrefPolicy("ad9528"), ())
+        sysref_policy.evaluate(SysrefPolicy("ad9523"), ())
+
+
+# --- AD9528: the SYSREF generator divides VCXO / 2 by K, and the driver
+# --- sets K when the links start
+
+
+def _hz(*link):
+    return _lmfc(*link) // 1_000_000
+
+
+def test_ad9528_adrv9371_runs_below_the_static_divider():
+    # ADRV9371 trees: VCXO 122.88 MHz, adi,sysref-k-div = <512> (120 kHz),
+    # adi,jesd204-max-sysref-frequency-hz = <78125>. All links have an
+    # LMFC of 3.84 MHz, which the driver halves down to 60 kHz.
+    lmfc = _hz(122.88e6, 4, 2, 16, 4, 32)
+    assert lmfc == 3_840_000
+    found = ad9528_sysref(
+        122_880_000, [lmfc, lmfc, lmfc], m1=3, n2=10, max_sysref_hz=78125
+    )
+    assert found.source_hz == 61_440_000
+    assert found.k_divider == 1024
+    assert found.rate_hz == Fraction(60_000)
+
+
+def test_ad9528_desired_rate():
+    # ADRV9025 trees: adi,jesd204-desired-sysref-frequency-hz = <1920000>
+    lmfc = _hz(245.76e6, 4, 4, 16, 2, 32)
+    assert lmfc == 7_680_000
+    found = ad9528_sysref(
+        122_880_000, [lmfc, lmfc], m1=3, n2=10, desired_sysref_hz=1_920_000
+    )
+    assert (found.k_divider, found.rate_hz) == (32, 1_920_000)
+    # A desired rate that does not divide the common rate is ignored
+    found = ad9528_sysref(
+        122_880_000, [lmfc, lmfc], m1=3, n2=10, desired_sysref_hz=1_000_000
+    )
+    assert (found.k_divider, found.rate_hz) == (8, 7_680_000)
+
+
+def test_ad9528_daq3():
+    # DAQ3: 100 MHz VCXO, R1 3, M1 3, N2 37, adi,sysref-k-div = <128> and no
+    # ceiling. Both links run at 3.7 GSPS / 3, M2 L4 F1 K32. The driver
+    # holds every rate in whole hertz, and ends at K = 16.
+    lmfc = _hz(Fraction(3_700_000_000, 3), 2, 4, 16, 1, 32)
+    assert lmfc == 38_541_666
+    found = ad9528_sysref(100_000_000, [lmfc, lmfc], m1=3, n2=37, r1=3)
+    assert found.source_hz == 16_666_666
+    assert found.k_divider == 16
+    # The chip divides the exact rate: 100 MHz / 3 / 2 / 16
+    assert found.rate_hz == Fraction(100_000_000, 96)
+    # which is the LMFC over 37
+    exact = Fraction(3_700_000_000, 3) * 2 * 16 * 10 / 8 / 4 / 320
+    assert exact / found.rate_hz == 37
+
+
+def test_ad9528_two_link_rates_meet_at_their_common_rate():
+    # A second link at twice the LMFC of the first: the driver reduces the
+    # larger rate by a best rational approximation before the gcd
+    low = _hz(122.88e6, 4, 2, 16, 4, 32)
+    high = _hz(245.76e6, 4, 4, 16, 2, 32)
+    for rates in ([low, high], [high, low]):
+        found = ad9528_sysref(122_880_000, rates, m1=3, n2=10)
+        assert found.rate_hz == 3_840_000, rates
+        assert found.k_divider == 16
+
+
+def test_ad9528_doubler_and_r1():
+    # vco = vcxo * 2 * ndiv / r1 and the generator takes vco / (2 * ndiv)
+    found = ad9528_sysref(
+        122_880_000, [3_840_000], m1=3, n2=10, r1=2, doubler=True
+    )
+    assert found.source_hz == 61_440_000
+    found = ad9528_sysref(122_880_000, [3_840_000], m1=3, n2=10, doubler=True)
+    assert found.source_hz == 122_880_000
+    assert found.k_divider == 32
+
+
+def test_ad9528_rejects_what_the_driver_rejects():
+    with pytest.raises(ValueError, match="At least one link"):
+        ad9528_sysref(122_880_000, [], m1=3, n2=10)
+    # A rate that shares no usable factor with the generator input and is
+    # not next to a divider of it
+    with pytest.raises(ValueError, match="AD9528 driver rejects"):
+        ad9528_sysref(122_880_000, [7], m1=3, n2=10)
+
+
+def test_rational_best_approximation_is_the_kernel_one():
+    # lib/math/rational.c: the examples of its header comment, and the
+    # reduction the AD9528 driver asks for
+    assert rational_best_approximation(31415, 10000, 255, 31) == (22, 7)
+    assert rational_best_approximation(31415, 10000, 255, 255) == (245, 78)
+    assert rational_best_approximation(16666666, 38541666, 65535, 65535) == (
+        16,
+        37,
+    )
+    assert rational_best_approximation(1, 2, 65535, 65535) == (1, 2)
+    assert rational_best_approximation(3_840_000, 7_680_000, 65535, 65535) == (
+        1,
+        2,
+    )
+    assert rational_best_approximation(0, 5, 10, 10) == (0, 1)
+
+
+def test_ad9528_rule_from_a_variant():
+    link = {
+        "slot": "trx",
+        "jesd_class": "jesd204b",
+        "M": 4,
+        "L": 2,
+        "F": 4,
+        "S": 1,
+        "Np": 16,
+        "K": 32,
+        "sample_rate_hz": 122.88e6,
+    }
+    links = (
+        LinkSetup("rx", path="adc", **link),
+        LinkSetup("tx", path="dac", **link),
+    )
+    params = {"vcxo_hz": 122_880_000, "m1": 3, "n2": 10}
+    policy = SysrefPolicy("ad9528", {**params, "max_sysref_hz": 78125})
+    assert sysref_policy.evaluate(policy, links) == 60_000
+    assert sysref_policy.evaluate(SysrefPolicy("ad9528", params), links) == (
+        3_840_000
+    )
+    with pytest.raises(ValueError, match="needs 'vcxo_hz', 'm1' and 'n2'"):
+        sysref_policy.evaluate(SysrefPolicy("ad9528", {"m1": 3}), links)
+
+
+# --- ADF4030: the driver sets BSYNC to the LMFC or LEMC rate of the link
+
+
+def test_adf4030_runs_at_the_lemc_rate():
+    # Apollo trees: VCO 2.5 GHz, 204C links at 20.625 Gbps with E = 1: a
+    # LEMC of 9.765625 MHz
+    lemc = _lmfc(2.5e9, 4, 8, 16, 1, 32, "jesd204c", 1)
+    assert lemc == 9_765_625_000_000
+    found = adf4030_sysref(2_500_000_000, [lemc])
+    assert found.o_divider == 256
+    assert found.rate_hz == Fraction(9_765_625)
+    # Links are started in turn and the last one stays
+    other = _lmfc(2.5e9, 4, 8, 16, 1, 32, "jesd204c", 2)
+    assert adf4030_sysref(2_500_000_000, [lemc, other]).o_divider == 512
+
+
+@pytest.mark.parametrize(
+    "rate_uhz, text",
+    [
+        (600_000_000_000, "between 650000 and 200000000 Hz"),
+        (9_765_624_000_000, "does not divide"),
+        (312_500_000_000_000, "between 650000"),
+    ],
+)
+def test_adf4030_rejects_what_the_driver_rejects(rate_uhz, text):
+    with pytest.raises(ValueError, match=text):
+        adf4030_sysref(2_500_000_000, [rate_uhz])
+
+
+def test_adf4030_divider_range():
+    # 2.5 GHz / 9 is in the rate range and below the smallest divider
+    with pytest.raises(ValueError, match="divider 4 is outside 10..4095"):
+        adf4030_sysref(800_000_000, [200_000_000_000_000])
+
+
+def test_adf4030_rule_from_a_variant():
+    link = LinkSetup(
+        "rx",
+        "adc",
+        "",
+        jesd_class="jesd204c",
+        M=4,
+        L=8,
+        F=1,
+        S=1,
+        Np=16,
+        K=4,
+        sample_rate_hz=1e9,
+    )
+    policy = SysrefPolicy(
+        "adf4030", {"vco_hz": 2_500_000_000, "multiblocks_in_emb": {"rx": 4}}
+    )
+    assert sysref_policy.evaluate(policy, (link,)) == Fraction(976562.5)
+    with pytest.raises(ValueError, match="needs 'vco_hz'"):
+        sysref_policy.evaluate(SysrefPolicy("adf4030"), (link,))
+
+
+def test_the_class_names_are_those_of_a_link():
+    # One table for the lane rate of a link and for the rules
+    for name in ("jesd204c_8b10b", "jesd204c_64b80b", "jesd204a"):
+        with pytest.raises(ValueError, match="Choices: jesd204b, jesd204c"):
+            sysref_policy.link_lane_rate_hz(1e9, 2, 4, 16, name)
+        with pytest.raises(ValueError, match="Choices: jesd204b, jesd204c"):
+            LinkSetup(
+                "rx", "adc", "", name, 2, 4, 1, 1, 16, 32, sample_rate_hz=1e9
+            )
+    link = LinkSetup(
+        "rx", "adc", "", "jesd204c", 4, 8, 1, 1, 16, 4, sample_rate_hz=1e9
+    )
+    assert link.lane_rate_hz == sysref_policy.link_lane_rate_hz(
+        1e9, 4, 8, 16, "jesd204c"
+    )
+    exact = sysref_policy.link_lmfc_lemc_hz(link)
+    assert exact * 1_000_000 == _lmfc(1e9, 4, 8, 16, 1, 4, "jesd204c")
+    assert sysref_policy.link_lmfc_lemc_hz(link, 4) * 1_000_000 == _lmfc(
+        1e9, 4, 8, 16, 1, 4, "jesd204c", 4
+    )
 
 
 def test_register_rule():
