@@ -15,6 +15,7 @@ from adijif.boards.types import (
     BoardSpec,
     ClockNode,
     ConverterSlot,
+    Deviation,
     LinkSetup,
     SysrefPolicy,
     Variant,
@@ -30,6 +31,19 @@ _DAQ2_CLOCK = {"m1": 3, "n2": 24, "r2": 1, "use_vcxo_double": False}
 # The SYSREF outputs keep adi,channel-divider = 128 of the 1000 MHz M1
 # output: the AD9523 driver has no jesd204 code (see sysref_policy).
 _DAQ2_SYSREF = SysrefPolicy("dt_divider", {"parent_hz": 1e9, "divider": 128})
+
+# The FPGA model expects the transceiver reference to be the link clock
+# (lane rate / 40). On daq2 the link clock is the output clock of the
+# transceiver, so the reference is free: 500 MHz against a 250 MHz link
+# clock. This is the wiring of the board and holds at both pin levels.
+_DAQ2_LINK_CLOCK = Deviation(
+    "fpga.ref_clock_constraint",
+    "Unconstrained",
+    "the link clock of both links is the transceiver output clock"
+    " (projects/daq2/common/daq2_bd.tcl:162,190 at HDL 4840c81f2:"
+    " util_daq2_xcvr/tx_out_clk_0 and rx_out_clk_0 drive link_clk), so the"
+    " transceiver reference (daq2_bd.tcl:154-155) need not equal it",
+)
 
 
 def _daq2(rx_pll: str, tx_pll: str, out_clk: str, **pins: object) -> Variant:
@@ -83,6 +97,7 @@ def _daq2(rx_pll: str, tx_pll: str, out_clk: str, **pins: object) -> Variant:
         clock_attrs=_DAQ2_CLOCK,
         fpga_attrs=pins,
         sysref=_DAQ2_SYSREF,
+        deviations=(_DAQ2_LINK_CLOCK,),
     )
 
 

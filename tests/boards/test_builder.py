@@ -77,14 +77,62 @@ def test_build_applies_the_design():
 def test_pin_levels_differ_in_what_is_fixed():
     pinned = boards.build("daq2", "zcu102", pin="reference")
     free = boards.build("daq2", "zcu102", pin="topology")
-    assert pinned.fpga.ref_clock_constraint == "Unconstrained"
-    assert free.fpga.ref_clock_constraint != "Unconstrained"
     assert pinned.fpga.qpll_clkout_rate == 2
     assert pinned.clock.m1 == 3 and pinned.clock.n2 == 24
     assert free.clock.n2 != 24
     assert pinned.fpga.out_clk_select and not isinstance(
         free.fpga.out_clk_select, dict
     )
+
+
+def test_the_wiring_of_the_board_holds_at_both_pin_levels():
+    # On daq2 the link clock is the output clock of the transceiver, so
+    # the transceiver reference need not be the link clock. That is how
+    # the board is wired, not a choice of the release: it is a deviation
+    # of the design and holds at both pin levels.
+    for carrier in ("zcu102", "zc706"):
+        design = boards.get_preset("daq2", carrier).design
+        (deviation,) = design.deviations
+        assert deviation.key == "fpga.ref_clock_constraint"
+        assert "daq2_bd.tcl:162,190" in deviation.reason
+        for pin in ("reference", "topology"):
+            system = boards.build("daq2", carrier, pin=pin)
+            assert system.fpga.ref_clock_constraint == "Unconstrained", pin
+    # A board without the deviation keeps the rule of the FPGA model
+    default = adijif.system("ad9680", "ad9523_1", "xilinx", 125e6)
+    system = boards.build_preset(synthetic.bench_mxfe(reference=True))
+    assert system.fpga.ref_clock_constraint == (
+        default.fpga.ref_clock_constraint
+    )
+    assert system.fpga.ref_clock_constraint != "Unconstrained"
+
+
+def test_a_free_solve_can_be_brought_to_the_shipped_clocks():
+    # The two pin levels solve the same board: a free build takes the
+    # pins of the release one by one, here as overrides and rate
+    # constraints, and arrives at the reference
+    overrides = {
+        "rx.xcvr_pll": "XCVR_CPLL",
+        "tx.xcvr_pll": "XCVR_QPLL",
+        "rx.out_clk": "XCVR_PROGDIV_CLK",
+        "tx.out_clk": "XCVR_PROGDIV_CLK",
+        "fpga.qpll_clkout_rate": 2,
+        "clock.m1": 3,
+        "clock.n2": 24,
+        "clock.r2": 1,
+        "clock.use_vcxo_double": False,
+    }
+    system = boards.build("daq2", "zcu102", pin="topology", overrides=overrides)
+    clocks = system.board.clocks
+    for role, rate in (
+        ("rx.fpga-ref", 500e6),
+        ("tx.fpga-ref", 500e6),
+        ("rx.sysref", 7812500.0),
+        ("tx.sysref", 7812500.0),
+    ):
+        clocks.constrain(roles.clock_key(role, system), equal_to=rate)
+    report = boards.check(system, system.solve())
+    assert {row.verdict for row in report.rows} == {"match", "reported"}
 
 
 def test_unknown_pin_lists_the_choices():

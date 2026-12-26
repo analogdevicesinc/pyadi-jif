@@ -14,7 +14,11 @@ Two pin levels:
     release reference are fixed.
 ``topology``
     the board is wired (parts, carrier, links, framing, rates, shared
-    outputs) and the solver chooses the rest.
+    outputs, deviations) and the solver chooses the rest.
+
+Nothing else differs between the two: a rule of a model that the board
+does not follow is a :class:`adijif.boards.types.Deviation` of the design,
+stated with its source, and applies at both levels.
 """
 
 from __future__ import annotations
@@ -602,7 +606,6 @@ def build_preset(
     out_clk = dict(plan.out_clk)
     pins = []
     if pin == "reference":
-        system.fpga.ref_clock_constraint = "Unconstrained"
         for link in plan.links:
             if link.xcvr_pll is not None:
                 xcvr_pll.setdefault(link.name, link.xcvr_pll)

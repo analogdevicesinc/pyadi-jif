@@ -381,10 +381,17 @@ class LinkSetup:
 
 @dataclass(frozen=True)
 class Deviation:
-    """A setting of the shipped board that the model's defaults forbid."""
+    """A setting of the shipped board that the model's defaults forbid.
+
+    It is part of how the board is wired, so it is applied at both pin
+    levels. Ex: a board whose link clock is the output clock of the
+    transceiver sets ``fpga.ref_clock_constraint`` to ``"Unconstrained"``,
+    because its transceiver reference need not be the link clock.
+    """
 
     key: str
-    """Override key the value is applied through. Ex: ``"fpga.speed_grade"``."""
+    """``clock.<attr>``, ``pll.<name>.<attr>`` or ``fpga.<attr>``.
+    Ex: ``"fpga.speed_grade"``."""
 
     value: Any
 

@@ -219,6 +219,10 @@ def build(
         pin: ``"reference"`` fixes the transceiver PLLs, the clock chip
             settings and the clock rates to those of the release.
             ``"topology"`` wires the board and lets the solver choose.
+            The wiring is the same at both levels, including the
+            deviations of the design (``Variant.deviations``): daq2, for
+            one, sets ``fpga.ref_clock_constraint`` to
+            ``"Unconstrained"``.
         overrides: Values that replace settings of the preset. Keys:
             ``vcxo``, ``<link>.sample_rate``, ``<link>.jesd``,
             ``<link>.datapath.<attr>``, ``<link>.xcvr_pll``,
