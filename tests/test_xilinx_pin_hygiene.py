@@ -739,6 +739,53 @@ def test_sys_clk_select_on_versal_is_an_error():
         system.solve()
 
 
+@pytest.mark.parametrize(
+    "select", ["XCVR_QPLL0", ["XCVR_CPLL", "XCVR_QPLL1"]], ids=["one", "list"]
+)
+def test_sys_clk_select_on_versal_says_its_plls_cannot_be_selected(select):
+    # Used to end in "is not available on GTYE5, which has []"
+    system = _ad9081_vck190()
+    system.fpga.sys_clk_select = select
+
+    with pytest.raises(ValueError, match="sys_clk_select.*GTYE5") as error:
+        system.solve()
+
+    message = str(error.value)
+    assert "which has []" not in message
+    assert "Versal" in message
+    assert "RPLL" in message and "LCPLL" in message
+    assert "cannot be selected through sys_clk_select yet" in message
+    assert "None" in message
+
+
+@pytest.mark.parametrize("name", ["XCVR_RPLL", "XCVR_LCPLL"])
+@pytest.mark.parametrize("form", ["name", "list", "dict"])
+def test_sys_clk_select_refuses_the_pll_name_a_versal_solve_reports(name, form):
+    # A Versal solve reports these as sys_clk_select; the pin does not
+    # take them (yet), and says why
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("vck190")
+    value = {"name": name, "list": [name], "dict": {adijif.ad9680(): name}}
+
+    with pytest.raises(ValueError, match=f"sys_clk_select.*{name}") as error:
+        fpga.sys_clk_select = value[form]
+
+    message = str(error.value)
+    assert "Versal" in message
+    assert "cannot be selected through sys_clk_select yet" in message
+    assert "None" in message
+    assert fpga.sys_clk_select is None
+
+
+def test_sys_clk_select_unknown_name_keeps_the_plain_message():
+    fpga = adijif.xilinx()
+
+    with pytest.raises(ValueError, match="Invalid sys_clk_select") as error:
+        fpga.sys_clk_select = "XCVR_NOPE"
+
+    assert "Versal" not in str(error.value)
+
+
 # --------------------------------------------------------------------------
 # disable_qpll1
 # --------------------------------------------------------------------------

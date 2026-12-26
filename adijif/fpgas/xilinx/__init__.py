@@ -217,6 +217,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     (adxcvr) name of QPLL0."""
     _sys_clk_select_aliases = {"XCVR_QPLL": "XCVR_QPLL0"}
 
+    _sys_clk_select_versal = ("XCVR_RPLL", "XCVR_LCPLL")
+    """Names a solve reports for the PLLs of a Versal transceiver.
+    sys_clk_select does not take them yet."""
+
     """Transceiver PLL behind each sys_clk_select name, spelled as in the
     force_<pll> flags and in the reported PLL type."""
     _sys_clk_select_plls = {
@@ -603,6 +607,12 @@ class xilinx(xilinx_bf, xilinx_draw):
         model is built. The PLL each link ends up on is reported as
         ``sys_clk_select`` in the solved FPGA configuration.
 
+        Versal transceivers have an RPLL and an LCPLL, reported as
+        "XCVR_RPLL" and "XCVR_LCPLL". These cannot be selected through
+        this setting yet: both names are refused, and any selection is an
+        error when the model of a Versal part is built. Leave it at None
+        there.
+
         Returns:
             None, str, list(str), dict: PLL selection, in the form it was
                 set.
@@ -659,6 +669,16 @@ class xilinx(xilinx_bf, xilinx_draw):
             name = item
             if isinstance(item, str):
                 name = self._sys_clk_select_aliases.get(item, item)
+            if name in self._sys_clk_select_versal:
+                raise ValueError(
+                    f"Invalid sys_clk_select {item!r}: this is how a solve "
+                    + "reports the PLL of a Versal transceiver, but Versal "
+                    + "PLLs cannot be selected through sys_clk_select yet. "
+                    + "Leave it at None and the solver chooses between "
+                    + "the RPLL and the LCPLL. Options elsewhere are "
+                    + f"{self.sys_clk_selections} "
+                    + f"(also {list(self._sys_clk_select_aliases)})"
+                )
             if not isinstance(name, str) or name not in self.sys_clk_selections:
                 raise ValueError(
                     f"Invalid sys_clk_select {item!r}, options are "
@@ -943,6 +963,17 @@ class xilinx(xilinx_bf, xilinx_draw):
             if isinstance(select, str):
                 select = [select]
             allowed = [pll for pll in available if names[pll] in select]
+            if not available and self.fpga_generation() == "Versal":
+                # None of the PLLs the setting can name: an RPLL and an
+                # LCPLL instead
+                raise ValueError(
+                    f"sys_clk_select {select} for {converter.name} cannot "
+                    + f"be applied on {self.transceiver_type}: a Versal "
+                    + "transceiver has an RPLL and an LCPLL, and Versal "
+                    + "PLLs cannot be selected through sys_clk_select yet. "
+                    + "Leave it at None and the solver chooses between "
+                    + "the two"
+                )
             if not allowed:
                 raise ValueError(
                     f"sys_clk_select {select} for {converter.name} is not "
