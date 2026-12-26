@@ -204,3 +204,116 @@ def test_clock_chain_search_raises_when_the_result_breaks_a_clock_rule(
         _search(*_parts(), mode=None, jesd_class=None)
 
     assert error.value.violations[0] is broken
+
+
+# -- the lane rate ceiling of the helpers without a clock chain --------------
+#
+# get_max_sample_rates and find_extreme_rate without a clock take one
+# ceiling from the FPGA: the highest lane rate of QPLL0. qpll_clkout_rate
+# given for every link moves it; the pins that choose a PLL do not.
+
+
+def _ceiling(fpga):
+    """Highest lane rate of an AD9081 TX (limit 24.75 Gbps) on the FPGA."""
+    results = adijif.utils.get_max_sample_rates(adijif.ad9081_tx(), fpga)
+    return max(entry["bit_clock"] for entry in results)
+
+
+def _kit(kit, **pins):
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name(kit)
+    for pin, value in pins.items():
+        setattr(fpga, pin, value)
+    return fpga
+
+
+@pytest.mark.parametrize(
+    "rate, expected",
+    [
+        (None, 24.75e9),
+        # HALF: lane rate = VCO / D, and the QPLL0 VCO stops at 16.375 GHz.
+        # Used to be credited with the FULL rate ceiling.
+        (2, 16.375e9),
+        ([2], 16.375e9),
+        (1, 24.75e9),
+        ([1, 2], 24.75e9),
+    ],
+)
+def test_max_sample_rates_on_gty_follow_qpll_clkout_rate(rate, expected):
+    assert _ceiling(_kit("vcu118", qpll_clkout_rate=rate)) == expected
+
+
+def test_max_sample_rates_on_gth_are_the_same_pinned_to_half():
+    assert _ceiling(_kit("zcu102")) == 16.375e9
+    assert _ceiling(_kit("zcu102", qpll_clkout_rate=2)) == 16.375e9
+
+
+def test_extreme_rate_without_clock_follows_qpll_clkout_rate():
+    skip_solver("CPLEX")
+    conv = adijif.ad9081_tx()
+
+    pinned = adijif.utils.find_extreme_rate(
+        conv, fpga=_kit("vcu118", qpll_clkout_rate=2)
+    )
+    free = adijif.utils.find_extreme_rate(conv, fpga=_kit("vcu118"))
+
+    # The sample clock is an integer variable: the nearest rate below
+    assert pinned["bit_clock"] <= 16.375e9
+    assert pinned["bit_clock"] == pytest.approx(16.375e9, rel=1e-9)
+    assert free["bit_clock"] == pytest.approx(24.75e9, rel=1e-9)
+
+
+def test_max_sample_rates_pinned_to_half_are_rates_the_pinned_fpga_accepts():
+    fpga = _kit("vcu118", qpll_clkout_rate=2)
+    conv = adijif.ad9081_tx()
+
+    results = adijif.utils.get_max_sample_rates(conv, fpga)
+
+    assert results
+    for entry in results:
+        assert entry["bit_clock"] <= 16.375e9
+
+
+@pytest.mark.parametrize(
+    "kit, rate, message",
+    [
+        ("zcu102", 1, "qpll_clkout_rate 1.*GTHE4.*2 \\(HALF\\)"),
+        ("zc706", 2, "qpll_clkout_rate 2.*GTXE2 has no QPLL output rate"),
+    ],
+)
+def test_max_sample_rates_report_a_rate_the_transceiver_lacks(
+    kit, rate, message
+):
+    # As a solve of the same FPGA does
+    fpga = _kit(kit, qpll_clkout_rate=rate)
+
+    with pytest.raises(ValueError, match=message):
+        adijif.utils.get_max_sample_rates(adijif.ad9081_tx(), fpga)
+    with pytest.raises(ValueError, match=message):
+        adijif.utils.find_extreme_rate(adijif.ad9081_tx(), fpga=fpga)
+
+
+@pytest.mark.parametrize(
+    "kit, pins",
+    [
+        # The CPLL of a GTY stops at 12.5 Gbps; the helpers do not look
+        ("vcu118", {"sys_clk_select": "XCVR_CPLL"}),
+        ("vcu118", {"force_cpll": True}),
+        ("vcu118", {"force_qpll1": True}),
+        ("vcu118", {"disable_qpll1": True}),
+        ("vcu118", {"out_clk_select": "XCVR_REFCLK"}),
+        ("zc706", {"sys_clk_select": "XCVR_CPLL"}),
+    ],
+)
+def test_max_sample_rates_do_not_take_the_other_pins_into_account(kit, pins):
+    # Documented in get_max_sample_rates and find_extreme_rate
+    assert _ceiling(_kit(kit, **pins)) == _ceiling(_kit(kit))
+
+
+def test_max_sample_rates_do_not_take_a_per_link_rate_into_account():
+    conv = adijif.ad9081_tx()
+    fpga = _kit("vcu118", qpll_clkout_rate={conv: 2})
+
+    results = adijif.utils.get_max_sample_rates(conv, fpga)
+
+    assert max(entry["bit_clock"] for entry in results) == 24.75e9

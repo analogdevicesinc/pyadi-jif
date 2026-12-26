@@ -13,7 +13,7 @@ The function has two modes:
 
 - **Constraint-only**: no `clock` argument. Builds a minimal model
   bounded by the JESD-class limits and (optionally) an FPGA's QPLL VCO
-  cap. Fast.
+  cap. Fast. Most PLL settings of the FPGA are not looked at; see Step 2.
 - **Full clock-chain**: pass `clock`, `fpga`, and `vcxo`. The solver
   additionally requires the result to be reachable by the clock chip's
   dividers.
@@ -67,7 +67,6 @@ import adijif
 conv = adijif.ad9081_rx()
 fpga = adijif.xilinx()
 fpga.setup_by_dev_kit_name("zc706")
-fpga.sys_clk_select = "XCVR_QPLL0"
 
 result = adijif.utils.find_extreme_rate(
     conv, target="lane", sense="max", fpga=fpga
@@ -79,6 +78,28 @@ print(f"mode         = {result['mode']} ({result['jesd_class']})")
 
 With ZC706 in the loop the cap drops from the JESD204C maximum to the
 QPLL-derived bit-rate limit (10.3125 GHz for 7-Series GTX).
+
+### Which FPGA settings count without a clock chain
+
+Without a `clock` the FPGA model is not built. Two numbers are taken from
+the FPGA object: `max_serdes_lanes`, and the highest lane rate its QPLL0
+can make. `adijif.utils.get_max_sample_rates` uses the same two.
+
+- **Taken into account:** the dev kit (transceiver type, speed grade, lane
+  count), and `qpll_clkout_rate` when it is one rate or a list of rates
+  for every link. A GTY (`vcu118`, `adsy1100`) pinned to HALF,
+  `fpga.qpll_clkout_rate = 2`, stops at 16.375 Gbps where the unpinned
+  one reaches 32.75 Gbps at FULL rate. A rate the transceiver does not
+  have raises `ValueError`, as it does in a solve.
+- **Not taken into account:** the settings that choose or restrict the PLL
+  of a link (`sys_clk_select`, `force_cpll`, `force_qpll`, `force_qpll1`,
+  `disable_qpll1`), a `qpll_clkout_rate` given as a dict per link, and
+  `out_clk_select` and `ref_clock_constraint`. The cap stays that of
+  QPLL0 even when the link is pinned to the CPLL, so with one of these set
+  the result can be a rate that a system with that FPGA cannot solve.
+
+To have every setting applied, add a clock chain (Step 5): the search
+then solves a full `adijif.system`.
 
 ## Step 3: Pin a JESD mode
 
@@ -95,7 +116,6 @@ import adijif
 conv = adijif.ad9081_rx()
 fpga = adijif.xilinx()
 fpga.setup_by_dev_kit_name("zc706")
-fpga.sys_clk_select = "XCVR_QPLL0"
 
 result = adijif.utils.find_extreme_rate(
     conv,
@@ -171,6 +191,13 @@ dividers and output rates) and `fpga_config` (FPGA transceiver PLL
 selection)—everything you need to reproduce the solution in a full
 `adijif.system` solve.
 
+Every setting of `fpga` is applied here as in a system solve, a dict keyed
+by the converter you pass (`fpga.force_cpll = {conv: True}`) included. A
+setting the transceiver cannot do, or one that contradicts another, raises
+`ValueError` with the same message as `sys.solve()`; a mode the solver
+finds no solution for is skipped. Each solved mode is checked like any
+solve (see [Constraints and Optimization](optimization.md)).
+
 ## Result shape
 
 Every call returns the same dict shape:
@@ -202,7 +229,9 @@ Every call returns the same dict shape:
 it is faster for "give me the per-channel-count summary" workflows. Use
 `find_extreme_rate` when you want a single global winner, a `min`
 sense, or a clock-chain-aware result. The two agree on the constraint-only
-path for the configurations they both cover.
+path for the configurations they both cover, and they read the same FPGA
+settings there (see "Which FPGA settings count without a clock chain"
+above).
 
 ## What's next
 
