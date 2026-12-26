@@ -368,6 +368,24 @@ def test_roles_resolve_to_bundle_keys():
         roles.clock_key("lo.ref", system)
 
 
+def test_link_object_of_a_part():
+    # The object that carries the JESD settings of a link, found through
+    # the public list of a part's links
+    mxfe = adijif.ad9081()
+    assert mxfe.nested_links == ["adc", "dac"]
+    assert adijif.ad9371().nested_links == ["adc", "obs", "dac"]
+    assert adijif.ad9680().nested_links == []
+    assert roles.link_object(mxfe, "dac") is mxfe.dac
+    adc = adijif.ad9680()
+    assert roles.link_object(adc, "") is adc
+    with pytest.raises(ValueError, match="Set path to one of: adc, dac"):
+        roles.link_object(mxfe, "")
+    with pytest.raises(ValueError, match="Choices: adc, dac"):
+        roles.link_object(mxfe, "orx")
+    with pytest.raises(ValueError, match="Choices: none"):
+        roles.link_object(adc, "adc")
+
+
 def test_transceiver_pll_names():
     for name in ("XCVR_QPLL", "xcvr_qpll0", "QPLL", "qpll0"):
         assert roles.normalize_xcvr_pll(name) == "XCVR_QPLL0"

@@ -114,6 +114,39 @@ def slot_objects(system: Any, preset: Preset) -> dict[str, Any]:
     return {slots[0].slot: system.converter}
 
 
+def link_object(converter: Any, path: str, link: str = "") -> Any:
+    """Object of a converter that carries the JESD settings of a link.
+
+    Args:
+        converter: Converter object of a slot.
+        path: ``LinkSetup.path``: the name of the part of the converter
+            that holds the link, or ``""`` when the converter is the link.
+        link: Link name, for the error message.
+
+    Returns:
+        Any: ``converter`` itself, or its part named ``path``.
+
+    Raises:
+        ValueError: The converter has no such part, or it holds its links
+            in parts and ``path`` names none.
+    """
+    nested = list(converter.nested_links)
+    who = f"Link {link!r}: " if link else ""
+    if path:
+        if path not in nested:
+            raise ValueError(
+                f"{who}{converter.name} has no part {path!r}."
+                f" Choices: {', '.join(nested) or 'none'}"
+            )
+        return getattr(converter, path)
+    if nested:
+        raise ValueError(
+            f"{who}{converter.name} holds its links in parts."
+            f" Set path to one of: {', '.join(nested)}"
+        )
+    return converter
+
+
 def bind_links(system: Any, preset: Preset) -> dict[str, LinkBinding]:
     """Bind every link of a preset's design to its objects in a system.
 
@@ -138,21 +171,8 @@ def bind_links(system: Any, preset: Preset) -> dict[str, LinkBinding]:
                 f" Choices: {', '.join(slots)}"
             )
         converter = slots[link.slot]
-        nested = list(getattr(converter, "_nested", None) or [])
-        if link.path:
-            if link.path not in nested:
-                raise ValueError(
-                    f"Link {link.name!r}: {converter.name} has no part"
-                    f" {link.path!r}. Choices: {', '.join(nested) or 'none'}"
-                )
-            obj, prefix = getattr(converter, link.path), link.path
-        elif nested:
-            raise ValueError(
-                f"Link {link.name!r}: {converter.name} holds its links in"
-                f" parts. Set path to one of: {', '.join(nested)}"
-            )
-        else:
-            obj, prefix = converter, converter.name
+        obj = link_object(converter, link.path, link.name)
+        prefix = link.path or converter.name
         found[link.name] = LinkBinding(
             link.name, link.slot, converter, obj, prefix
         )

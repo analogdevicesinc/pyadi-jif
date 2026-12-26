@@ -21,6 +21,19 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
     transceivers"""
     _nested = False
 
+    @property
+    def nested_links(self) -> List[str]:
+        """Names of the attributes that hold the links of the part.
+
+        A part with several links (an MxFE, a transceiver) keeps each one
+        in an object of its own, such as ``adc`` and ``dac``.
+
+        Returns:
+            List[str]: Attribute names in the order the part lists them.
+            Empty for a part that is its own link.
+        """
+        return list(self._nested or [])
+
     """DSP data path of device"""
     datapath = None
 
