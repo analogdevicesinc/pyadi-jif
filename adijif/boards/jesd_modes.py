@@ -9,7 +9,8 @@ It differs from ``adijif.utils.get_jesd_mode_from_params`` in three ways:
 it looks only in the table of the requested JESD class, it compares only
 the parameters the table of the part has a column for (the AD9680 table has
 no K, N or CS), and it takes an explicit tie-break for parts that list one
-framing twice (the AD9144 single-link and dual-link modes).
+framing twice (the AD9144 single-link and dual-link modes). Rows that are
+equal in every column are one mode.
 """
 
 from __future__ import annotations
@@ -100,19 +101,28 @@ def resolve_mode(
         hint: Further columns that must match, to break a tie.
 
     Returns:
-        str: Mode key for ``set_quick_configuration_mode``.
+        str: Mode key for ``set_quick_configuration_mode``. When the table
+        lists one row under several keys (rows equal in every column, as
+        modes 10 and 16 of the AD9371 observation receiver), the first of
+        them: they set the same values and no hint could tell them apart.
 
     Raises:
-        ValueError: No mode matches, or more than one does.
+        ValueError: No mode matches, or modes that differ in a column do.
     """
     name = getattr(converter, "name", getattr(converter, "__name__", "part"))
     modes = matching_modes(converter, jesd_class, params, hint)
     shown = {k: v for k, v in params.items() if v is not None}
     if not modes:
         raise ValueError(f"{name} has no {jesd_class} mode with {shown}")
-    if len(modes) > 1:
+    table = converter.quick_configuration_modes[jesd_class]
+    rows = {str(mode): row for mode, row in table.items()}
+    distinct: list[str] = []
+    for mode in modes:
+        if not any(rows[mode] == rows[other] for other in distinct):
+            distinct.append(mode)
+    if len(distinct) > 1:
         raise ValueError(
-            f"{name} has {len(modes)} {jesd_class} modes with {shown}:"
-            f" {', '.join(modes)}. Add a mode_hint that picks one"
+            f"{name} has {len(distinct)} {jesd_class} modes with {shown}:"
+            f" {', '.join(distinct)}. Add a mode_hint that picks one"
         )
-    return modes[0]
+    return distinct[0]

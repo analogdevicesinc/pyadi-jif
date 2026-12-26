@@ -65,3 +65,26 @@ def test_nested_part_tables():
     params = {"M": 8, "L": 4, "F": 4, "S": 1, "Np": 16}
     modes = matching_modes(adijif.ad9081_rx, "jesd204b", params)
     assert "10.0" in modes
+
+
+def test_rows_that_are_equal_in_every_column_are_one_mode():
+    # The AD9371 observation table lists one framing under two keys, 10
+    # and 16, with no column that tells them apart. No hint could pick
+    # one, and none is needed: either key sets the same values.
+    obs = adijif.ad9371().obs
+    table = obs.quick_configuration_modes["jesd204b"]
+    assert table["10"] == table["16"]
+    params = {"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32}
+    assert matching_modes(obs, "jesd204b", params) == ["10", "16"]
+    assert resolve_mode(obs, "jesd204b", params) == "10"
+
+
+def test_rows_that_differ_in_a_column_stay_a_tie():
+    # AD9081 RX modes 15.11 and 15.0 share the framing and differ in the
+    # decimations they allow: a hint on a column that differs picks one
+    params = {"M": 6, "L": 6, "F": 4, "S": 2, "Np": 16, "K": 32}
+    with pytest.raises(ValueError, match="mode_hint"):
+        resolve_mode(adijif.ad9081_rx, "jesd204b", params)
+    table = adijif.ad9081_rx.quick_configuration_modes["jesd204b"]
+    hint = {"global_index": table["15.0"]["global_index"]}
+    assert resolve_mode(adijif.ad9081_rx, "jesd204b", params, hint) == "15.0"
