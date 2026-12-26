@@ -1094,17 +1094,54 @@ class system(SystemPLL, system_draw):
         clocks._restore()
         return clocks
 
+    def _check_fpga_settings_of_the_model(self) -> None:
+        """Refuse to solve a model that was built from other FPGA settings.
+
+        The model is not built again here: between :meth:`initialize` and
+        :meth:`do_solve` the caller adds to it, and a rebuild would lose
+        that.
+
+        Raises:
+            RuntimeError: A setting of ``self.fpga`` that the model build
+                reads was changed since :meth:`initialize` built the model.
+        """
+        built_with = getattr(self, "_fpga_signature", None)
+        if not self._initialized or built_with is None:
+            return
+        now = self._fpga_configuration_signature()
+        if now == built_with:
+            return
+        changed = self._changed_fpga_settings(built_with, now)
+        raise RuntimeError(
+            "FPGA setting changed after initialize() built the solver "
+            f"model: {', '.join(changed)}. do_solve() solves that model as "
+            "it is, so the change would not be in the result. Call "
+            "initialize() again and then do_solve(), or call solve(): "
+            "both build the model again and keep the clock constraints. "
+            "Objectives, and anything written to the model directly, "
+            "have to be added again."
+        )
+
     def do_solve(self) -> Dict:
         """Solve actual solver on model which has been fully configured.
+
+        The model is solved as :meth:`initialize` built it. An FPGA
+        setting changed since then is not in it, so this raises instead of
+        returning a result without the change.
 
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
 
         Raises:
             Exception: Solver invalid
+            RuntimeError: A setting of ``self.fpga`` was changed after
+                :meth:`initialize` built the model. Call
+                :meth:`initialize` or :meth:`solve` again.
             SolutionVerificationError: The returned solution breaks a clock
                 rule; raised by :meth:`verify_solution`.
         """
+        self._check_fpga_settings_of_the_model()
+
         # Call solvers
         if self.solver == "gekko":
             self._solve_gekko()

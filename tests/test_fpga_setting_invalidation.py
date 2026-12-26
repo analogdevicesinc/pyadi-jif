@@ -531,6 +531,79 @@ def test_bundle_from_before_a_changed_setting_refuses_constraints():
     assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
 
 
+# -- do_solve() does not solve a model built from other settings -----------
+
+
+def test_do_solve_after_a_changed_setting_names_the_setting():
+    # Used to raise SolutionVerificationError, which blamed the solver and
+    # two contradicting constraints: the model held the old rule while the
+    # check read the new setting
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.solve()
+    model, clocks = system.model, system._last_clocks
+
+    system.fpga.ref_clock_constraint = "CORE_CLOCK_DIV2"
+    with pytest.raises(RuntimeError, match="ref_clock_constraint") as excinfo:
+        system.do_solve()
+
+    message = str(excinfo.value)
+    assert "initialize()" in message
+    assert "solve()" in message
+    assert "sys_clk_select" not in message
+    # Nothing was thrown away, and solve() is the way out
+    assert system.model is model
+    assert system._last_clocks is clocks
+    assert _rates(system.solve())["zcu102_AD9680_ref_clk"] == 10e9 / 80
+
+
+def test_do_solve_does_not_ignore_a_pin_set_after_initialize():
+    # Used to return the unpinned CPLL solution without a word
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.initialize()
+
+    system.fpga.sys_clk_select = "XCVR_QPLL1"
+    system.fpga.out_clk_select = "XCVR_PROGDIV_CLK"
+    with pytest.raises(RuntimeError) as excinfo:
+        system.do_solve()
+
+    assert "out_clk_select, sys_clk_select" in str(excinfo.value)
+    system.initialize()
+    cfg = _fpga(system.do_solve())
+    assert cfg["sys_clk_select"] == "XCVR_QPLL1"
+    assert cfg["out_clk_select"] == "XCVR_PROGDIV_CLK"
+
+
+def test_do_solve_keeps_the_constraints_of_the_two_phase_flow():
+    # The refusal costs nothing that initialize() does not give back
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.initialize().constrain("AD9680_sysref", equal_to=7.8125e6)
+
+    system.fpga.force_qpll = True
+    with pytest.raises(RuntimeError, match="force_qpll"):
+        system.do_solve()
+    system.initialize()
+    cfg = system.do_solve()
+
+    assert _fpga(cfg)["sys_clk_select"] == "XCVR_QPLL0"
+    assert _rates(cfg)["AD9680_sysref"] == 7.8125e6
+
+
+def test_do_solve_with_the_setting_as_the_model_was_built_solves():
+    skip_solver("CPLEX")
+    system = _ad9680()
+    system.fpga.out_clk_select = "XCVR_REFCLK"
+    system.initialize()
+
+    system.fpga.force_qpll = True
+    system.fpga.force_qpll = False
+    system.fpga.out_clk_select = ["XCVR_REFCLK"]
+
+    assert _fpga(system.do_solve())["sys_clk_select"] == "XCVR_CPLL"
+
+
 # -- the signature -----------------------------------------------------------
 
 # Every setting the model build reads, with a value other than the one a
