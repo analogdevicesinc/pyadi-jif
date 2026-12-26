@@ -318,7 +318,7 @@ QPLL-derived bit-rate limit (10.3125 GHz for 7-Series GTX).</p>
 the FPGA object: <code class="docutils literal notranslate"><span class="pre">max_serdes_lanes</span></code>, and the highest lane rate its QPLL0
 can make. <code class="docutils literal notranslate"><span class="pre">adijif.utils.get_max_sample_rates</span></code> uses the same two.</p>
 <ul class="simple">
-<li><p><strong>Taken into account:</strong> the dev kit (transceiver type, speed grade, lane
+<li><p><strong>Taken into account:</strong> the development kit (transceiver type, speed grade, lane
 count), and <code class="docutils literal notranslate"><span class="pre">qpll_clkout_rate</span></code> when it is one rate or a list of rates
 for every link. A GTY (<code class="docutils literal notranslate"><span class="pre">vcu118</span></code>, <code class="docutils literal notranslate"><span class="pre">adsy1100</span></code>) pinned to HALF,
 <code class="docutils literal notranslate"><span class="pre">fpga.qpll_clkout_rate</span> <span class="pre">=</span> <span class="pre">2</span></code>, stops at 16.375 Gbps where the unpinned

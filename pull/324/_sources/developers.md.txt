@@ -53,12 +53,12 @@ nox -s tests
 
 ### Tests and the solvers
 
-Most tests solve a model and need a solver: CPLEX (the CP Optimizer executable `cpoptimizer`, which the `cplex` extra installs) or gekko. A test whose solver is missing is skipped, unless the environment variable `ADIJIF_REQUIRE_SOLVER` says that the solver is required. Then the run stops before the first test and names the solver that is missing, so that a machine without its solver cannot report a green run that solved nothing.
+Most tests solve a model and need a solver: CPLEX (the CP Optimizer executable `cpoptimizer`, which the `cplex` extra installs) or GEKKO. A test whose solver is missing is skipped, unless the environment variable `ADIJIF_REQUIRE_SOLVER` says that the solver is required. Then the run stops before the first test and names the solver that is missing, so that a machine without its solver cannot report a green run that solved nothing.
 
 | `ADIJIF_REQUIRE_SOLVER` | Meaning |
 | --- | --- |
 | unset, empty, `0`, `false`, `no` | Guard off: a test whose solver is missing is skipped |
-| `1`, `true`, `yes`, `all` | CPLEX and gekko are both required |
+| `1`, `true`, `yes`, `all` | CPLEX and GEKKO are both required |
 | `cplex` or `gekko` | Only that solver is required |
 | `cplex,gekko` | A comma separated list of the names above |
 

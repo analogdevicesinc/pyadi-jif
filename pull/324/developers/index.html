@@ -266,7 +266,7 @@ python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </
 </section>
 <section id="tests-and-the-solvers">
 <h3>Tests and the solvers<a class="headerlink" href="#tests-and-the-solvers" title="Link to this heading"></a></h3>
-<p>Most tests solve a model and need a solver: CPLEX (the CP Optimizer executable <code class="docutils literal notranslate"><span class="pre">cpoptimizer</span></code>, which the <code class="docutils literal notranslate"><span class="pre">cplex</span></code> extra installs) or gekko. A test whose solver is missing is skipped, unless the environment variable <code class="docutils literal notranslate"><span class="pre">ADIJIF_REQUIRE_SOLVER</span></code> says that the solver is required. Then the run stops before the first test and names the solver that is missing, so that a machine without its solver cannot report a green run that solved nothing.</p>
+<p>Most tests solve a model and need a solver: CPLEX (the CP Optimizer executable <code class="docutils literal notranslate"><span class="pre">cpoptimizer</span></code>, which the <code class="docutils literal notranslate"><span class="pre">cplex</span></code> extra installs) or GEKKO. A test whose solver is missing is skipped, unless the environment variable <code class="docutils literal notranslate"><span class="pre">ADIJIF_REQUIRE_SOLVER</span></code> says that the solver is required. Then the run stops before the first test and names the solver that is missing, so that a machine without its solver cannot report a green run that solved nothing.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -279,7 +279,7 @@ python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </
 <td><p>Guard off: a test whose solver is missing is skipped</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">1</span></code>, <code class="docutils literal notranslate"><span class="pre">true</span></code>, <code class="docutils literal notranslate"><span class="pre">yes</span></code>, <code class="docutils literal notranslate"><span class="pre">all</span></code></p></td>
-<td><p>CPLEX and gekko are both required</p></td>
+<td><p>CPLEX and GEKKO are both required</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cplex</span></code> or <code class="docutils literal notranslate"><span class="pre">gekko</span></code></p></td>
 <td><p>Only that solver is required</p></td>

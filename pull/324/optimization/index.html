@@ -361,7 +361,7 @@ constraints starts from none. The same holds for rates passed as
 <code class="docutils literal notranslate"><span class="pre">sys.solve({...})</span></code>. A system that is solved again with nothing changed
 keeps its model and the constraints in it.</p></li>
 <li><p><strong>A changed FPGA setting keeps it.</strong> When a setting of <code class="docutils literal notranslate"><span class="pre">sys.fpga</span></code> changes
-(a dev kit, <code class="docutils literal notranslate"><span class="pre">ref_clock_constraint</span></code>, <code class="docutils literal notranslate"><span class="pre">out_clk_select</span></code>, a PLL pin) the next
+(a development kit, <code class="docutils literal notranslate"><span class="pre">ref_clock_constraint</span></code>, <code class="docutils literal notranslate"><span class="pre">out_clk_select</span></code>, a PLL pin) the next
 <code class="docutils literal notranslate"><span class="pre">sys.solve()</span></code> or <code class="docutils literal notranslate"><span class="pre">sys.initialize()</span></code> also builds the model again, but that
 is no reset you asked for: every clock constraint is added to the new
 model, also when an error in the new setting has to be corrected first.
@@ -402,7 +402,7 @@ that contradicts a built-in rule: with the default
 <code class="docutils literal notranslate"><span class="pre">sys.fpga.ref_clock_constraint</span> <span class="pre">=</span> <span class="pre">&quot;CORE_CLOCK&quot;</span></code> the FPGA reference must be
 the lane rate / 40 (or / 66), so set it to <code class="docutils literal notranslate"><span class="pre">&quot;Unconstrained&quot;</span></code> before
 pinning the reference to another rate.
-The checks are the callables in <code class="docutils literal notranslate"><span class="pre">sys.solution_checks</span></code>, and
+The checks are the functions in <code class="docutils literal notranslate"><span class="pre">sys.solution_checks</span></code>, and
 <code class="docutils literal notranslate"><span class="pre">sys.verify_solution(config)</span></code> runs them again on a configuration, for
 example one that was stored or edited after the solve.</p></li>
 <li><p><strong>Names from a solution work too.</strong> A solve reports the FPGA clocks as

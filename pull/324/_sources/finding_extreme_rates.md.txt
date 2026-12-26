@@ -85,7 +85,7 @@ Without a `clock` the FPGA model is not built. Two numbers are taken from
 the FPGA object: `max_serdes_lanes`, and the highest lane rate its QPLL0
 can make. `adijif.utils.get_max_sample_rates` uses the same two.
 
-- **Taken into account:** the dev kit (transceiver type, speed grade, lane
+- **Taken into account:** the development kit (transceiver type, speed grade, lane
   count), and `qpll_clkout_rate` when it is one rate or a list of rates
   for every link. A GTY (`vcu118`, `adsy1100`) pinned to HALF,
   `fpga.qpll_clkout_rate = 2`, stops at 16.375 Gbps where the unpinned

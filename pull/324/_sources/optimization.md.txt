@@ -119,7 +119,7 @@ add an expression to `sys.model` using the solver's native API.
   `sys.solve({...})`. A system that is solved again with nothing changed
   keeps its model and the constraints in it.
 - **A changed FPGA setting keeps it.** When a setting of `sys.fpga` changes
-  (a dev kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin) the next
+  (a development kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin) the next
   `sys.solve()` or `sys.initialize()` also builds the model again, but that
   is no reset you asked for: every clock constraint is added to the new
   model, also when an error in the new setting has to be corrected first.
@@ -160,7 +160,7 @@ add an expression to `sys.model` using the solver's native API.
   `sys.fpga.ref_clock_constraint = "CORE_CLOCK"` the FPGA reference must be
   the lane rate / 40 (or / 66), so set it to `"Unconstrained"` before
   pinning the reference to another rate.
-  The checks are the callables in `sys.solution_checks`, and
+  The checks are the functions in `sys.solution_checks`, and
   `sys.verify_solution(config)` runs them again on a configuration, for
   example one that was stored or edited after the solve.
 - **Names from a solution work too.** A solve reports the FPGA clocks as
