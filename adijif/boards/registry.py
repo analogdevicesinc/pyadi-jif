@@ -537,6 +537,12 @@ def find_blockers(
             f" {variant!r} (adijif/boards/designs/{where})"
         )
     else:
+        if spec.clock is not None and design.vcxo_hz is None:
+            if spec.clock.vcxo_hz is None:
+                found.append(
+                    "no rate into the clock chip is entered (vcxo_hz of the"
+                    f" ClockNode {spec.clock.name!r} or of the variant)"
+                )
         found.extend(_pin_blockers(carrier, design.links))
         for token in design.requires:
             if not _capability(token):

@@ -536,10 +536,140 @@ BENCH_QUAD_REFERENCE = Reference(
 )
 
 
+# --- bench_subclass0: subclass 0 links. The release programs the SYSREF
+# --- channels and leaves them off, and there is no SYSREF rule.
+
+_SUB0_JESD = {"M": 2, "L": 4, "F": 1, "S": 1, "Np": 16, "K": 32, "N": 14}
+
+BENCH_SUBCLASS0 = BoardSpec(
+    name="bench_subclass0",
+    title="Synthetic board with a subclass 0 link",
+    converters=(ConverterSlot("adc", "ad9680"),),
+    clock=ClockNode("clk0", "ad9523_1", vcxo_hz=125e6),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=1e9,
+                        subclass=0,
+                        CS=2,
+                        HD=1,
+                        **_SUB0_JESD,
+                    ),
+                ),
+            ),
+        )
+    },
+)
+
+BENCH_SUBCLASS0_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            jesd=jesd(subclass=0, CS=2, HD=1, **_SUB0_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(10e9, "hdl"),
+        ),
+    ),
+    clock={"vcxo": val(125e6), "m1_out": val(1e9)},
+    outputs=(
+        RefOut(
+            "ADC_CLK",
+            13,
+            ("adc.device-clock",),
+            val(1e9),
+            val(1),
+            parent="m1_out",
+        ),
+        RefOut(
+            "ADC_SYSREF",
+            5,
+            (),
+            val(7812500.0),
+            val(128),
+            parent="m1_out",
+            enabled=False,
+        ),
+    ),
+    model_only=("rx.fpga-ref", "rx.fpga-link"),
+    board_only=("ADC_SYSREF",),
+    evidence=(CITE,),
+)
+
+# --- bench_fixed: no clock chip with a PLL. Three fixed rates come from
+# --- outside the board, the release states no rate into a clock chip, and
+# --- the FPGA makes SYSREF.
+
+BENCH_FIXED = BoardSpec(
+    name="bench_fixed",
+    title="Synthetic board clocked from outside",
+    converters=(ConverterSlot("adc", "ad9680"),),
+    clock=ClockNode("ext", "hmc7044"),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=1e9,
+                        CS=2,
+                        HD=1,
+                        **_SUB0_JESD,
+                    ),
+                ),
+            ),
+        )
+    },
+)
+
+BENCH_FIXED_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            jesd=jesd(CS=2, HD=1, **_SUB0_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(10e9, "hdl"),
+        ),
+    ),
+    outputs=(
+        RefOut("ADC_CLK", None, ("adc.device-clock",), val(1e9)),
+        RefOut("FPGA_REFCLK", None, ("rx.fpga-ref",), val(250e6)),
+        # A counter in the fabric, on the link clock: 250 MHz / 320
+        RefOut(
+            "sysref_gen",
+            None,
+            ("rx.sysref",),
+            val(781250.0, "hdl"),
+            val(320, "hdl"),
+            parent=val(250e6, "hdl"),
+            chip="fpga",
+        ),
+    ),
+    model_only=("rx.fpga-link",),
+    evidence=(CITE,),
+)
+
+
 PRESETS = {
     "bench_mxfe": bench_mxfe(reference=True),
     "bench_pll": bench_pll(),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
+    "bench_subclass0": preset(
+        BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
+    ),
+    "bench_fixed": preset(
+        BENCH_FIXED, "zcu102", reference=BENCH_FIXED_REFERENCE
+    ),
     "bench_new_part": preset(
         BENCH_NEW_PART, "zcu102", reference=BENCH_NEW_PART_REFERENCE
     ),

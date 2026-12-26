@@ -65,6 +65,31 @@ def test_sources_and_citations(preset):
             assert source in SOURCES and source != value.source, path
 
 
+JESD_REQUIRED = ("M", "L", "F", "S", "K", "Np", "N", "jesd_class", "subclass")
+JESD_OPTIONAL = ("CS", "HD", "E")
+# What the mode table of a part does not fix: the builder sets these from
+# the design, and leaves the default of the model where the design is
+# silent
+JESD_SET_BY_THE_DESIGN = ("N", "CS", "HD")
+
+
+def test_the_reference_states_the_framing_and_the_design_sets_it(preset):
+    by_name = {link.name: link for link in preset.design.links}
+    for ref in preset.reference.links:
+        missing = [key for key in JESD_REQUIRED if key not in ref.jesd]
+        assert not missing, f"{ref.name}.jesd lacks {', '.join(missing)}"
+        unknown = set(ref.jesd) - set(JESD_REQUIRED) - set(JESD_OPTIONAL)
+        assert not unknown, f"{ref.name}.jesd: unknown {sorted(unknown)}"
+        link = by_name.get(ref.name)
+        assert link is not None, f"no link {ref.name!r} in the design"
+        for key in JESD_SET_BY_THE_DESIGN:
+            if key in ref.jesd and ref.jesd[key].asserted:
+                assert getattr(link, key) is not None, (
+                    f"the reference asserts {ref.name}.jesd.{key} and the"
+                    f" LinkSetup leaves {key} to the default of the model"
+                )
+
+
 def test_framing_identity(preset):
     # M * S * Np == 8 * L * F
     for link in preset.reference.links:
@@ -196,9 +221,15 @@ def test_design_states_what_the_reference_states(preset):
             assert link.xcvr_pll == ref.xcvr_pll.value
         if ref.out_clk is not None:
             assert link.out_clk == ref.out_clk.value
-    vcxo = preset.design.vcxo_hz or preset.board.clock.vcxo_hz
-    assert vcxo is not None
-    assert Fraction(vcxo) == Fraction(reference.clock["vcxo"].value)
+    # The rate into the clock chip, where the release states one. A board
+    # that takes fixed rates from outside states none.
+    clock = preset.board.clock
+    vcxo = preset.design.vcxo_hz
+    if vcxo is None and clock is not None:
+        vcxo = clock.vcxo_hz
+    if "vcxo" in reference.clock:
+        assert vcxo is not None, "the reference states a rate the design lacks"
+        assert Fraction(vcxo) == Fraction(reference.clock["vcxo"].value)
     for key, value in preset.design.clock_attrs.items():
         if key in reference.clock:
             assert reference.clock[key].value == value, key
@@ -229,20 +260,39 @@ def test_each_link_resolves_to_exactly_one_mode(preset):
 
 
 def test_sysref_policy_reproduces_the_stored_sysref(preset):
-    assert preset.design.sysref is not None
-    rate = sysref_policy.evaluate(preset.design.sysref, preset.design.links)
+    design, reference = preset.design, preset.reference
     sysrefs = [
         output
-        for output in preset.reference.outputs
+        for output in reference.outputs
         if any(role.endswith("sysref") for role in output.roles)
     ]
+    # SYSREF a clock chip or a PLL makes, as opposed to the FPGA
+    made = [o for o in sysrefs if chip_kind(preset, o.chip) != "fpga"]
+    subclass1 = [link for link in design.links if link.subclass == 1]
+    if not subclass1:
+        # Subclass 0: no SYSREF, so no rule and no output that serves one
+        assert design.sysref is None
+        assert not sysrefs
+        pytest.skip("every link is subclass 0")
+    if design.sysref is None:
+        # No rule is right only when no clock chip makes SYSREF: the FPGA
+        # does, or the board has none and the model's request is declared
+        assert not made, (
+            f"{made[0].label} is a SYSREF of a clock chip and the design"
+            " has no SysrefPolicy"
+        )
+        served = {role for output in sysrefs for role in output.roles}
+        for link in subclass1:
+            role = f"{link.name}.sysref"
+            assert role in served or role in reference.model_only, role
+        pytest.skip("no clock chip makes SYSREF")
+    rate = sysref_policy.evaluate(design.sysref, design.links)
     assert sysrefs
     for output in sysrefs:
         assert Fraction(output.rate_hz.value) == rate, output.label
-    for link in preset.design.links:
-        if link.subclass == 1:
-            lmfc = sysref_policy.link_lmfc_lemc_hz(link)
-            assert (lmfc / rate).denominator == 1, link.name
+    for link in subclass1:
+        lmfc = sysref_policy.link_lmfc_lemc_hz(link)
+        assert (lmfc / rate).denominator == 1, link.name
 
 
 def test_roles_are_well_formed(preset):

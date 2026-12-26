@@ -878,3 +878,20 @@ def test_pll_nodes_of_a_variant_replace_those_of_the_board():
     board = synthetic.bench_pll(reference=False)
     assert [node.name for node in board.plls] == ["devpll", "syspll"]
     assert board.status == "ready"
+
+
+def test_a_design_without_a_rate_into_the_clock_chip_is_blocked():
+    # The release states no such rate for a board clocked from outside.
+    # The preset says what is missing instead of failing in the build.
+    preset = synthetic.PRESETS["bench_fixed"]
+    assert preset.status == "blocked"
+    assert any("vcxo_hz" in text for text in preset.blockers)
+    with pytest.raises(boards.BoardNotBuildable, match="vcxo_hz"):
+        boards.build_preset(preset)
+    variant = dataclasses.replace(
+        synthetic.BENCH_FIXED.carriers["zcu102"][0], vcxo_hz=125e6
+    )
+    spec = dataclasses.replace(
+        synthetic.BENCH_FIXED, carriers={"zcu102": (variant,)}
+    )
+    assert synthetic.preset(spec, "zcu102").blockers == ()
