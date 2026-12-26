@@ -1,5 +1,6 @@
 """Streamlit testing for System Configurator page."""
 
+import json
 import pathlib
 import sys
 import time
@@ -190,3 +191,74 @@ def test_systemconfigurator_loads_for_fpga_kit(kit: str) -> None:
         f"Page raised with fpga_kit={kit!r}: "
         f"{[str(e.value) for e in at.exception]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# "XCVR System Clock Source Selection" (fpga.sys_clk_select)
+#
+# The FPGA model honours sys_clk_select, so what the page assigns matters.
+# ---------------------------------------------------------------------------
+
+
+def _feasible_page(kit: str) -> AppTest:
+    """Page on `kit` with a converter clock the default AD9680 can solve."""
+    at = _new_app()
+    navigate_to_systemconfigurator(at)
+    _set_selectbox(at, "fpga_dev_kit_select", kit)
+    for ni in at.number_input:
+        if ni.label and ni.label.startswith("Converter Clock"):
+            ni.set_value(500.0).run()
+            break
+    return at
+
+
+def _pick_sys_clk_sources(at: AppTest, sources: list) -> None:
+    for ms in at.multiselect:
+        if ms.key == "system_fpga_sys_clk_multiselect":
+            ms.set_value(sources).run()
+            return
+    raise AssertionError("System clock source multiselect not found")
+
+
+def _solved_sys_clk_select(at: AppTest) -> list:
+    shown = [json.loads(j.value) for j in at.json]
+    return [
+        cfg["sys_clk_select"]
+        for cfg in shown
+        if isinstance(cfg, dict) and "sys_clk_select" in cfg
+    ]
+
+
+@pytest.mark.parametrize("kit", FPGA_DEV_KITS)
+def test_systemconfigurator_default_pll_sources_restrict_nothing(
+    kit: str,
+) -> None:
+    """Every source selected (the default) must not fail a board.
+
+    Versal has none of the three PLLs the page offers.
+    """
+    at = _feasible_page(kit)
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert not [e.value for e in at.error if "sys_clk_select" in e.value]
+
+
+@pytest.mark.parametrize("source", ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"])
+def test_systemconfigurator_pll_source_pick_reaches_the_solver(
+    source: str,
+) -> None:
+    at = _feasible_page("zcu102")
+
+    _pick_sys_clk_sources(at, [source])
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert _solved_sys_clk_select(at) == [source]
+
+
+def test_systemconfigurator_no_pll_source_picked_restricts_nothing() -> None:
+    at = _feasible_page("zcu102")
+
+    _pick_sys_clk_sources(at, [])
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert len(_solved_sys_clk_select(at)) == 1

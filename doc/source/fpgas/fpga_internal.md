@@ -40,10 +40,12 @@ In case (1) the **ref clock** is unlikely to be derived from the **device clock*
 
 To manage the generation of these clocks, APIs are provided in the FPGA specific classes (*adijif.fpga.xilinx*). These are:
 
-- **out_clk_select**: Control {RX/TX}CLKSEL mux. Options are *XCVR_REFCLK*, *XCVR_REFCLK_DIV2*, *XCVR_PROGDIV_CLK*
+- **out_clk_select**: Control {RX/TX}CLKSEL mux. Options are *XCVR_REFCLK*, *XCVR_REFCLK_DIV2*, *XCVR_PROGDIV_CLK*. One name, or a list of names for the solver to choose from
 - **force_cpll**: Force use of CPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll**: Force use of QPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll1**: Force use of QPLL1 (UltraScale/UltraScale+ only)
+- **sys_clk_select**: Select the transceiver PLL by name. Options are *XCVR_CPLL*, *XCVR_QPLL0*, *XCVR_QPLL1* (*XCVR_QPLL*, the device tree name, is accepted for *XCVR_QPLL0*). One name is the same pin as the matching **force_** flag; a list of names lets the solver choose among them. Not set by default (7000 Series and UltraScale/UltraScale+)
+- **disable_qpll1**: Never use QPLL1. ADI HDL designs wire only QPLL0 on several boards (UltraScale/UltraScale+ only)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
 - **device_clock_source**: Control the source of the **device clock**. This would be:
@@ -99,6 +101,9 @@ sys = adijif.system(["ad9680", "ad9144"], "ad9523_1", "xilinx", 125e6)
 
 sys.fpga.setup_by_dev_kit_name("zcu102")
 sys.fpga.force_cpll = True
+# XCVR_REFCLK_DIV2 needs a reference at twice the core clock, so the
+# default constraint (reference equal to the core clock) has to go
+sys.fpga.ref_clock_constraint = "Unconstrained"
 
 sys.fpga.out_clk_select = {
     sys.converter[0]: "XCVR_REFCLK",
@@ -118,6 +123,8 @@ sys.solve()
 #HIDE:STOP
 
 ```
+
+The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names: any other key is an error. **out_clk_select** needs an entry for every link. For **force_cpll**, **force_qpll**, **force_qpll1**, **sys_clk_select** and **disable_qpll1** a link that is left out is not pinned.
 
 ### Separate SYSREF Sources
 
