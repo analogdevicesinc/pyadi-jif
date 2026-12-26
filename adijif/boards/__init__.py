@@ -252,7 +252,7 @@ def solve_preset(preset: Preset, **build_kwargs: Any) -> BoardSolution:
     system = build_preset(preset, **build_kwargs)
     config = system.solve()
     upstream = solve_upstream(preset, build_kwargs.get("solver", "CPLEX"))
-    report = check(system, config)
+    report = check(system, config, upstream=upstream)
     if not report.ok:
         raise ReferenceMismatch(preset.name, report)
     return BoardSolution(system, config, upstream, report)

@@ -16,7 +16,13 @@ import pytest
 
 from adijif import boards
 from adijif.boards import jesd_modes, roles, sysref_policy
-from adijif.boards.reference import TOLERANCE_HZ, iter_values
+from adijif.boards.reference import (
+    CHIP_KINDS,
+    TOLERANCE_HZ,
+    chip_kind,
+    iter_values,
+    parent_rate,
+)
 from adijif.boards.roles import ROLE_KINDS
 from adijif.boards.types import SOURCES
 from adijif.registry import COMPONENT_REGISTRY
@@ -89,15 +95,68 @@ def test_output_rate_times_divider_is_the_parent_rate(preset):
     reference = preset.reference
     labels = [output.label for output in reference.outputs]
     assert len(set(labels)) == len(labels)
-    channels = [o.channel for o in reference.outputs if o.channel is not None]
+    # A channel number belongs to one chip: channel 2 of a second clock
+    # chip is not channel 2 of the first
+    channels = [
+        (output.chip, output.channel)
+        for output in reference.outputs
+        if output.channel is not None
+    ]
     assert len(set(channels)) == len(channels)
     for output in reference.outputs:
         if output.divider is None:
             continue
-        assert output.parent in reference.clock, output.label
-        parent = Fraction(reference.clock[output.parent].value)
+        parent = parent_rate(reference, preset, output)
+        assert parent is not None, (
+            f"{output.label}: parent {output.parent!r} is no expected value"
+            f" of chip {output.chip!r}"
+        )
         rate = Fraction(output.rate_hz.value)
         assert rate * output.divider.value == parent, output.label
+
+
+def test_outputs_name_a_chip_of_the_preset(preset):
+    reference = preset.reference
+    board = preset.board
+    # One name, one chip
+    names = [node.name for node in preset.plls]
+    names += [node.name for node in board.upstream]
+    names += [slot.slot for slot in preset.converters]
+    assert len(set(names)) == len(names)
+    assert not {"", "fpga", "clock"} & set(names)
+    for output in reference.outputs:
+        assert chip_kind(preset, output.chip) in CHIP_KINDS, output.label
+    for name in reference.plls:
+        assert chip_kind(preset, name) == "pll", name
+    for name in reference.upstream:
+        assert chip_kind(preset, name) in ("mirror", "solved", "named"), name
+    upstream = {node.name: node for node in board.upstream}
+    for name, values in reference.upstream.items():
+        node = upstream[name]
+        if "vcxo" in values and node.vcxo_hz is not None:
+            assert Fraction(values["vcxo"].value) == Fraction(node.vcxo_hz)
+        if node.mirrors_clock:
+            # Set up like the clock chip: the same values where both state
+            # one
+            for key, value in values.items():
+                if key in reference.clock:
+                    assert value.value == reference.clock[key].value, key
+    # A chip that is solved on its own is solved for the outputs the
+    # reference lists for it, at the rates the reference states
+    for node in board.upstream:
+        listed = {
+            output.label: output
+            for output in reference.outputs
+            if output.chip == node.name
+        }
+        if chip_kind(preset, node.name) != "solved":
+            continue
+        assert set(listed) == set(node.outputs), node.name
+        for label, output in listed.items():
+            assert not output.roles, label
+            assert Fraction(output.rate_hz.value) == Fraction(
+                node.outputs[label]
+            ), label
 
 
 def test_design_states_what_the_reference_states(preset):
@@ -172,22 +231,35 @@ def test_sysref_policy_reproduces_the_stored_sysref(preset):
 
 def test_roles_are_well_formed(preset):
     reference = preset.reference
-    names = {slot.slot for slot in preset.converters}
-    names |= {link.name for link in preset.design.links}
+    instances = {slot.slot: slot.instances for slot in preset.converters}
+    of_link = {link.name: link.slot for link in preset.design.links}
+    names = set(instances) | set(of_link)
     names |= {node.name for node in preset.plls}
-    used = []
+    used = {}
     for output in reference.outputs:
         for role in output.roles:
             name, _, kind = role.rpartition(".")
             assert kind in ROLE_KINDS, role
             assert name in names, role
-            used.append(role)
-    assert len(set(used)) == len(used)
+            used.setdefault(role, []).append(output)
+    for role, outputs in used.items():
+        # One output per role. Where several chips share a slot each has
+        # its own output for the role, and they all run at one rate
+        name = role.rpartition(".")[0]
+        limit = instances.get(of_link.get(name, name), 1)
+        assert len(outputs) <= limit, f"{role} is on {len(outputs)} outputs"
+        rates = {Fraction(output.rate_hz.value) for output in outputs}
+        assert len(rates) == 1, role
     for role in reference.model_only:
         assert role.rpartition(".")[2] in ROLE_KINDS, role
         assert role not in used, role
     labels = {output.label for output in reference.outputs}
     assert set(reference.board_only) <= labels
+    for output in reference.outputs:
+        if not output.enabled:
+            # Switched off: serves nothing, and is listed as such
+            assert not output.roles, output.label
+            assert output.label in reference.board_only, output.label
 
 
 def test_conflicts_cite_two_sources(preset):

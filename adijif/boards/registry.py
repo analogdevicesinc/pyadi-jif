@@ -443,9 +443,18 @@ def _part_blockers(
             )
     if spec.clock is None:
         found.append("no clock chip is declared for the board")
-    for node in filter(None, (spec.clock, *spec.upstream)):
+    # A chip that is only named is not solved and needs no model
+    solved = [n for n in spec.upstream if n.outputs or n.mirrors_clock]
+    for node in filter(None, (spec.clock, *solved)):
         if node.part.lower() not in COMPONENT_REGISTRY["clock"]:
             found.append(f"adijif has no clock model {node.part!r}")
+    if spec.clock is not None:
+        for node in spec.upstream:
+            if node.mirrors_clock and node.part != spec.clock.part:
+                found.append(
+                    f"clock chip {node.name!r} ({node.part}) mirrors"
+                    f" {spec.clock.name!r}, which is a {spec.clock.part}"
+                )
     for pll in plls:
         if pll.part.lower() not in COMPONENT_REGISTRY["pll"]:
             found.append(f"adijif has no PLL model {pll.part!r}")

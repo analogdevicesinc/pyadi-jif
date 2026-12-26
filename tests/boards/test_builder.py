@@ -8,6 +8,7 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, roles
+from adijif.boards.reference import chip_kind
 from adijif.boards.types import (
     ClockNode,
     ConverterSlot,
@@ -498,12 +499,147 @@ def test_upstream_clock_chips_are_solved_on_their_own():
     outputs = solution.upstream["ext"]["output_clocks"]
     assert outputs["som_ref"]["rate"] == 122.88e6
     assert outputs["aux"]["rate"] == 30.72e6
-    bad = dataclasses.replace(
-        _BENCH, upstream=(ClockNode("ext", "hmc7044", vcxo_hz=100e6),)
-    )
+    node = ClockNode("ext", "hmc7044", outputs={"som_ref": 122.88e6})
+    bad = dataclasses.replace(_BENCH, upstream=(node,))
     preset = registry.make_preset(bad, "zcu102", "default")
-    with pytest.raises(ValueError, match="needs vcxo_hz and outputs"):
+    with pytest.raises(ValueError, match="'ext' states outputs and needs"):
         boards.solve_preset(preset, pin="topology")
+
+
+def test_an_upstream_chip_is_compared_with_its_reference():
+    # The outputs of a chip that is solved on its own are found by their
+    # label, and its values in its own configuration
+    solution = boards.solve_preset(_bench(reference=True), pin="reference")
+    report = solution.report
+    assert report.row("upstream.ext.vco").actual == 2949.12e6
+    assert report.row("upstream.ext.vco").verdict == "match"
+    row = report.row("outputs.som_ref.divider")
+    assert (row.expected, row.actual, row.verdict) == (24, 24, "match")
+    assert report.row("outputs.aux.rate_hz").actual == 30.72e6
+    # check() solves the chips itself when it is not handed them
+    again = boards.check(solution.system, solution.config)
+    assert again.rows == report.rows
+    # A value the release does not ship is a mismatch, also for this chip
+    reference = synthetic.BENCH_MXFE_REFERENCE
+    wrong = dataclasses.replace(
+        reference,
+        upstream={"ext": {"vco": Val(2457.6e6, "dt", cite="x")}},
+        outputs=tuple(
+            dataclasses.replace(o, divider=Val(20, "dt", cite="x"))
+            if o.label == "som_ref"
+            else o
+            for o in reference.outputs
+        ),
+    )
+    report = boards.check(solution.system, solution.config, reference=wrong)
+    assert {row.path for row in report.mismatches} == {
+        "upstream.ext.vco",
+        "outputs.som_ref.divider",
+    }
+
+
+def test_upstream_chips_that_are_not_solved():
+    # A second chip set up like the clock chip, and a chip adijif has no
+    # model for that is only named
+    twin = ClockNode("twin", "hmc7044", vcxo_hz=100e6, mirrors_clock=True)
+    named = ClockNode("osc", "no_such_part", vcxo_hz=100e6)
+    spec = dataclasses.replace(_BENCH, upstream=(twin, named))
+    base = synthetic.BENCH_MXFE_REFERENCE
+
+    def out(label, channel, roles, rate, divider, chip, **more):
+        return synthetic.RefOut(
+            label,
+            channel,
+            roles,
+            Val(rate, "dt", cite="x"),
+            Val(divider, "dt", cite="x"),
+            parent="vco",
+            chip=chip,
+            **more,
+        )
+
+    reference = dataclasses.replace(
+        base,
+        outputs=(
+            *(o for o in base.outputs if not o.chip),
+            # The twin makes the link clock of the receive side. Its
+            # channel 2 is not channel 2 of the clock chip.
+            out("CORE_CLK", 2, ("rx.fpga-link",), 250e6, 12, "twin"),
+            out("SPARE", 3, (), 100e6, 30, "twin", enabled=False),
+            out("OSC_OUT", None, (), 100e6, 1, "osc"),
+        ),
+        upstream={
+            "twin": {"vco": Val(3e9, "dt", cite="x")},
+            "osc": {"vco": Val(100e6, "dt", cite="x")},
+        },
+        model_only=("tx.fpga-link",),
+        board_only=("SPARE", "OSC_OUT"),
+    )
+    preset = synthetic.preset(spec, "zcu102", reference=reference)
+    assert preset.status == "ready" and preset.blockers == ()
+    solution = boards.solve_preset(preset, pin="reference")
+    assert solution.upstream == {}
+    report = solution.report
+    # Compared with the solved clock chip
+    row = report.row("upstream.twin.vco")
+    assert (row.actual, row.verdict) == (3e9, "match")
+    row = report.row("outputs.CORE_CLK.rx.fpga-link.divider")
+    assert (row.actual, row.verdict) == (12, "match")
+    clocks = solution.config["clock"]["output_clocks"]
+    assert clocks["zcu102_adc_device_clk"] == {"rate": 250e6, "divider": 12}
+    # Recorded and shown, with nothing to compare it with
+    row = report.row("upstream.osc.vco")
+    assert (row.actual, row.verdict) == (None, "reported")
+    assert report.row("outputs.SPARE").verdict == "match"
+    # A mirror has to be the part of the clock chip
+    other = dataclasses.replace(twin, part="ad9528")
+    spec = dataclasses.replace(_BENCH, upstream=(other,))
+    preset = synthetic.preset(spec, "zcu102")
+    assert any("mirrors" in text for text in preset.blockers)
+    with pytest.raises(ValueError, match="takes no outputs"):
+        dataclasses.replace(twin, outputs={"a": 1e6})
+
+
+def test_an_output_names_a_chip_of_the_preset():
+    preset = _bench(reference=True)
+    assert [chip_kind(preset, c) for c in ("", "ext", "mxfe", "fpga")] == [
+        "clock",
+        "solved",
+        "converter",
+        "fpga",
+    ]
+    with pytest.raises(ValueError, match="no chip 'hmc'. Choices: .*ext"):
+        chip_kind(preset, "hmc")
+    with pytest.raises(ValueError, match="divider 12.0 is not an integer"):
+        synthetic.RefOut("A", 1, (), Val(1e6, "dt"), Val(12.0, "dt"))
+    with pytest.raises(ValueError, match="is disabled and cannot serve"):
+        synthetic.RefOut("A", 1, ("rx.sysref",), Val(1e6, "dt"), enabled=False)
+
+
+def test_a_disabled_output_is_not_pinned():
+    # The release programs the channel and leaves it off, at a rate the
+    # running SYSREF does not have
+    reference = synthetic.BENCH_MXFE_REFERENCE
+    off = synthetic.RefOut(
+        "SYSREF_SPARE",
+        5,
+        (),
+        Val(3e9 / 2048, "dt", cite="x"),
+        Val(2048, "dt", cite="x"),
+        parent="vco",
+        enabled=False,
+    )
+    reference = dataclasses.replace(
+        reference,
+        outputs=(*reference.outputs, off),
+        board_only=("SYSREF_SPARE",),
+    )
+    preset = synthetic.preset(_BENCH, "zcu102", reference=reference)
+    solution = boards.solve_preset(preset, pin="reference")
+    assert solution.report.ok
+    assert solution.report.row("outputs.SYSREF_SPARE").verdict == "match"
+    clocks = solution.config["clock"]["output_clocks"]
+    assert clocks["adc_sysref"]["divider"] == 1536
 
 
 def test_link_errors_name_the_choices():

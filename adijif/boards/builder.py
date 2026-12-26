@@ -479,7 +479,9 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> None:
     if pin != "reference" or reference is None:
         return
     for output in reference.outputs:
-        if not output.rate_hz.asserted:
+        # An output of a chip that is solved on its own has no role, and
+        # neither has one that is switched off
+        if not output.rate_hz.asserted or not output.enabled:
             continue
         for role in output.roles:
             try:
@@ -604,21 +606,27 @@ def build_preset(
 def solve_upstream(preset: Preset, solver: str = "CPLEX") -> dict[str, Any]:
     """Solve the upstream clock chips of a board, each on its own.
 
+    Only a chip that states output rates is solved. A chip that mirrors
+    the clock chip, or that is only named, is skipped.
+
     Args:
         preset: The preset.
         solver: Solver name.
 
     Returns:
-        dict[str, Any]: Configuration of each chip, by node name.
+        dict[str, Any]: Configuration of each solved chip, by node name.
 
     Raises:
-        ValueError: A node states no reference rate or no outputs.
+        ValueError: A node states outputs and no reference rate.
     """
     found = {}
     for node in preset.board.upstream:
-        if node.vcxo_hz is None or not node.outputs:
+        if not node.outputs:
+            continue
+        if node.vcxo_hz is None:
             raise ValueError(
-                f"Upstream chip {node.name!r} needs vcxo_hz and outputs"
+                f"Upstream chip {node.name!r} states outputs and needs"
+                " vcxo_hz to be solved for them"
             )
         part: Any = COMPONENT_REGISTRY["clock"][node.part.lower()]
         chip = part(solver=solver)

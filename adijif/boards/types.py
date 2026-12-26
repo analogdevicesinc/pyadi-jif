@@ -149,7 +149,11 @@ class ConverterSlot:
     """adijif converter name. Ex: ``"ad9680"``."""
 
     instances: int = 1
-    """Identical chips that share the slot (fmcomms8 has two)."""
+    """How many times the links of the slot exist. Identical chips that
+    share the slot (FMCOMMS8 has two), or one chip with a second,
+    identical link side (side B of an AD9084). The links, rates and clocks
+    are stated once, for one instance; the lane count and the M and L of
+    the FPGA link scale with it (:attr:`RefLink.fpga_jesd`)."""
 
     attrs: Mapping[str, Any] = field(default_factory=dict)
     """Attributes set on the converter object for every build.
@@ -173,18 +177,39 @@ class ClockNode:
     """adijif clock name. Ex: ``"ad9523_1"``."""
 
     vcxo_hz: Number | None = None
-    """Reference into the chip in hertz. A variant can replace it."""
+    """Rate into the chip in hertz: the VCXO of a clock chip with a PLL,
+    the crystal of an AD9545, the rate of a fixed oscillator, or the rate
+    on the CLK input of a chip used as a divider tree (an AD9516 without
+    its PLL). A variant can replace it."""
 
     attrs: Mapping[str, Any] = field(default_factory=dict)
     """Attributes set on the clock object for every build."""
 
     outputs: Mapping[str, Number] = field(default_factory=dict)
-    """Output rates by name, for an upstream chip or a fixed source."""
+    """Output rates by name, for a chip of :attr:`BoardSpec.upstream` that
+    is solved on its own, or for a fixed source."""
+
+    mirrors_clock: bool = False
+    """For a chip of :attr:`BoardSpec.upstream`: it is a second chip of the
+    same part as :attr:`BoardSpec.clock`, set up the same way, that drives
+    further instances of a slot (the HMC7044 of an FMCOMMS8 next to the
+    one of the module it is plugged on). It is not solved. Its expected
+    values are compared with the solved clock chip and its outputs with
+    the model clock of their role."""
 
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
-        """Freeze the mapping fields."""
+        """Freeze the mapping fields.
+
+        Raises:
+            ValueError: ``mirrors_clock`` together with ``outputs``.
+        """
+        if self.mirrors_clock and self.outputs:
+            raise ValueError(
+                f"Clock node {self.name!r} mirrors the clock chip and is not"
+                " solved on its own, so it takes no outputs"
+            )
         _freeze_fields(self)
 
 
@@ -470,14 +495,23 @@ class BoardSpec:
     converters: tuple[ConverterSlot, ...] = ()
 
     clock: ClockNode | None = None
-    """The clock chip the system solves."""
+    """The clock chip the system solves: the one that clocks the
+    converters. A board has one."""
 
     plls: tuple[PllNode, ...] = ()
     """PLLs between the clock chip and the converters or the FPGA. A
     variant can replace them (:attr:`Variant.plls`)."""
 
     upstream: tuple[ClockNode, ...] = ()
-    """Clock chips that feed ``clock``. They are solved on their own."""
+    """The other clock chips of the board. Three kinds:
+
+    - a chip that feeds ``clock`` and states ``outputs``: it is solved on
+      its own for those rates;
+    - a second chip like ``clock`` (``mirrors_clock``): not solved,
+      compared with the solved clock chip;
+    - a chip that only needs a name for the outputs a reference lists
+      (neither ``outputs`` nor ``mirrors_clock``): recorded, not solved.
+    """
 
     carriers: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
     """Variants by adijif carrier name."""
@@ -501,34 +535,88 @@ class BoardSpec:
                 )
 
 
+FPGA_CHIP = "fpga"
+"""``RefOut.chip`` of a clock the FPGA makes."""
+
+
 @dataclass(frozen=True)
 class RefOut:
     """One physical clock output of the shipped configuration."""
 
     label: str
-    """Name of the output in the device tree. Ex: ``"ADC_SYSREF"``."""
+    """Name of the output in the device tree. Ex: ``"ADC_SYSREF"``. Unique
+    in a reference, over all chips."""
 
     channel: int | None
-    """Channel number on the clock chip."""
+    """Channel number on its chip, unique per chip. ``None`` for an output
+    that has none: the one output of a PLL, a fixed source, a clock the
+    FPGA or a converter makes."""
 
     roles: tuple[str, ...]
     """Role ids the output serves. Ex: ``("adc.device-clock",)``. Empty for
-    an output the model does not request (listed in ``board_only``)."""
+    an output the model does not request (listed in ``board_only``).
+
+    A role is on one output, unless its slot has several instances: then
+    each chip has its own output for it (``DEV_REFCLK_A`` and
+    ``DEV_REFCLK_B``), all at one rate, and each is compared with the one
+    clock of the model."""
 
     rate_hz: Val
-    divider: Val | None = None
+    """Rate of the output in hertz, exact: a ``Fraction`` when it is not a
+    whole number of hertz (``Fraction(3_700_000_000, 3)``, not
+    ``1233333333``; the rounded figure of a device tree goes in ``alt``)."""
 
-    parent: str = ""
-    """Key in :attr:`Reference.clock` of the rate the divider divides.
-    Ex: ``"m1_out"``."""
+    divider: Val | None = None
+    """Divider of the output, an integer. Rate and divider are those of the
+    configuration that runs, so ``rate * divider`` is the parent rate.
+    Where another source states a different pair, both of its values go
+    in ``alt``."""
+
+    parent: Any = ""
+    """The rate the divider divides: a key in the expected values of the
+    output's chip (``"m1_out"``, ``"vco"``), or the rate itself as a
+    :class:`Val` when the chip reports no such value (the AD9528 SYSREF
+    generator divides ``VCXO / 2``:
+    ``Val(61_440_000, "derived")``)."""
+
+    chip: str = ""
+    """The chip the output belongs to. ``""`` is the clock chip
+    (:attr:`BoardSpec.clock`). Otherwise the name of a PLL node, of a chip
+    in :attr:`BoardSpec.upstream`, of a converter slot (a clock the
+    converter makes, such as a divided sample clock), or ``"fpga"`` (a
+    SYSREF made in the fabric)."""
+
+    enabled: bool = True
+    """False for a channel the release programs and leaves switched off
+    (the SYSREF outputs of a subclass 0 design). It keeps its rate and
+    divider, serves no role and is listed in ``board_only``."""
 
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
-        """Wrap bare literals and freeze the fields."""
+        """Wrap bare literals, check the divider and freeze the fields.
+
+        Raises:
+            ValueError: A divider that is not an integer, or a disabled
+                output with a role.
+        """
         object.__setattr__(self, "rate_hz", as_val(self.rate_hz))
         if self.divider is not None:
-            object.__setattr__(self, "divider", as_val(self.divider))
+            divider = as_val(self.divider)
+            if isinstance(divider.value, bool) or not isinstance(
+                divider.value, int
+            ):
+                raise ValueError(
+                    f"Output {self.label!r}: the divider {divider.value!r}"
+                    " is not an integer. Dividers and counts are integers;"
+                    " only rates are floats or fractions"
+                )
+            object.__setattr__(self, "divider", divider)
+        if not self.enabled and self.roles:
+            raise ValueError(
+                f"Output {self.label!r} is disabled and cannot serve"
+                f" {', '.join(self.roles)}"
+            )
         _freeze_fields(self)
 
 
@@ -593,12 +681,22 @@ class Reference:
 
     clock: Mapping[str, Val] = field(default_factory=dict)
     """Expected clock chip values, by their name in the solved
-    configuration. Ex: ``{"m1": 3, "m1_out": 1e9}``."""
+    configuration. Ex: ``{"m1": 3, "m1_out": 1e9}``. A rate is a float or
+    a ``Fraction``, a divider or count an integer: the two are compared
+    differently. ``"vcxo"`` is the rate into the chip
+    (:attr:`ClockNode.vcxo_hz`); leave it out when the release states
+    none."""
 
     outputs: tuple[RefOut, ...] = ()
 
     plls: Mapping[str, Mapping[str, Val]] = field(default_factory=dict)
-    """Expected PLL values, by PLL name."""
+    """Expected PLL values, by PLL node name and by their name in the
+    solved configuration of the PLL."""
+
+    upstream: Mapping[str, Mapping[str, Val]] = field(default_factory=dict)
+    """Expected values of the chips in :attr:`BoardSpec.upstream`, by chip
+    name and by their name in the solved configuration of the chip. Its
+    outputs are :class:`RefOut` entries with ``chip`` set."""
 
     model_only: tuple[str, ...] = ()
     """Roles the model asks the clock chip for that the board does not
@@ -624,8 +722,10 @@ class Reference:
     def __post_init__(self) -> None:
         """Wrap bare literals and freeze the fields."""
         object.__setattr__(self, "clock", _vals(self.clock))
-        plls = {name: _vals(values) for name, values in self.plls.items()}
-        object.__setattr__(self, "plls", MappingProxyType(plls))
+        for field_name in ("plls", "upstream"):
+            chips = getattr(self, field_name)
+            wrapped = {name: _vals(values) for name, values in chips.items()}
+            object.__setattr__(self, field_name, MappingProxyType(wrapped))
         for name in ("links", "outputs", "conflicts"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
         for name in ("model_only", "board_only", "not_modelled", "evidence"):
