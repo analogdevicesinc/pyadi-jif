@@ -1,4 +1,5 @@
 # flake8: noqa
+import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +21,15 @@ package = "adijif"
 ruff_version = "ruff==0.16.7"
 # Keep the diagnostic baseline reproducible across local and CI environments.
 ty_version = "ty==0.0.103"
+# The test sessions install the cplex and gekko extras for every Python in the
+# matrix (the cplex wheel puts cpoptimizer in the session's bin directory,
+# which nox puts first on PATH), so a solver that is missing there is a broken
+# environment, not a reason to skip: tests/common.py then fails instead of
+# skipping. A value set by the caller wins, for example
+# ADIJIF_REQUIRE_SOLVER=cplex or ADIJIF_REQUIRE_SOLVER=0.
+solver_guard_env = {
+    "ADIJIF_REQUIRE_SOLVER": os.environ.get("ADIJIF_REQUIRE_SOLVER", "1")
+}
 
 VERSION_FILES = {
     Path("pyproject.toml"): 'version = "{version}"',
@@ -200,7 +210,9 @@ def tests(session):
         "mpmath",
         "streamlit",
     )
-    session.run("pytest", "--ignore=tests/tools/e2e", *args)
+    session.run(
+        "pytest", "--ignore=tests/tools/e2e", *args, env=solver_guard_env
+    )
 
 
 @nox.session(python=main_python)
@@ -243,7 +255,9 @@ def testsp(session):
         "mpmath",
         "streamlit",
     )
-    session.run("pytest", "--ignore=tests/tools/e2e", *args)
+    session.run(
+        "pytest", "--ignore=tests/tools/e2e", *args, env=solver_guard_env
+    )
 
 
 @nox.session(python=multi_python_versions_support)
@@ -269,7 +283,9 @@ def testsnb(session):
         "mpmath",
         "streamlit",
     )
-    session.run("pytest", "--ignore=tests/tools/e2e", *args)
+    session.run(
+        "pytest", "--ignore=tests/tools/e2e", *args, env=solver_guard_env
+    )
 
 
 @nox.session(python=main_python)
