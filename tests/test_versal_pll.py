@@ -545,6 +545,26 @@ def test_a_failed_solve_names_the_settings_that_exclude_a_divider(
         assert link["n_dot_frac"] / link["m"] == 39.0625
 
 
+@pytest.mark.parametrize("reference", [303030303, 101010101])
+@pytest.mark.parametrize("force_rpll", [False, True])
+def test_a_rounded_reference_is_the_reason_and_not_a_setting(
+    reference, force_rpll
+):
+    """10 GHz / 33 and / 99 in whole hertz fit no PLL, whatever is set."""
+    sys = _daq2(reference=reference)
+    sys.fpga.force_rpll = force_rpll
+    with pytest.raises(Exception, match="No solution found") as error:
+        sys.solve()
+    assert "Another transceiver reference is needed" in str(error.value)
+    assert "fpga.force_rpll" not in str(error.value)
+
+
+def test_a_reference_that_is_a_float_makes_the_lane_rate():
+    sys = _daq2(reference=1e10 / 33)
+    assert sys.solve()["fpga_AD9680"]["n"] == 99
+    assert sys.fpga._missing_divider(sys.converter, 1e10 / 33) == ""
+
+
 def test_a_pinned_m_can_need_a_fraction():
     # 10 GHz / 160 MHz is 62.5, and 125 with M = 2
     sys = _daq2(reference=160e6)

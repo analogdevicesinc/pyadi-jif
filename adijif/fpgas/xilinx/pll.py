@@ -11,12 +11,7 @@ from docplex.cp.solution import CpoSolveResult  # type: ignore
 
 from ...common import core
 from ...converters.converter import converter as conv
-from ...gekko_trans import (
-    RATE_TOLERANCE,
-    _exceeds,
-    _is_known,
-    gekko_translation,
-)
+from ...gekko_trans import _exceeds, _is_known, gekko_translation
 from ...optimization import apply_objectives, remove_objectives
 from ...solvers import CpoModel
 
@@ -500,9 +495,12 @@ class FractionalN(PLLCommon):
                         vco * m, reference
                     ):
                         return True
-                elif any(
-                    math.isclose(n, whole, rel_tol=RATE_TOLERANCE)
-                    for whole in _items(self.N)
+                    continue
+                # As exact as the model: 10 GHz / 33 rounded to a hertz is
+                # close to a reference that solves, and does not solve
+                missed = Fraction(reference) * round(n) - Fraction(vco * m)
+                if round(n) in _items(self.N) and (
+                    abs(missed) <= self._VCO_NOISE
                 ):
                     return True
         return False
