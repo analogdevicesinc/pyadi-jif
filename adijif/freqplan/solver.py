@@ -265,6 +265,12 @@ def _validate_request(request: SolveRequest) -> dict[str, float]:
         or request.fpga.max_lane_rate_hz <= 0
     ):
         raise ValueError("FPGA limits must be finite and positive")
+    if request.fpga and not (
+        0 <= request.fpga.min_lane_rate_hz <= request.fpga.max_lane_rate_hz
+    ):
+        raise ValueError(
+            "The lowest lane rate of the FPGA must be between 0 and the highest"
+        )
     if set(request.rate_domains) - {"rx", "tx"}:
         raise ValueError("Unknown rate-domain direction")
     for direction, domain in request.rate_domains.items():
@@ -625,7 +631,7 @@ class _Problem:
                     False,
                 )
                 self.model.add(self.model.abs(coarse[i]) <= fs)
-                if plan.part in ("AD9081", "AD9082"):
+                if plan.part in ("AD9081", "AD9082", "AD9172"):
                     self.model.add(self.model.if_then(ci == 1, coarse[i] == 0))
         for i, enabled in enumerate(dp.fduc_enabled):
             if enabled:
@@ -641,7 +647,7 @@ class _Problem:
                 limit = getattr(adapter, "tx_fine_rate_max_hz", None)
                 if limit:
                     self.model.add(fs / ci <= limit)
-                if plan.part in ("AD9081", "AD9082"):
+                if plan.part in ("AD9081", "AD9082", "AD9172"):
                     self.model.add(self.model.if_then(fi == 1, fine[i] == 0))
         signals = {s.name: s for s in plan.signals}
         for target in _targets(self.request, "tx"):
@@ -822,19 +828,27 @@ class _Problem:
             overhead = 10 / 8 if jc == "jesd204b" else 66 / 64
             lane = rate * cfg["M"] * cfg["Np"] * overhead / cfg["L"]
             upper = float(conv.bit_clock_max)
+            lower = float(conv.bit_clock_min)
             if self.request.fpga:
                 upper = min(upper, self.request.fpga.max_lane_rate_hz)
-            minimum_rate = float(conv.sample_clock_min)
-            if plan.part == "AD9680":
-                minimum_rate = (
-                    float(conv.converter_clock_min) / self.settings["rx.factor"]
-                )
+                lower = max(lower, self.request.fpga.min_lane_rate_hz)
+            low, high = (
+                float(conv.sample_clock_min),
+                float(conv.sample_clock_max),
+            )
+            if adapter.topology == "adc":
+                # Limits of the ADC clock over the decimation, which is that
+                # of the plan here and not that of the model
+                low = low * conv.decimation / self.settings["rx.factor"]
+                high = high * conv.decimation / self.settings["rx.factor"]
+            limits = [rate >= low, rate <= high]
+            if hasattr(conv, "_interpolation_pairs"):
+                limits = [self.interpolation_limits(plan, conv, rate)]
             valid = [
                 count == cfg["M"],
-                lane >= float(conv.bit_clock_min),
+                lane >= lower,
                 lane <= upper,
-                rate >= minimum_rate,
-                rate <= float(conv.sample_clock_max),
+                *limits,
             ]
             # Existing converter validators check allowed overall factors for
             # legacy MxFE mode tables; encode this before candidate validation.
@@ -852,6 +866,36 @@ class _Problem:
         widths = [cfg["M"] * cfg["Np"] for _, _, cfg in rows]
         self.objectives.append(rate * self.model.element(widths, idx))
         self.link_rates[direction] = rate
+
+    def interpolation_limits(self, plan: Any, conv: Any, rate: Any) -> Any:
+        """Allow the interpolation pairs of a mode, each with its rates.
+
+        Args:
+            plan: The Tx plan.
+            conv: Converter model with the mode applied.
+            rate: Sample rate of the link.
+
+        Returns:
+            One condition: the plan has a pair and a rate that goes with it.
+        """
+        fine = any(plan.datapath.fduc_enabled)
+        choices = []
+        for channel, main in conv._interpolation_pairs():
+            if not fine and channel != 1:
+                continue
+            conv.datapath.channel_interpolation = channel
+            conv.datapath.main_interpolation = main
+            allowed = [
+                self.settings["tx.cduc.interpolation"] == main,
+                rate >= float(conv.sample_clock_min),
+                rate <= float(conv.sample_clock_max),
+            ]
+            if fine:
+                allowed.append(
+                    self.settings["tx.fduc.interpolation"] == channel
+                )
+            choices.append(self.model.logical_and(allowed))
+        return self.model.logical_or(choices) if choices else False
 
     def finish(self) -> None:
         request = self.request

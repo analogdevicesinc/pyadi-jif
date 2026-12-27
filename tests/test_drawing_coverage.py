@@ -234,3 +234,27 @@ def test_system_draw_is_repeatable_across_light_and_dark_themes():
 
     assert "#E9F8F1" in light
     assert "#102B29" in dark
+
+
+@pytest.mark.parametrize(
+    "clock, vcxo, pll",
+    [
+        ("hmc7044", 125e6, None),
+        ("hmc7044", 125e6, "adf4371"),
+        ("hmc7044", 125e6, "adf4382"),
+        ("ltc6953", 1e9, None),
+        ("ad9516", 1e9, None),
+    ],
+)
+def test_a_system_is_rendered_once(clock, vcxo, pll):
+    """Its parts add to the diagram; rendering takes about a second each time."""
+    system = adijif.system("ad9680", clock, "xilinx", vcxo)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.sample_clock = 1e9
+    if pll:
+        system.add_pll_inline(pll, vcxo, system.converter)
+    config = system.solve()
+    with mock.patch("d2.compile", return_value="<svg/>") as compile_mock:
+        assert system.draw(config) == "<svg/>"
+    compile_mock.assert_called_once()

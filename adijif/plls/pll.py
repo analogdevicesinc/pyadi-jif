@@ -2,17 +2,27 @@
 
 import copy
 from abc import ABCMeta
-from typing import Any, Union
+from typing import Any, Dict, Tuple, Union
 
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
-from adijif.common import core
+from adijif.common import _freeze_setting, core
 from adijif.gekko_trans import gekko_translation
 from adijif.optimization import apply_objectives
 
 
 class pll(core, gekko_translation, metaclass=ABCMeta):
     """Parent metaclass for all pll chip classes."""
+
+    _model_settings: Tuple[str, ...] = ()
+    """Names of the attributes a system reads while it builds its model and
+    watches afterwards, as on a clock chip. A class lists its own."""
+
+    makes_sysref = True
+    """Whether ``system.add_pll_sysref`` takes the part."""
+
+    _ref: Any = None
+    """What the part runs on: a rate, or the clock chip that makes it."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize solver state and isolate mutable PLL selections."""
@@ -33,6 +43,34 @@ class pll(core, gekko_translation, metaclass=ABCMeta):
         if isinstance(value, (list, dict, set)):
             return copy.deepcopy(value)
         return value
+
+    @classmethod
+    def _check_reference(cls, ref: Any) -> None:  # noqa: ANN401
+        """Refuse a reference the part cannot have, before it is added.
+
+        Args:
+            ref (Any): Clock chip object or rate, as given to the system.
+        """
+
+    def _configuration_signature(self) -> tuple:
+        """Snapshot of the settings the solver model is built from.
+
+        Returns:
+            tuple: Name and value of every attribute in ``_model_settings``.
+        """
+        return tuple(
+            (name.lstrip("_"), _freeze_setting(getattr(self, name)))
+            for name in self._model_settings
+        )
+
+    def _given_rates(self) -> Dict[str, Union[int, float]]:
+        """Rates of the outputs that are given and not solved for.
+
+        Returns:
+            Dict[str, Union[int, float]]: Rate in hertz by output name,
+            empty for a PLL.
+        """
+        return {}
 
     # @property
     # @abstractmethod
@@ -59,6 +97,15 @@ class pll(core, gekko_translation, metaclass=ABCMeta):
 
     _connected_to_output = ""
     _connected_to_input = ""
+
+    _converter_name = ""
+    """Name of the converter the PLL was added for, as a whole part."""
+
+    _feeds_converter = False
+    """The PLL was added as the SYSREF source of a converter."""
+
+    _feeds_fpga = False
+    """The PLL was added as the SYSREF source of the FPGA."""
 
     def _solve_gekko(self) -> bool:
         """Local solve method for clock model.
@@ -88,12 +135,11 @@ class pll(core, gekko_translation, metaclass=ABCMeta):
 
     def _solve_cplex(self) -> CpoSolveResult:
         apply_objectives(self.model, self.solver, self._objectives)
-        self.model.export_model()
         self._solution = self.model.solve(
             # Workers=1,
             # agent="local",
             # SearchType="DepthFirst",
-            LogVerbosity="Verbose",
+            LogVerbosity="Quiet",
             # OptimalityTolerance=1e-12,
             # RelativeOptimalityTolerance=1e-12,
         )

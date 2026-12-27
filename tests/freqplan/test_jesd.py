@@ -1,5 +1,7 @@
 """Tests for the JESD204 link solver of the frequency planner."""
 
+import dataclasses
+
 import pytest
 
 from adijif.freqplan.jesd import (
@@ -169,6 +171,23 @@ def test_fpga_limits_filter_modes():
                 assert f"L={m.L} > 8 FPGA lanes" in m.fpga_reason
     assert any(m.ok for m in sol.modes)
     assert any(m.converter_ok and m.fpga_ok is False for m in sol.modes)
+
+
+def test_an_fpga_with_a_lowest_lane_rate_filters_modes():
+    plan, res = _rx()
+    req = rx_link(plan, res)
+    # DS957, F_GTYMIN and F_GTYMAX of a -2
+    vck = fpga_from_devkit("vck190")
+    assert (vck.min_lane_rate_hz, vck.max_lane_rate_hz) == (1.2e9, 28.21e9)
+    assert fpga_custom("GTYP", 8).min_lane_rate_hz == 1.2e9
+    # The modes for this plan run at 20.625 Gbps, 25 Gbps and more
+    slow = dataclasses.replace(vck, min_lane_rate_hz=21e9)
+    seen = set()
+    for m in solve_link(plan, req, slow).modes:
+        below = m.lane_rate_hz < 21e9
+        assert below == ("under GTYE5 min 21 Gbps" in (m.fpga_reason or ""))
+        seen.add(below)
+    assert seen == {True, False}
 
 
 def test_no_fpga_leaves_fpga_verdict_empty():

@@ -130,6 +130,26 @@ def test_get_max_sample_rates_restores_converter_state(limits, error):
     assert after == before
 
 
+@pytest.mark.parametrize(
+    "part, mode, jesd_class",
+    [
+        ("ad9081_rx", "18.0", "jesd204b"),
+        ("ad9082_rx", "18.0", "jesd204b"),
+        ("ad9081_tx", "17", "jesd204b"),
+        ("ad9082_tx", "17", "jesd204b"),
+        ("ad9680", "64", "jesd204b"),
+    ],
+)
+def test_get_max_sample_rates_keeps_hd(part, mode, jesd_class):
+    """HD is restored although the mode check doesn't compare it."""
+    conv = getattr(jif, part)()
+    conv.set_quick_configuration_mode(mode, jesd_class)
+    assert conv.HD == 1
+    assert conv.get_current_jesd_mode_settings()["HD"] == 1
+    assert jif.utils.get_max_sample_rates(conv)
+    assert conv.HD == 1
+
+
 def test_generate_max_rates_with_string_limits():
     """Test get_max_sample_rates with string value limits."""
     conv = jif.ad9680()
@@ -168,6 +188,51 @@ def test_generate_max_rates_with_ultrascaleplus():
     )
 
     assert len(results) > 0
+
+
+@pytest.mark.parametrize(
+    "kit, expected",
+    [
+        # GTH has the HALF QPLL output rate only, so lane rate = VCO / D.
+        # Was 24.75e9, the converter's own limit, because the QPLL was taken
+        # to reach twice its VCO.
+        ("zcu102", 16.375e9),
+        # GTY reaches the converter's limit at the FULL rate
+        ("vcu118", 24.75e9),
+    ],
+)
+def test_generate_max_rates_stop_at_the_qpll_lane_rate(kit, expected):
+    fpga = jif.xilinx()
+    fpga.setup_by_dev_kit_name(kit)
+
+    results = jif.utils.get_max_sample_rates(
+        jif.ad9081_rx(), fpga, {"jesd_class": "jesd204c"}
+    )
+
+    assert max(entry["bit_clock"] for entry in results) == expected
+
+
+@pytest.mark.parametrize("kit", ["zc706", "zcu102", "vcu118"])
+def test_generate_max_rates_are_rates_the_fpga_model_accepts(kit):
+    # The sample clock for the highest lane rate goes through a float
+    # round trip. On zcu102 three entries came back with a lane rate of
+    # 16375000000.000002, which the model then refused as above the GTHE4
+    # maximum of 16.375 Gbps.
+    fpga = jif.xilinx()
+    fpga.setup_by_dev_kit_name(kit)
+    conv = jif.ad9081_rx()
+
+    results = jif.utils.get_max_sample_rates(conv, fpga)
+
+    assert results
+    for entry in results:
+        conv.set_quick_configuration_mode(
+            entry["quick_configuration_mode"], entry["jesd_class"]
+        )
+        conv.sample_clock = entry["sample_clock"]
+        assert conv.bit_clock == entry["bit_clock"]
+        assert conv.bit_clock <= fpga.max_lane_rate
+        assert conv.bit_clock <= jif.utils._fpga_max_lane_rate(fpga)
 
 
 # def test_generate_max_rates_fpga_limits_utility():

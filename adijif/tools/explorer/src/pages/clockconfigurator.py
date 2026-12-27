@@ -172,11 +172,12 @@ class ClockConfigurator(Page):
         output_clocks_filtered = output_clocks
         output_names_filtered = output_names
 
-        clk_chip.set_requested_clocks(
-            reference, output_clocks_filtered, output_names_filtered
-        )
-
+        reason = ""
         try:
+            # A chip can refuse a request before the solver sees it
+            clk_chip.set_requested_clocks(
+                reference, output_clocks_filtered, output_names_filtered
+            )
             clk_chip.solve()
             o = clk_chip.get_config()
             log.info("Solution found")
@@ -210,10 +211,11 @@ class ClockConfigurator(Page):
             log.warning(e)
 
             warning = True
+            reason = f": {e}"
 
         self.section("Result")
         if warning:
-            st.warning("No valid configuration found")
+            st.warning(f"No valid configuration found{reason}")
         else:
             st.write(config_out)
 

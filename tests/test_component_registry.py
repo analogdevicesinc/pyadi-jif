@@ -12,6 +12,11 @@ from adijif.registry import COMPONENT_REGISTRY, get_component_class
     ("kind", "name", "expected"),
     [
         ("converter", "AD9084_RX", adijif.ad9084_rx),
+        ("converter", "AD9209", adijif.ad9209_rx),
+        ("converter", "AD9695", adijif.ad9695),
+        ("converter", "AD9154", adijif.ad9154),
+        ("converter", "AD9172", adijif.ad9172),
+        ("converter", "ad9209_rx", adijif.ad9209),
         ("clock", "HMC7044", adijif.hmc7044),
         ("fpga", "XILINX", adijif.xilinx),
         ("pll", "ADF4382", adijif.adf4382),
@@ -41,6 +46,22 @@ def test_registry_matches_public_supported_part_lists():
     assert set(clocks) <= set(COMPONENT_REGISTRY["clock"])
     assert set(converters) <= set(COMPONENT_REGISTRY["converter"])
     assert set(plls) <= set(COMPONENT_REGISTRY["pll"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "source"), [("clock", "fixed_clock"), ("pll", "external_clock")]
+)
+def test_a_clock_from_outside_is_registered_and_no_part(kind, source):
+    """What is no part can be constructed, and no list of parts has it."""
+    from adijif import clocks, plls
+
+    parts = {"clock": clocks, "pll": plls}[kind].supported_parts
+    registry = COMPONENT_REGISTRY[kind]
+    assert {name for name, cls in registry.items() if cls.is_a_part} == set(
+        parts
+    )
+    assert set(registry) - set(parts) == {source}
+    assert getattr(adijif, source) is registry[source]
 
 
 def test_system_uses_registry_for_component_construction():

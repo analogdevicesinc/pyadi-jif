@@ -13,6 +13,7 @@ from adijif.converters.ad9084_dp import ad9084_dp_rx, ad9084_dp_tx
 from adijif.converters.ad9088_dp import ad9088_dp_rx
 from adijif.converters.ad9144 import ad9144
 from adijif.converters.ad9152 import ad9152
+from adijif.converters.ad9172 import ad9172
 from adijif.converters.ad9371 import ad9371_obs, ad9371_rx, ad9371_tx
 from adijif.converters.ad9680 import ad9680
 from adijif.converters.adrv9009 import adrv9009_rx, adrv9009_tx
@@ -48,6 +49,42 @@ class _AD9088Tx(ad9084_dp_tx):
     fduc_nco_phases = [0] * 16
     fduc_source = [i // 2 + 1 for i in range(16)]
     cduc_sources = [[i + 1] for i in range(8)]
+
+
+class _AD9172Tx(_AD9081Tx):
+    """What one link of an AD9172 feeds: three channels and the main datapath.
+
+    Rev. C, "Digital Datapath". Both stages have the interpolations of an
+    AD9081. The converter model reads them by the names of its own part.
+    """
+
+    cduc_enabled = [True]
+    cduc_nco_frequencies = [0]
+    cduc_nco_phases = [0]
+    fduc_enabled = [False] * 3
+    fduc_nco_frequencies = [0] * 3
+    fduc_nco_phases = [0] * 3
+    fduc_source = [1, 1, 1]
+    cduc_sources = [[1]]
+
+    @property
+    def channel_interpolation(self) -> int:
+        """Interpolation of the channels, 1 with none of them in use."""
+        return self.fduc_interpolation if any(self.fduc_enabled) else 1
+
+    @property
+    def main_interpolation(self) -> int:
+        """Interpolation of the main datapath."""
+        return self.cduc_interpolation
+
+
+class _AD9172Direct(ad9172):
+    """The planner sets a DAC clock, whatever makes it.
+
+    With the on-chip PLL a plan would end at 12.42 GHz.
+    """
+
+    _clocking_option = "direct"
 
 
 @dataclass(frozen=True)
@@ -183,6 +220,19 @@ ADAPTERS.update(
             tx_coarse_nco_bits=32,
             rx_fine_rate_max_hz=2.5e9,
             tx_fine_rate_max_hz=2.5e9,
+        ),
+        # One link feeds DAC0 alone. DAC1 takes the second link of the modes
+        # that adijif has no model of, or the Q data of DAC0
+        "AD9172": PartAdapter(
+            "AD9172",
+            None,
+            _AD9172Tx,
+            0,
+            1,
+            (),
+            tx_converter=_AD9172Direct,
+            tx_fine_rate_max_hz=ad9172.summing_node_max,
+            notes="One link and its DAC0; the modulator switch is not modeled.",
         ),
     }
 )

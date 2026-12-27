@@ -70,7 +70,7 @@ class ad9144_draw:
         ref_clk_key = None
         sysref_key = None
         for key in clocks.keys():
-            if key.lower() == f"{name_lower}_ref_clk":
+            if self._is_ref_clk(key):
                 ref_clk_key = key
             if key.lower() == f"{name_lower}_sysref":
                 sysref_key = key
@@ -92,31 +92,13 @@ class ad9144_draw:
             )
 
         # SYSREF
-        if not system_draw:
-            sysref_in = Node("SYSREF_IN", ntype="input")
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": self.ic_diagram_node.get_child("JESD204 Deframer"),
-                    "rate": clocks[sysref_key],
-                }
-            )
-        else:
-            to_node = lo.get_node(sysref_key)
-            from_node = lo.get_connection(to=to_node.name)
-            assert from_node, "No connection found"
-            assert isinstance(from_node, list), "Connection must be a list"
-            assert len(from_node) == 1, "Only one connection allowed"
-            sysref_in = from_node[0]["from"]
-            lo.remove_node(to_node.name)
-
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": self.ic_diagram_node.get_child("JESD204 Deframer"),
-                    "rate": clocks[sysref_key],
-                }
-            )
+        self._draw_sysref(
+            clocks,
+            sysref_key,
+            lo,
+            self.ic_diagram_node.get_child("JESD204 Deframer"),
+            system_draw,
+        )
 
         # Update rates
         interp = self._interpolation

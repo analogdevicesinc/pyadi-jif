@@ -79,7 +79,7 @@ def test_general_information_card_is_not_a_button() -> None:
     at = AppTest.from_file(app_file_path).run()
     keys = {b.key for b in at.button}
     assert "open_general_information" not in keys
-    assert len([k for k in keys if k and k.startswith("open_")]) == 6
+    assert len([k for k in keys if k and k.startswith("open_")]) == 7
 
 
 def test_sidebar_links_to_docs() -> None:

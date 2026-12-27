@@ -242,6 +242,19 @@ def default_tx_plan(part: str = "AD9084") -> TxPlan:
             dp,
             [],
         )
+    if part == "AD9172":
+        # The rate and the mode of the evaluation board
+        dp = adapter.tx_datapath()
+        dp.cduc_interpolation, dp.fduc_interpolation = 8, 4
+        dp.fduc_enabled = [True, False, True]
+        dp.fduc_nco_frequencies = [-300e6, 0, 300e6]
+        return TxPlan(
+            part,
+            11.79648e9,
+            [Signal("S1", 0, 100e6, 0), Signal("S2", 0, 100e6, 2)],
+            dp,
+            [1.5e9],
+        )
     if part != "AD9084":
         dp = adapter.tx_datapath()
         nc, nf = len(dp.cduc_enabled), len(dp.fduc_enabled)

@@ -38,7 +38,7 @@ Three renderings of the same frozen `XgtWizardConfig` snapshot:
 - `to_make_command(project)` / `to_make_args()`—the exact make
   invocation for an HDL project, for example
   `make -C projects/ad9081_fmca_ebz/zcu102 LANE_RATE=11.9625 REF_CLK=362.5
-  PLL_TYPE=QPLL1 JESD_MODE=64B66B`
+  PLL_TYPE=QPLL0 JESD_MODE=64B66B`
 - `to_tcl()`—a snippet that can be sourced to define `adi_xcvr_project_args`
   (for `adi_xcvr_project` in `system_project.tcl`) and
   `adi_xcvr_parameters_args` (RX/TX lane counts for
@@ -59,6 +59,9 @@ value differs from TX. Single-direction systems emit no overrides.
   the `xgt_wizard` flow does not cover it.
 - The FPGA must be configured with `setup_by_dev_kit_name()` so the
   solved clock names (`<carrier>_<link>_ref_clk`) can be located.
+- With several identical chips on one FPGA link
+  ([instances](#converters-instances)), the lane counts are
+  those of the FPGA link, over all chips.
 - Note: the `ad9081_fmca_ebz/zcu102` HDL project has not yet adopted the
   `xgt_wizard` flow (`daq2`, `daq3`, and `adrv9371x` carriers have). The
   generated Tcl variables are exactly what such a conversion sources.

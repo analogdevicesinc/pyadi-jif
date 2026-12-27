@@ -82,6 +82,24 @@ def gen_datapath(converter: conv) -> int:
                 )
                 interpolation *= fduc_interpolation
                 converter.datapath.fduc_interpolation = fduc_interpolation
+            # The two stages of an AD9172. Not every pair goes with a mode, so
+            # the page starts with the pair the part has
+            for stage in ("channel", "main"):
+                options = getattr(
+                    converter.datapath, f"{stage}_interpolations_available", []
+                )
+                if not options:
+                    continue
+                name = f"{stage}_interpolation"
+                factor = st.selectbox(
+                    f"{stage.capitalize()} Interpolation",
+                    options=options,
+                    index=options.index(getattr(converter.datapath, name)),
+                    format_func=lambda x: str(x),
+                    key=f"datapath_{name}_select",
+                )
+                interpolation *= factor
+                setattr(converter.datapath, name, factor)
         elif hasattr(converter, "interpolation_available"):
             interpolation = st.selectbox(
                 "Interpolation",

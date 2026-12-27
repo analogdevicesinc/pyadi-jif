@@ -9,6 +9,12 @@ import adijif
     "component,configure",
     [
         (
+            adijif.ad9516,
+            lambda device: device.set_requested_clocks(
+                1_000_000_000, [500_000_000], ["output"]
+            ),
+        ),
+        (
             adijif.ltc6953,
             lambda device: device.set_requested_clocks(
                 1_000_000_000, [500_000_000], ["output"]

@@ -19,13 +19,14 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ..fpgas.carriers import list_carriers
 from .parts import get_adapter
 from .rx import RxPlan, RxResult
 from .tx import TxPlan, TxResult
 
 JESD_CLASSES = ("jesd204b", "jesd204c")
 # Dev kits with transceiver presets in adijif's Xilinx model.
-DEV_KITS = ("zcu102", "zc706", "vcu118", "adsy1100", "vck190")
+DEV_KITS = tuple(list_carriers(vendor="xilinx"))
 # Most lanes a custom FPGA may declare (the page's lane input limit).
 MAX_FPGA_LANES = 64
 # Rate comparisons tolerate float rounding.
@@ -68,12 +69,15 @@ class FpgaLimits:
         transceiver: Xilinx transceiver type, e.g. ``"GTYE4"``.
         max_lane_rate_hz: Highest lane rate the transceiver supports.
         max_lanes: Lanes available to the converter.
+        min_lane_rate_hz: Lowest lane rate the transceiver supports, 0
+            where the FPGA model has no limit.
     """
 
     name: str
     transceiver: str
     max_lane_rate_hz: float
     max_lanes: int
+    min_lane_rate_hz: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -260,12 +264,12 @@ def tx_link(plan: TxPlan, result: TxResult) -> LinkRequirement:
 
 
 @functools.lru_cache(maxsize=None)
-def _xcvr_max_rate(transceiver: str) -> float:
+def _xcvr_rates(transceiver: str) -> tuple[float, float]:
     from adijif.fpgas.xilinx import xilinx
 
     f = xilinx()
     f.transceiver_type = transceiver
-    return float(f.max_lane_rate)
+    return float(f.min_lane_rate), float(f.max_lane_rate)
 
 
 def _transceivers() -> tuple[str, ...]:
@@ -301,6 +305,7 @@ def fpga_from_devkit(name: str) -> FpgaLimits:
         transceiver=str(f.transceiver_type),
         max_lane_rate_hz=float(f.max_lane_rate),
         max_lanes=int(f.max_serdes_lanes),
+        min_lane_rate_hz=float(f.min_lane_rate),
     )
 
 
@@ -329,7 +334,8 @@ def fpga_custom(transceiver: str, lanes: int) -> FpgaLimits:
         raise ValueError(
             f"lanes must be an integer from 1 to {MAX_FPGA_LANES}, got {lanes!r}"
         )
-    return FpgaLimits("custom", transceiver, _xcvr_max_rate(transceiver), lanes)
+    lowest, highest = _xcvr_rates(transceiver)
+    return FpgaLimits("custom", transceiver, highest, lanes, lowest)
 
 
 def fpga_from_choice(choice: dict | None) -> FpgaLimits | None:
@@ -430,11 +436,6 @@ def solve_link(
         conv.decimation = plan.datapath.factor
     else:
         conv.interpolation = plan.datapath.factor
-    if req.part == "AD9680":
-        # AD9680.sample_clock_min describes the ADC minimum in this older
-        # model; the framer can run below 300 MSPS when DDCs are enabled.
-        # ADC's base class independently validates fs * decimation.
-        conv.sample_clock_min = conv.converter_clock_min / conv.decimation
     modes = [_check(conv, jc, mode, cfg, req, fpga) for jc, mode, cfg in rows]
     problem = datapath_rate_problem(plan, req.direction)
     if problem:
@@ -515,8 +516,8 @@ def _datapath_without(datapath: Any, dropped: tuple[str, ...]) -> Any:
 def _lane_rate_problem(conv: Any, jesd_class: str, lane: float) -> str | None:
     """The converter's lane-rate limit for this JESD204 class, if broken.
 
-    Checked before ``validate_config``, whose generic check names the
-    wrong class for 204B modes.
+    Checked before ``validate_config``, to give the reason in the words of
+    the mode table.
 
     Args:
         conv: Converter model with the mode applied.
@@ -563,6 +564,11 @@ def _check(
             why.append(
                 f"over {fpga.transceiver} max "
                 f"{fpga.max_lane_rate_hz / 1e9:.5g} Gbps"
+            )
+        if lane < fpga.min_lane_rate_hz * (1 - _REL_TOL):
+            why.append(
+                f"under {fpga.transceiver} min "
+                f"{fpga.min_lane_rate_hz / 1e9:.5g} Gbps"
             )
         if int(cfg["L"]) > fpga.max_lanes:
             why.append(f"L={cfg['L']} > {fpga.max_lanes} FPGA lanes")

@@ -122,6 +122,11 @@ else:
 This generates coordinated dark and light diagrams. Both preserve the same
 signal semantics and topology.
 
+With several identical chips on one FPGA link
+([instances](#converters-instances)), every chip is drawn with its
+lanes. The clocks are drawn for the first chip only: the model has no outputs
+for the others.
+
 #### Dark variant
 
 ```{figure} daq2_example.svg

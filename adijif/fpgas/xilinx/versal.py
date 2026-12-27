@@ -1,36 +1,79 @@
 """Versal GTY/GTYP transceiver models.
 
-Versal Premium FPGAs (Gen 5) use a fundamentally different PLL architecture
+Versal devices (Gen 5) use a fundamentally different PLL architecture
 compared to previous generations. Instead of CPLL/QPLL variants, Versal has:
 - RPLL (Ring PLL): 4.0-8.0 GHz VCO range
 - LCPLL (LC-Tank PLL): 8.0-16.375 GHz VCO range
 
-Both PLLs support fractional-N dividers for fine frequency control.
+Both PLLs have a fractional part for the feedback divider. The model uses whole
+dividers unless it is told otherwise, and a lane never runs from an RPLL with a
+fraction, see ``RPLL.fraction_limits``.
 
 References:
 - AM002 Versal GTY Transceivers Architecture Manual
 - DS957 Versal AI Core Data Sheet
+- DS959 Versal Premium Data Sheet
 """
 
-from typing import List, Union
+from typing import List, Optional, Union
 
 from docplex.cp.modeler import if_then
 
 from ...common import core
 from ...converters.converter import converter as conv
-from ...gekko_trans import gekko_translation
+from ...gekko_trans import _is_known, gekko_translation
 from ...solvers import CpoIntVar, GK_Intermediate, GK_Operators, GKVariable
-from .pll import PLLCommon, XilinxPLL
+from .pll import FractionalN, XilinxPLL
+
+MAX_LANE_RATES = {
+    "GTYE5": {-1: 26.5625e9, -2: 28.21e9, -3: 28.21e9},
+    "GTYP": {-1: 26.5625e9, -2: 32e9, -3: 32.75e9},
+}
+"""Highest lane rate in bits per second by transceiver type and speed grade:
+F_GTYMAX of DS957 and F_GTYPMAX of DS959, for a VCCINT of 0.80 V, and 0.88 V
+for the -3. A -2 has the same rate at every voltage. A -1 has 25.78125 Gb/s at
+0.70 V, which a speed grade does not tell. DS957 has no -3 for a GTY, so it is
+taken as a -2. The -3 has 32.75 Gb/s with the LPM equalizer and 32 with DFE."""
+
+MIN_LANE_RATE = 1.2e9
+"""Lowest lane rate in bits per second, F_GTYMIN of DS957 and F_GTYPMIN of
+DS959: one for every speed grade and voltage."""
+
+
+def get_max_lane_rate(
+    transceiver_type: str, speed_grade: Union[int, str]
+) -> float:
+    """Get the highest lane rate of a Versal transceiver.
+
+    Args:
+        transceiver_type (str): "GTYE5" or "GTYP".
+        speed_grade (int, str): Such as -2, "-2" or "-3E".
+
+    Returns:
+        float: Lane rate in bits per second.
+
+    Raises:
+        ValueError: The data sheets have no such speed grade.
+    """
+    rates = MAX_LANE_RATES[transceiver_type]
+    for grade, rate in rates.items():
+        if str(speed_grade)[:2] == str(grade):
+            return rate
+    raise ValueError(
+        f"speed_grade {speed_grade!r} is unknown for a {transceiver_type}. "
+        + f"Choices: {', '.join(str(grade) for grade in rates)}"
+    )
 
 
 class Versal(XilinxPLL, core, gekko_translation):
     """Versal GTY/GTYP transceiver models with RPLL and LCPLL.
 
     Versal supports two transceiver types:
-    - GTYE5: Standard GTY, max 32.75 Gb/s
-    - GTYP: Power-optimized variant, max 58 Gb/s
+    - GTYE5: the GTY, as in the XCVC1902 (Versal AI Core) of the VCK190
+    - GTYP: as in the XCVP1802 (Versal Premium) of the VPK180
 
-    Both use the same PLL architecture with RPLL and LCPLL.
+    Both use the same PLL architecture with RPLL and LCPLL. The highest lane
+    rate of each is ``xilinx.max_lane_rate``.
     """
 
     transceiver_types_available = ["GTYE5", "GTYP"]
@@ -63,11 +106,16 @@ class Versal(XilinxPLL, core, gekko_translation):
 
         Returns:
             dict: Updated configuration dictionary.
+
+        Raises:
+            ValueError: Both PLLs are forced.
         """
         assert self.plls, "No PLLs configured. Run the add_plls method"
-        assert not (self.force_rpll and self.force_lcpll), (
-            "Both RPLL and LCPLL enabled"
-        )
+        if self.force_rpll and self.force_lcpll:
+            raise ValueError(
+                "force_rpll and force_lcpll are both set, and a lane runs from"
+                " one of the two"
+            )
         for pll in self.plls:
             config = self.plls[pll].add_constraints(config, fpga_ref, converter)
         # 2-way mutual exclusivity: rpll XOR lcpll
@@ -106,14 +154,15 @@ class Versal(XilinxPLL, core, gekko_translation):
         return self.plls[pll].get_config(config, converter, fpga_ref)
 
 
-class RPLL(PLLCommon):
+class RPLL(FractionalN):
     """Ring PLL (RPLL) for Versal transceivers.
 
     VCO Range: 4.0 - 8.0 GHz
+    Highest lane rate: 12.5 Gb/s
     Input Divider M: [1, 2, 3, 4]
     Feedback Divider N:
         - Integer mode: [5, 6, ..., 25, 80]
-        - Fractional mode: [8.0 - 80.999]
+        - Fractional mode, not for a lane: [8.0 - 80.999]
     Output Divider D: [1, 2, 4, 8, 16]
 
     Formulas:
@@ -124,7 +173,7 @@ class RPLL(PLLCommon):
     Key constraint:
         bit_clock × D = f_VCO × 2
 
-    From AM002 Table 15, pages 30-35.
+    From AM002, "Ring PLL".
     """
 
     @property
@@ -159,8 +208,7 @@ class RPLL(PLLCommon):
         self._check_in_range(value, self.M_available, "M")
         self._M = self._own_selection(value)
 
-    # N divider: Integer mode has specific values, fractional mode is continuous
-    # For solver, we use integer N and add fractional part separately
+    # Whole dividers. With a fraction see fraction_limits
     N_available = [*range(5, 26), 80]  # [5, 6, ..., 25, 80]
     _N = [*range(5, 26), 80]
 
@@ -172,7 +220,7 @@ class RPLL(PLLCommon):
     @N.setter
     def N(self, value: Union[int, List[int]]) -> None:
         """Set the N value for RPLL."""
-        # Fractional mode allows 8.0-80.999, so accept any integer in that range
+        # A divider with a fraction can have any whole part from 8 to 80
         if isinstance(value, int):
             if value < 5 or value > 80:
                 raise ValueError(f"N must be between 5 and 80, got {value}")
@@ -192,56 +240,18 @@ class RPLL(PLLCommon):
         self._check_in_range(value, self.D_available, "D")
         self._D = self._own_selection(value)
 
-    # Fractional-N support
-    SDMDATA_min_max = [0, 2**24 - 1]
-    _SDMDATA_min = 0
-    _SDMDATA_max = 2**24 - 1
+    fraction_limits = ((12.5e9, 8, 80),)
+    """AM002, "RPLL Divider Settings". With a fraction the RPLL is for a
+    clock to the fabric: "the output of the RPLL must not be used to drive the
+    actual datapath (PMA or PCS)". So ``fpga.xcvr_pll_fractional_n`` leaves a
+    link on the RPLL with a whole divider."""
 
-    @property
-    def SDMDATA_min(self) -> int:
-        """Get the SDMDATA_min value."""
-        return self._SDMDATA_min
+    shared_in_a_quad = ("m", "n")
 
-    @SDMDATA_min.setter
-    def SDMDATA_min(self, val: int) -> None:
-        """Set the SDMDATA_min."""
-        if val < self.SDMDATA_min_max[0] or val > self.SDMDATA_min_max[1]:
-            raise ValueError(
-                f"SDMDATA_min must be between {self.SDMDATA_min_max[0]} and "
-                f"{self.SDMDATA_min_max[1]}"
-            )
-        self._SDMDATA_min = val
-
-    @property
-    def SDMDATA_max(self) -> int:
-        """Get the SDMDATA_max value."""
-        return self._SDMDATA_max
-
-    @SDMDATA_max.setter
-    def SDMDATA_max(self, val: int) -> None:
-        """Set the SDMDATA_max."""
-        if val < self.SDMDATA_min_max[0] or val > self.SDMDATA_min_max[1]:
-            raise ValueError(
-                f"SDMDATA_max must be between {self.SDMDATA_min_max[0]} and "
-                f"{self.SDMDATA_min_max[1]}"
-            )
-        self._SDMDATA_max = val
-
-    SDMWIDTH_available = [16, 20, 24]
-    _SDMWIDTH = [16, 20, 24]
-
-    @property
-    def SDMWIDTH(self) -> Union[int, List[int]]:
-        """Get the SDMWIDTH value."""
-        return self._SDMWIDTH
-
-    @SDMWIDTH.setter
-    def SDMWIDTH(self, val: Union[int, List[int]]) -> None:
-        """Set the SDMWIDTH."""
-        self._check_in_range(val, self.SDMWIDTH_available, "SDMWIDTH")
-        self._SDMWIDTH = self._own_selection(val)
-
-    force_integer_mode = False
+    max_lane_rate = 12.5e9
+    """DS957 and DS959, note to "RINGPLL line rate range": "The highest
+    supported line rate when using the RPLL to drive the datapath is
+    12.5 Gb/s". At D = 1 the VCO alone would allow 16 Gb/s."""
 
     _pname = "rpll"
 
@@ -260,32 +270,10 @@ class RPLL(PLLCommon):
         """
         pname = self._pname
         pll_config = {"type": pname}
-        pll_config["n"] = self._get_val(config[converter.name + f"_n_{pname}"])
         pll_config["m"] = self._get_val(config[converter.name + f"_m_{pname}"])
         pll_config["d"] = self._get_val(config[converter.name + f"_d_{pname}"])
 
-        # Check if fractional mode was used
-        if not self.force_integer_mode:
-            sdm_data = self._get_val(
-                config[converter.name + f"_sdm_data_{pname}"]
-            )
-            if sdm_data > 0:
-                pll_config["sdm_data"] = sdm_data
-                pll_config["sdm_width"] = self._get_val(
-                    config[converter.name + f"_sdm_width_{pname}"]
-                )
-                pll_config["frac"] = self._solution.get_kpis()[
-                    converter.name + f"_frac_{pname}"
-                ]
-                pll_config["n_dot_frac"] = self._solution.get_kpis()[
-                    converter.name + f"_n_dot_frac_{pname}"
-                ]
-            else:
-                pll_config["n_dot_frac"] = pll_config["n"]
-        else:
-            pll_config["n_dot_frac"] = pll_config["n"]
-
-        pll_config["n"] = pll_config["n_dot_frac"]
+        pll_config.update(self._get_feedback_divider(config, converter))
         pll_config["vco"] = self._solution.get_kpis()[
             converter.name + f"_vco_{pname}"
         ]
@@ -345,51 +333,7 @@ class RPLL(PLLCommon):
         config[converter.name + f"_d_{pname}"] = self._convert_input(
             self.D, converter.name + f"_d_{pname}"
         )
-        config[converter.name + f"_n_{pname}"] = self._convert_input(
-            self.N, converter.name + f"_n_{pname}"
-        )
-
-        # Add fractional-N support
-        if not self.force_integer_mode:
-            config[converter.name + f"_sdm_data_{pname}"] = (
-                self.model.integer_var(
-                    min=self.SDMDATA_min,
-                    max=self.SDMDATA_max,
-                    name=converter.name + f"_sdm_data_{pname}",
-                )
-            )
-            config[converter.name + f"_sdm_width_{pname}"] = (
-                self._convert_input(
-                    self.SDMWIDTH, converter.name + f"_sdm_width_{pname}"
-                )
-            )
-
-            # Fractional part: frac = sdm_data / (2^sdm_width)
-            config[converter.name + f"_frac_{pname}"] = self._add_intermediate(
-                config[converter.name + f"_sdm_data_{pname}"]
-                / (2 ** config[converter.name + f"_sdm_width_{pname}"])
-            )
-            self.model.add_kpi(
-                config[converter.name + f"_frac_{pname}"],
-                name=converter.name + f"_frac_{pname}",
-            )
-            self._add_equation([config[converter.name + f"_frac_{pname}"] < 1])
-
-            # N with fractional part: n_dot_frac = n + frac
-            config[converter.name + f"_n_dot_frac_{pname}"] = (
-                self._add_intermediate(
-                    config[converter.name + f"_n_{pname}"]
-                    + config[converter.name + f"_frac_{pname}"]
-                )
-            )
-            self.model.add_kpi(
-                config[converter.name + f"_n_dot_frac_{pname}"],
-                name=converter.name + f"_n_dot_frac_{pname}",
-            )
-        else:
-            config[converter.name + f"_n_dot_frac_{pname}"] = (
-                self._add_intermediate(config[converter.name + f"_n_{pname}"])
-            )
+        self._add_feedback_divider(config, converter)
 
         # PLL output and VCO calculation
         # RPLL: f_VCO = f_REFCLK × (N / M)
@@ -411,26 +355,36 @@ class RPLL(PLLCommon):
 
         # Add constraints
         # Lane rate constraint: bit_clock × D = pll_out × 2
-        self._add_equation(
-            [
-                if_then(
-                    config[converter.name + f"_use_{pname}"] == 1,
-                    converter.bit_clock * config[converter.name + f"_d_{pname}"]
-                    == config[converter.name + f"_pll_out_{pname}"] * 2,
-                ),
-            ]
+        self._hold_lane_rate(
+            config,
+            fpga_ref,
+            converter,
+            config[converter.name + f"_d_{pname}"],
         )
+        # The FPGA model rules the RPLL out for a lane rate it knows
+        if not _is_known(converter.bit_clock):
+            self._add_equation(
+                [
+                    if_then(
+                        config[converter.name + f"_use_{pname}"] == 1,
+                        converter.bit_clock <= self.max_lane_rate,
+                    )
+                ]
+            )
 
         # VCO range constraints
+        low, high = self._vco_limits(converter)
         self._add_equation(
             [
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] >= self.vco_min,
+                    config[converter.name + f"_vco_{pname}"]
+                    >= self.vco_min * low,
                 ),
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] <= self.vco_max,
+                    config[converter.name + f"_vco_{pname}"]
+                    <= self.vco_max * high,
                 ),
             ]
         )
@@ -438,10 +392,11 @@ class RPLL(PLLCommon):
         return config
 
 
-class LCPLL(PLLCommon):
+class LCPLL(FractionalN):
     """LC-Tank PLL (LCPLL) for Versal transceivers.
 
-    VCO Range: 8.0 - 16.375 GHz
+    VCO Range: 8.0 - 16.375 GHz, on a GTYE5 at full rate up to half the
+    highest lane rate (14.105 GHz for a -2)
     Input Divider M: [1, 2, 3, 4]
     Feedback Divider N:
         - Integer mode: [13, 14, ..., 160]
@@ -458,7 +413,7 @@ class LCPLL(PLLCommon):
     Key constraint:
         bit_clock × D × LCPLL_CLKOUTRATE = f_VCO × 2
 
-    From AM002 Table 18, pages 36-41.
+    From AM002, "LC-Tank PLL".
     """
 
     @property
@@ -479,6 +434,32 @@ class LCPLL(PLLCommon):
             f"Unknown vco_max for transceiver type {self.parent.transceiver_type}"
         )
 
+    @property
+    def _full_rate_lane_max(self) -> Optional[float]:
+        """Limit of ``2 * f_VCO / LCPLL_CLKOUTRATE``, None without one.
+
+        DS957, "LCPLL line rate range" of a GTY: at a CLKOUT_RATE of 1 every
+        output divider D ends at F_GTYMAX / D. The VCO is then at most half of
+        F_GTYMAX, 14.105 GHz for a -2, and not 16.375 GHz. At a CLKOUT_RATE of
+        2 the VCO ends first. DS959 has no such limit for a GTYP.
+        """
+        if self.parent.transceiver_type != "GTYE5":
+            return None
+        return get_max_lane_rate("GTYE5", self.parent.speed_grade)
+
+    def vco_max_at(self, clkout_rate: int) -> Union[int, float]:
+        """Get the highest VCO rate at an output rate.
+
+        Args:
+            clkout_rate (int): LCPLL_CLKOUTRATE.
+
+        Returns:
+            int, float: Rate in hertz.
+        """
+        if self._full_rate_lane_max is None:
+            return self.vco_max
+        return min(self.vco_max, self._full_rate_lane_max * clkout_rate / 2)
+
     M_available = [1, 2, 3, 4]
     _M = [1, 2, 3, 4]
 
@@ -493,7 +474,7 @@ class LCPLL(PLLCommon):
         self._check_in_range(value, self.M_available, "M")
         self._M = self._own_selection(value)
 
-    # N divider: Integer mode [13-160], fractional mode continuous
+    # Whole dividers. With a fraction see fraction_limits
     N_available = [*range(13, 161)]  # [13, 14, ..., 160]
     _N = [*range(13, 161)]
 
@@ -505,7 +486,6 @@ class LCPLL(PLLCommon):
     @N.setter
     def N(self, value: Union[int, List[int]]) -> None:
         """Set the N value for LCPLL."""
-        # Fractional mode allows 16.0-160.999 (or 16.0-80.999 for high speed)
         if isinstance(value, int):
             if value < 13 or value > 160:
                 raise ValueError(f"N must be between 13 and 160, got {value}")
@@ -542,56 +522,15 @@ class LCPLL(PLLCommon):
         )
         self._LCPLL_CLKOUTRATE = self._own_selection(val)
 
-    # Fractional-N support
-    SDMDATA_min_max = [0, 2**24 - 1]
-    _SDMDATA_min = 0
-    _SDMDATA_max = 2**24 - 1
+    fraction_limits = ((25.78125e9, 16, 160), (30.5e9, 16, 80))
+    """AM002, "LCPLL Divider Settings"."""
+
+    shared_in_a_quad = ("m", "n", "clkout_rate")
 
     @property
-    def SDMDATA_min(self) -> int:
-        """Get the SDMDATA_min value."""
-        return self._SDMDATA_min
-
-    @SDMDATA_min.setter
-    def SDMDATA_min(self, val: int) -> None:
-        """Set the SDMDATA_min."""
-        if val < self.SDMDATA_min_max[0] or val > self.SDMDATA_min_max[1]:
-            raise ValueError(
-                f"SDMDATA_min must be between {self.SDMDATA_min_max[0]} and "
-                f"{self.SDMDATA_min_max[1]}"
-            )
-        self._SDMDATA_min = val
-
-    @property
-    def SDMDATA_max(self) -> int:
-        """Get the SDMDATA_max value."""
-        return self._SDMDATA_max
-
-    @SDMDATA_max.setter
-    def SDMDATA_max(self, val: int) -> None:
-        """Set the SDMDATA_max."""
-        if val < self.SDMDATA_min_max[0] or val > self.SDMDATA_min_max[1]:
-            raise ValueError(
-                f"SDMDATA_max must be between {self.SDMDATA_min_max[0]} and "
-                f"{self.SDMDATA_min_max[1]}"
-            )
-        self._SDMDATA_max = val
-
-    SDMWIDTH_available = [16, 20, 24]
-    _SDMWIDTH = [16, 20, 24]
-
-    @property
-    def SDMWIDTH(self) -> Union[int, List[int]]:
-        """Get the SDMWIDTH value."""
-        return self._SDMWIDTH
-
-    @SDMWIDTH.setter
-    def SDMWIDTH(self, val: Union[int, List[int]]) -> None:
-        """Set the SDMWIDTH."""
-        self._check_in_range(val, self.SDMWIDTH_available, "SDMWIDTH")
-        self._SDMWIDTH = self._own_selection(val)
-
-    force_integer_mode = False
+    def clkout_rates(self) -> Union[int, List[int]]:
+        """Output rates the solver may choose from."""
+        return self.LCPLL_CLKOUTRATE
 
     _pname = "lcpll"
 
@@ -610,35 +549,13 @@ class LCPLL(PLLCommon):
         """
         pname = self._pname
         pll_config = {"type": pname}
-        pll_config["n"] = self._get_val(config[converter.name + f"_n_{pname}"])
         pll_config["m"] = self._get_val(config[converter.name + f"_m_{pname}"])
         pll_config["d"] = self._get_val(config[converter.name + f"_d_{pname}"])
         pll_config["clkout_rate"] = self._get_val(
             config[converter.name + f"_clkout_rate_{pname}"]
         )
 
-        # Check if fractional mode was used
-        if not self.force_integer_mode:
-            sdm_data = self._get_val(
-                config[converter.name + f"_sdm_data_{pname}"]
-            )
-            if sdm_data > 0:
-                pll_config["sdm_data"] = sdm_data
-                pll_config["sdm_width"] = self._get_val(
-                    config[converter.name + f"_sdm_width_{pname}"]
-                )
-                pll_config["frac"] = self._solution.get_kpis()[
-                    converter.name + f"_frac_{pname}"
-                ]
-                pll_config["n_dot_frac"] = self._solution.get_kpis()[
-                    converter.name + f"_n_dot_frac_{pname}"
-                ]
-            else:
-                pll_config["n_dot_frac"] = pll_config["n"]
-        else:
-            pll_config["n_dot_frac"] = pll_config["n"]
-
-        pll_config["n"] = pll_config["n_dot_frac"]
+        pll_config.update(self._get_feedback_divider(config, converter))
         pll_config["vco"] = self._solution.get_kpis()[
             converter.name + f"_vco_{pname}"
         ]
@@ -702,54 +619,10 @@ class LCPLL(PLLCommon):
         config[converter.name + f"_d_{pname}"] = self._convert_input(
             self.D, converter.name + f"_d_{pname}"
         )
-        config[converter.name + f"_n_{pname}"] = self._convert_input(
-            self.N, converter.name + f"_n_{pname}"
-        )
+        self._add_feedback_divider(config, converter)
         config[converter.name + f"_clkout_rate_{pname}"] = self._convert_input(
             self.LCPLL_CLKOUTRATE, converter.name + f"_clkout_rate_{pname}"
         )
-
-        # Add fractional-N support
-        if not self.force_integer_mode:
-            config[converter.name + f"_sdm_data_{pname}"] = (
-                self.model.integer_var(
-                    min=self.SDMDATA_min,
-                    max=self.SDMDATA_max,
-                    name=converter.name + f"_sdm_data_{pname}",
-                )
-            )
-            config[converter.name + f"_sdm_width_{pname}"] = (
-                self._convert_input(
-                    self.SDMWIDTH, converter.name + f"_sdm_width_{pname}"
-                )
-            )
-
-            # Fractional part: frac = sdm_data / (2^sdm_width)
-            config[converter.name + f"_frac_{pname}"] = self._add_intermediate(
-                config[converter.name + f"_sdm_data_{pname}"]
-                / (2 ** config[converter.name + f"_sdm_width_{pname}"])
-            )
-            self.model.add_kpi(
-                config[converter.name + f"_frac_{pname}"],
-                name=converter.name + f"_frac_{pname}",
-            )
-            self._add_equation([config[converter.name + f"_frac_{pname}"] < 1])
-
-            # N with fractional part: n_dot_frac = n + frac
-            config[converter.name + f"_n_dot_frac_{pname}"] = (
-                self._add_intermediate(
-                    config[converter.name + f"_n_{pname}"]
-                    + config[converter.name + f"_frac_{pname}"]
-                )
-            )
-            self.model.add_kpi(
-                config[converter.name + f"_n_dot_frac_{pname}"],
-                name=converter.name + f"_n_dot_frac_{pname}",
-            )
-        else:
-            config[converter.name + f"_n_dot_frac_{pname}"] = (
-                self._add_intermediate(config[converter.name + f"_n_{pname}"])
-            )
 
         # PLL output and VCO calculation
         # LCPLL: f_VCO = f_REFCLK × (N / M)
@@ -775,30 +648,41 @@ class LCPLL(PLLCommon):
         # Add constraints
         # Lane rate constraint: bit_clock × D × LCPLL_CLKOUTRATE = vco × 2
         # Note: This differs from RPLL which has no CLKOUTRATE divider
-        self._add_equation(
-            [
-                if_then(
-                    config[converter.name + f"_use_{pname}"] == 1,
-                    converter.bit_clock
-                    * config[converter.name + f"_d_{pname}"]
-                    * config[converter.name + f"_clkout_rate_{pname}"]
-                    == config[converter.name + f"_vco_{pname}"] * 2,
-                ),
-            ]
+        self._hold_lane_rate(
+            config,
+            fpga_ref,
+            converter,
+            config[converter.name + f"_d_{pname}"]
+            * config[converter.name + f"_clkout_rate_{pname}"],
         )
 
         # VCO range constraints
+        low, high = self._vco_limits(converter)
         self._add_equation(
             [
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] >= self.vco_min,
+                    config[converter.name + f"_vco_{pname}"]
+                    >= self.vco_min * low,
                 ),
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] <= self.vco_max,
+                    config[converter.name + f"_vco_{pname}"]
+                    <= self.vco_max * high,
                 ),
             ]
         )
+        if self._full_rate_lane_max is not None:
+            self._add_equation(
+                [
+                    if_then(
+                        config[converter.name + f"_use_{pname}"] == 1,
+                        2 * config[converter.name + f"_vco_{pname}"]
+                        <= self._full_rate_lane_max
+                        * high
+                        * config[converter.name + f"_clkout_rate_{pname}"],
+                    )
+                ]
+            )
 
         return config

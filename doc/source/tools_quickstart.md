@@ -201,19 +201,22 @@ After completing the quick start:
 ## Quick Reference
 
 ### Supported Converters
-- ADCs: AD9680, AD9625, AD9208, etc.
-- DACs: AD9144, AD9136, AD9172, etc.
-- MxFEs: AD9081, AD9082, AD9084, etc.
-- Transceivers: ADRV9009, ADRV9002, etc.
+- ADCs: AD9680, AD9695, AD9209
+- DACs: AD9144, AD9152, AD9154, AD9172
+- MxFEs: AD9081, AD9082, AD9084, AD9088
+- Transceivers: AD9371, ADRV9009, ADRV9042, ADRV9371
 
 ### Supported Clock Chips
 - HMC7044 - High-performance jitter attenuator
-- AD9545 - Multi-input clock generator
+- AD9516 - Clock distribution, without its PLL
 - AD9523-1 - Low jitter clock distribution
+- AD9528 - JESD204B clock generator with SYSREF
+- AD9545 - Multi-input clock generator
+- LTC6952 - Clock distribution with a PLL
+- LTC6953 - Clock distribution
 
 ### Supported FPGAs
 - **Xilinx:** 7-series, UltraScale, UltraScale+
-- **Intel (Altera):** Arria, Stratix
 
 ### Common Development Kits
 - ZC706, ZCU102 (Xilinx)

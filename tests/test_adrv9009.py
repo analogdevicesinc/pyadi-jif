@@ -200,8 +200,9 @@ def test_adrv9009_ad9528_quick_config(solver):
 @pytest.mark.parametrize("clock_name", adijif.clocks.supported_parts)
 def test_arb_clock_sources(clock_name, source):
 
-    if clock_name in ["ad9545", "ltc6953"]:
-        pytest.skip(reason="ad9545 or ltc6953 not supported for mode")
+    if clock_name in ["ad9516", "ad9545", "ltc6953"]:
+        # The settings below are those of a PLL behind a VCXO
+        pytest.skip(reason=f"{clock_name} not supported for mode")
 
     if source == "range":
         vcxo = adijif.types.range(
@@ -260,7 +261,14 @@ def test_arb_clock_sources(clock_name, source):
 
     org_v = clocks["dac_sysref"]["rate"]
 
-    clocks["dac_sysref"]["rate"] = int(clocks["dac_sysref"]["rate"] / 2)
+    # Every SYSREF of the AD9528 comes from its one generator, so the two
+    # links have the same rate there
+    halved = ["dac_sysref"]
+    if clock_name == "ad9528":
+        assert clocks["adc_sysref"]["rate"] == org_v
+        halved.append("adc_sysref")
+    for name in halved:
+        clocks[name]["rate"] = int(clocks[name]["rate"] / 2)
 
     sys._model_reset()
 

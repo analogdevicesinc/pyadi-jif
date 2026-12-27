@@ -1,5 +1,77 @@
 # Clock Chip Reference
 
+(adijif-clocks-ad9516)=
+## AD9516
+
+The model is the clock distribution of the chip, from the CLK input to the ten outputs. Set the rate on CLK as the `vcxo`. The on-chip PLL and its VCO aren't modelled, and setting `n2` or `r2` raises an error.
+
+The five channel dividers have two outputs each, so the chip makes five different rates at most. If you know the wiring of your board, name the output of each clock in `outputs`. The solver places the others. GEKKO needs an output for every clock.
+
+```{exec_code}
+:caption_output: "Three clocks, one of them on a known output"
+import adijif
+
+clk = adijif.ad9516(solver="CPLEX")
+clk.outputs = {"SYSREF": "OUT6"}
+clk.set_requested_clocks(1e9, [1e9, 250e6, 7.8125e6], ["DAC", "FPGA", "SYSREF"])
+clk.solve()
+config = clk.get_config()
+print("VCO divider", config["vco_divider"])
+for name, clock in config["output_clocks"].items():
+    print(name, clock["output"], clock["rate"], clock["divider"])
+print("SYSREF", config["d3_1"], "*", config["d3_2"])
+```
+
+The limits are those of the AD9516-1 data sheet:
+
+| Setting | Limit | Default |
+| --- | --- | --- |
+| `clk_max` | CLK | 2.4 GHz |
+| `channel_divider_max` | Input of the channel dividers, which is CLK over the VCO divider | 1.6 GHz |
+| `lvpecl_max` | OUT0 to OUT5 | 1.6 GHz |
+| `lvds_max` | OUT6 to OUT9 | 800 MHz |
+| `cmos_max` | OUT6 to OUT9, where named in `cmos_outputs` | 250 MHz |
+
+Raise a limit only for a board that is known to run past it. The AD9144-FMC-EBZ and AD9154-FMC-EBZ presets do, and their report lists it as a deviation: they have 2 GHz on CLK with the VCO divider bypassed, and on OUT1.
+
+To take the dividers of a board from the register file (`.stp`) of its Linux driver, use `read_register_file`. It also lists the outputs that the file switches on. An output that is off there can be in use, because the driver switches it on when another driver asks for the clock.
+
+### AD9516 diagram
+
+```{exec_code}
+:hide_output: True
+import adijif as jif
+
+clk = jif.ad9516()
+output_clocks = [1000000000, 500000000, 7812500]
+clock_names = ["DAC", "FPGA", "SYSREF"]
+clk.set_requested_clocks(1000000000, output_clocks, clock_names)
+clk.solve()
+clk.get_config()
+image_data = clk.draw()
+with open("ad9516_diagram.svg", "w") as f:
+    f.write(image_data)
+#HIDE:START
+import os, shutil
+if os.path.exists("ad9516_diagram.svg"):
+    shutil.move("ad9516_diagram.svg", "source/devs/ad9516_diagram.svg")
+#HIDE:STOP
+```
+
+```{figure} ad9516_diagram.svg
+---
+name: ad9516_diagram
+width: 80%
+---
+AD9516 clock tree
+```
+
+```{eval-rst}
+.. automodule:: adijif.clocks.ad9516
+   :members:
+   :show-inheritance:
+```
+
 (adijif-clocks-ad9523)=
 ## AD9523
 
@@ -235,6 +307,18 @@ LTC6953 clock tree
 
 ```{eval-rst}
 .. automodule:: adijif.clocks.ltc6953
+   :members:
+   :show-inheritance:
+
+```
+
+(adijif-clocks-fixed)=
+## Fixed clock
+
+For a board that has no clock chip. See [Boards without a clock chip](#fixed-clock).
+
+```{eval-rst}
+.. automodule:: adijif.clocks.fixed
    :members:
    :show-inheritance:
 

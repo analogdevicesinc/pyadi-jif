@@ -25,6 +25,8 @@ ref = {
         "cduc_interpolation": 4,
         "fddc_decimation": 2,
         "fduc_interpolation": 2,
+        # fduc_cduc_summer [1, 2, 0, 0]: FDUC 0 to CDUC 1 and FDUC 1 to CDUC 2
+        "fduc_source": [1, 2, 0, 0, 0, 0, 0, 0],
     },
     "device_clock_Hz": 20000000000,
     "id": "id00_stock_mode",
@@ -33,20 +35,22 @@ ref = {
         "jrx": {
             "F": 1,
             "HD": True,
-            # "K": 256,
+            "CS": 0,
+            "K": 256,
             "L": 8,
             "M": 4,
-            # "N": 16,
+            "N": 16,
             "Np": 16,
             "S": 1,
         },
         "jtx": {
             "F": 1,
             "HD": True,
-            # "K": 256,
+            "CS": 0,
+            "K": 256,
             "L": 8,
             "M": 4,
-            # "N": 16,
+            "N": 16,
             "Np": 16,
             "S": 1,
         },
@@ -323,4 +327,4 @@ def test_ad9680_vck190():
     assert sys.fpga.fpga_family == "Versal"
     assert sys.fpga.transceiver_type == "GTYE5"
     assert sys.fpga.max_serdes_lanes == 12
-    assert sys.fpga.ref_clock_max == 875000000
+    assert sys.fpga.ref_clock_max == 820000000  # DS957

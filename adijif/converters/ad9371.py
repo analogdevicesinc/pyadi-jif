@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, Iterable, List, Optional, Union
 
 from adijif.utils import get_jesd_mode_from_params
 
@@ -11,6 +11,7 @@ from .ad9371_util import (
     AD9371_OBS_MODES,
     AD9371_RX_MODES,
     AD9371_TX_MODES,
+    SYSREF_MAX_HZ,
     ad9371_hs_clock,
     ad9371_jesd_mode_combinations,
     ad9371_link_problems,
@@ -28,7 +29,8 @@ class _ad9371_profile_mixin:
     """Common profile-driven behavior for AD9371 datapaths."""
 
     profile_device_clock = 122_880_000
-    _lmfc_divisor_sysref_available = [*range(1, 65)]
+    _sysref_max_hz = SYSREF_MAX_HZ
+    _sysref_ratios = tuple(range(1, 65))
 
     def _prepare_profile(
         self, data: dict[str, Any], *, direction: str, jesd: dict | None
@@ -91,16 +93,20 @@ class _ad9371_profile_mixin:
 
     def _profile_required_clocks(self) -> List[Dict]:
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_divisor_sysref_available, name="lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisors(),
+                name=self._variable_name("lmfc_divisor_sysref"),
+            )
         self.config["ref_clk"] = self._add_intermediate(
             self.profile_device_clock
         )
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / self.config["lmfc_divisor_sysref"]
-        )
-        return [self.config["ref_clk"], self.config["sysref"]]
+        if self._takes_sysref:
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock
+                / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
+            )
+        return [self.config["ref_clk"], self.config.get("sysref")]
 
 
 class ad9371_rx(_ad9371_profile_mixin, adrv9009_rx):
@@ -199,7 +205,8 @@ class ad9371(adrv9009):
 
     name = "AD9371"
     _nested = ["adc", "obs", "dac"]
-    _lmfc_divisor_sysref_available = [*range(1, 65)]
+    _one_sysref = True
+    _sysref_max_hz = SYSREF_MAX_HZ
 
     def __init__(
         self, model: Union[GEKKO, CpoModel] = None, solver: str = None
@@ -276,6 +283,38 @@ class ad9371(adrv9009):
             "ad9371_tx_sysref",
         ]
 
+    @staticmethod
+    def _common_sysrefs(
+        lmfcs: List[float], divisors: Iterable[int]
+    ) -> List[int]:
+        """List the SYSREF rates that divide every LMFC given.
+
+        Args:
+            lmfcs: LMFC in hertz of each link that takes SYSREF.
+            divisors: Divisors of the lowest LMFC to offer.
+
+        Returns:
+            List[int]: Rates in hertz, highest first.
+
+        Raises:
+            ValueError: No rate divides all of them.
+        """
+        minimum_lmfc = min(lmfcs)
+        possible_sysrefs = []
+        for divisor in divisors:
+            candidate = minimum_lmfc / divisor
+            if candidate != int(candidate):
+                continue
+            candidate = int(candidate)
+            if all(lmfc % candidate == 0 for lmfc in lmfcs):
+                possible_sysrefs.append(candidate)
+        if not possible_sysrefs:
+            raise ValueError(
+                "No common AD9371 SYSREF satisfies all active LMFCs and the"
+                " sysref_ratios that are set"
+            )
+        return possible_sysrefs
+
     def get_required_clocks(self) -> List[Dict]:
         rates = [
             self.adc.sample_clock,
@@ -293,44 +332,46 @@ class ad9371(adrv9009):
             raise AssertionError("AD9371 combined model requires CPLEX")
 
         self.config = {}
-        lmfcs = [
-            self.adc.multiframe_clock,
-            self.obs.multiframe_clock,
-            self.dac.multiframe_clock,
+        # One SYSREF for the links that take one; the LMFC of a link that
+        # takes none does not limit it
+        names = [
+            name for name in self._nested if getattr(self, name)._takes_sysref
         ]
-        minimum_lmfc = min(lmfcs)
-        possible_sysrefs = []
-        for divisor in range(1, 65):
-            candidate = minimum_lmfc / divisor
-            if candidate != int(candidate):
-                continue
-            candidate = int(candidate)
-            if all(lmfc % candidate == 0 for lmfc in lmfcs):
-                possible_sysrefs.append(candidate)
-        if not possible_sysrefs:
-            raise ValueError(
-                "No common AD9371 SYSREF satisfies all active LMFCs"
+        if names:
+            links = [getattr(self, name) for name in names]
+            slowest = min(links, key=lambda link: link.multiframe_clock)
+            ratios = [
+                ratio
+                for ratio in slowest._offered_sysref_ratios()
+                if all(
+                    link._takes_sysref_ratio(
+                        ratio * link.multiframe_clock / slowest.multiframe_clock
+                    )
+                    for link in links
+                )
+            ]
+            shared_sysref = self._convert_input(
+                self._common_sysrefs(
+                    [link.multiframe_clock for link in links], ratios
+                ),
+                name=self._variable_name("shared_sysref"),
             )
-        shared_sysref = self._convert_input(
-            possible_sysrefs, name="shared_sysref"
-        )
-        sysrefs = [shared_sysref, shared_sysref, shared_sysref]
-        self.config["sysref_adc"] = shared_sysref
-        self.config["sysref_obs"] = shared_sysref
-        self.config["sysref_dac"] = shared_sysref
+            for name in names:
+                self.config[f"sysref_{name}"] = shared_sysref
         self.config["ref_clk"] = self._add_intermediate(
             self.profile_device_clock
         )
-        return [self.config["ref_clk"], *sysrefs]
+        return [
+            self.config["ref_clk"],
+            *[self.config.get(f"sysref_{name}") for name in self._nested],
+        ]
 
     def get_config(self, solution: CpoSolveResult = None) -> Dict:
         if solution:
             self._solution = solution
         return {
             "device_clock": self.profile_device_clock,
-            # Linux's AD9371 JESD-FSM flow programs the pulsed AD9528 SYSREF
-            # provider separately from ordinary clock-output dividers.
-            "jesd204_max_sysref_hz": 78_125,
+            "jesd204_max_sysref_hz": self._sysref_max_hz,
         }
 
     def apply_profile_settings(

@@ -16,6 +16,7 @@ CARD_ICONS = {
     "ADF4030 System Designer": "sync",
     "JESD204 Calculator": "calculate",
     "Frequency Planner": "graphic_eq",
+    "Board Presets": "memory",
 }
 
 
@@ -30,6 +31,7 @@ CARD_PAGES = {
     "ADF4030 System Designer": "ADF4030 System Designer",
     "JESD204 Calculator": "Basic JESD204 Calculator",
     "Frequency Planner": "Frequency Planner",
+    "Board Presets": "Board Presets",
 }
 
 # Each tool card is one big button: a transparent st.button stretched over
@@ -222,4 +224,18 @@ class Landing(Page):
             )
             st.text(
                 "Outputs of the tool are per-output capture verdicts, the fitting JESD204 modes and an exportable JSON config of the NCO, decimation and JESD204 settings."
+            )
+
+        with _card(cols2[1], "Board Presets"):
+            st.text(
+                "Board Presets shows evaluation boards in the configuration a Kuiper Linux release ships, and whether the solver reproduces it."
+            )
+            st.text(
+                "To use: \n"
+                "1. Select a board. \n"
+                "2. Select a carrier and a variant. \n"
+                "3. Read the status. A blocked preset lists what is missing."
+            )
+            st.text(
+                "Outputs of the tool are a table of reference values against solved values and, where it can be drawn, a diagram of the system."
             )

@@ -1,10 +1,75 @@
 """Common class for all JIF components."""
 
 import copy
+import math
+from numbers import Real
 from typing import Any, Dict, List, Optional, Union
+
+import numpy as np
 
 from adijif.optimization import Objective
 from adijif.solvers import GEKKO, CpoModel
+
+
+def _freeze_setting(value: Any, selection: bool = False) -> Any:
+    """Copy a setting into a value that can be compared later.
+
+    Lists and dicts are copied, so a later change in place is seen. A dict
+    becomes a set of its entries: neither the order they were added in nor
+    the address of a key has a part in it, so the copy of a frozen dict
+    still equals what the copied setting freezes to. A converter object
+    used as key is compared by identity: another object of the same part
+    is another link.
+
+    Args:
+        value (Any): Value of a setting: a scalar, a list or tuple, or a
+            dict keyed by converter objects.
+        selection (bool): The setting is a selection: one item, or a list
+            of items of which the order says nothing. One item is then
+            frozen as a list of one, and a list in sorted order. A
+            repeated item still counts; None stays None.
+
+    Returns:
+        Any: The scalar itself, nested tuples for a list or tuple, a
+        frozenset of (key, value) pairs for a dict.
+    """
+    if isinstance(value, dict):
+        return frozenset(
+            (key, _freeze_setting(item, selection))
+            for key, item in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        items = tuple(_freeze_setting(item) for item in value)
+        if selection:
+            items = tuple(sorted(items, key=repr))
+        return items
+    if selection and value is not None:
+        return (value,)
+    return value
+
+
+def _given_rate(value: Any, what: str) -> Union[int, float]:
+    """Check a rate that is given and not solved for.
+
+    Args:
+        value (Any): Rate in hertz.
+        what (str): What has the rate, for the error message.
+
+    Returns:
+        Union[int, float]: The rate, an integer for whole hertz.
+
+    Raises:
+        ValueError: The value is no positive number. A rate for the solver
+            to choose (a range or an arb_source) is none either.
+    """
+    if (
+        isinstance(value, (bool, np.bool_))
+        or not isinstance(value, Real)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"{what} takes one rate in hertz, not {value!r}")
+    return int(value) if value == int(value) else float(value)
 
 
 class core:
@@ -15,6 +80,10 @@ class core:
     """
 
     solver = "CPLEX"
+
+    is_a_part = True
+    """False for a stand-in of a clock from outside the board. Lists of
+    parts leave it out."""
 
     @property
     def diagram_theme(self) -> str:
@@ -35,6 +104,7 @@ class core:
         tier: int = 0,
         weight: float = 1.0,
         name: Optional[str] = None,
+        last: bool = False,
     ) -> None:
         """Register an optimization objective for this component.
 
@@ -50,6 +120,8 @@ class core:
             tier: Lexicographic priority. Lower tier = higher priority.
             weight: Within-tier multiplier when summing.
             name: Optional identifier for debugging.
+            last: Comes after every objective without this mark, whatever
+                its tier.
         """
         if name and name in self._disabled_objectives:
             return
@@ -65,6 +137,7 @@ class core:
                         tier=tier,
                         weight=weight,
                         name=item_name,
+                        last=last,
                     )
                 )
         else:
@@ -75,6 +148,7 @@ class core:
                     tier=tier,
                     weight=weight,
                     name=name,
+                    last=last,
                 )
             )
 
@@ -89,7 +163,8 @@ class core:
         Components register their default objectives with stable names
         (e.g. ``"hmc7044.r2_min"``); calling this method causes future
         ``_add_objective`` calls with that name to be ignored. Already-
-        registered objectives are also removed.
+        registered objectives are also removed, and an initialized system
+        solves without them.
 
         Args:
             name: The ``name`` field of the Objective to suppress.

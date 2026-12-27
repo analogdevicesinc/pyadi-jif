@@ -6,8 +6,10 @@ import sys
 import time
 from typing import Any, Optional
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
+import adijif
 from adijif import converters
 
 app_path = (
@@ -20,6 +22,15 @@ app_file_path = app_path / "main.py"
 
 # Add app path to sys.path
 sys.path.append(str(app_path))
+
+
+def _open_app() -> AppTest:
+    """Open the app with a time limit that fits the first drawing of a part.
+
+    The layout engine takes more than two seconds of CPU for the largest
+    parts, against a limit of three in AppTest.
+    """
+    return AppTest.from_file(app_file_path, default_timeout=15).run()
 
 
 # Webui helpers
@@ -109,7 +120,7 @@ def set_item(
 
 def test_jesdmodeselector_page_basic() -> None:
     """Test basic jesd mode selector page loading."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     # Navigate to the JESD Mode Selector page
     sb = at.sidebar
@@ -132,7 +143,7 @@ def test_jesdmodeselector_page_basic() -> None:
 
 def test_jesdmodeselector_all_parts_load() -> None:
     """Test that all supported parts load without errors."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
 
@@ -149,9 +160,59 @@ def test_jesdmodeselector_all_parts_load() -> None:
         assert not at.exception, f"Exception occurred for part {part}"
 
 
+def test_a_diagram_is_drawn_once_per_part_link_and_theme(monkeypatch) -> None:  # noqa: ANN001
+    """A click elsewhere on the page must not draw the diagram again.
+
+    The drawing is a stand-in: an ADRV9042 link has none yet, as it needs a
+    reference clock that the page does not set.
+    """
+    from src.pages.helpers import drawers
+
+    drawn = []
+
+    def note(converter: Any, theme: str) -> str:  # noqa: ANN401
+        drawn.append(
+            (converter.name, getattr(converter, "link_index", None), theme)
+        )
+        return "<svg xmlns='http://www.w3.org/2000/svg'/>"
+
+    monkeypatch.setattr(drawers, "draw_adc", note)
+    drawers.draw_part.clear()
+    at = _open_app()
+    set_item(at.sidebar, "radio", "Select a Tool", "JESD204 Mode Selector")
+    set_item(at, "selectbox", "Select a part", "ad9680")
+    set_item(at, "selectbox", "Units", "MHz")
+    at.run()
+    assert drawn.count(("AD9680", None, "light")) == 1
+
+    set_item(at, "selectbox", "Select a part", "adrv9042_rx")
+    set_item(at, "selectbox", "Hardware framer", 1)
+    links = [link for _, link, _ in drawn if link is not None]
+    assert links == [0, 1]
+
+    drawers.draw_part("ad9680", None, "dark")
+    assert drawn[-1] == ("AD9680", None, "dark")
+    drawers.draw_part.clear()
+
+
+def test_a_diagram_that_failed_is_tried_again(monkeypatch) -> None:  # noqa: ANN001
+    """A missing solver leaves no empty diagram behind."""
+    from src.pages.helpers import drawers
+
+    def fail(converter: Any, theme: str) -> str:  # noqa: ANN401
+        raise RuntimeError("no solver")
+
+    drawers.draw_part.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(drawers, "draw_adc", fail)
+        with pytest.raises(RuntimeError, match="no solver"):
+            drawers.draw_part("ad9680", None, "light")
+    assert "<svg" in drawers.draw_part("ad9680", None, "light")
+
+
 def test_jesdmodeselector_adc_datapath_config() -> None:
     """Test ADC datapath configuration options."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -190,7 +251,7 @@ def test_jesdmodeselector_adc_datapath_config() -> None:
 
 def test_jesdmodeselector_converter_rate_units() -> None:
     """Test converter rate units selection and conversion."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -218,7 +279,7 @@ def test_jesdmodeselector_converter_rate_units() -> None:
 
 def test_jesdmodeselector_derived_settings() -> None:
     """Test that derived settings are displayed."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -244,7 +305,7 @@ def test_jesdmodeselector_derived_settings() -> None:
 
 def test_jesdmodeselector_jesd_modes_display() -> None:
     """Test that JESD modes are displayed correctly."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -278,7 +339,7 @@ def test_jesdmodeselector_jesd_modes_display() -> None:
 
 def test_jesdmodeselector_valid_modes_toggle() -> None:
     """Test toggling between valid and all modes."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -311,7 +372,7 @@ def test_jesdmodeselector_valid_modes_toggle() -> None:
 
 def test_jesdmodeselector_jesd_configuration_multiselect() -> None:
     """Test JESD configuration multiselect options."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -341,7 +402,7 @@ def test_jesdmodeselector_jesd_configuration_multiselect() -> None:
 
 def test_jesdmodeselector_dac_part() -> None:
     """Test DAC part loading (if available)."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -376,7 +437,7 @@ def test_jesdmodeselector_dac_part() -> None:
 
 def test_jesdmodeselector_diagram_adc() -> None:
     """Test that diagram is shown for ADC parts."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -400,7 +461,7 @@ def test_jesdmodeselector_diagram_adc() -> None:
 
 def test_jesdmodeselector_data_editor_present() -> None:
     """Test that JESD modes section is present."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -433,7 +494,7 @@ def test_jesdmodeselector_data_editor_present() -> None:
 
 def test_jesdmodeselector_converter_rate_change() -> None:
     """Test changing converter rate and verify no errors."""
-    at = AppTest.from_file(app_file_path).run()
+    at = _open_app()
 
     sb = at.sidebar
     set_item(sb, "radio", "Select a Tool", "JESD204 Mode Selector")
@@ -465,3 +526,36 @@ def test_jesdmodeselector_converter_rate_change() -> None:
             except Exception:  # noqa: S110
                 pass
             break
+
+
+def test_jesdmodeselector_both_interpolations_of_an_ad9172() -> None:
+    """The page starts with the pair of the part and changes either stage."""
+    at = _open_app()
+    set_item(at.sidebar, "radio", "Select a Tool", "JESD204 Mode Selector")
+    set_item(at, "selectbox", "Select a part", "ad9172")
+    channel = get_item(at, "selectbox", "Channel Interpolation")
+    main = get_item(at, "selectbox", "Main Interpolation")
+    assert (channel.value, main.value) == (4, 8)
+
+    set_item(at, "number_input", "Converter Rate (GHz)", 11.79648)
+    assert at.dataframe[0].value["Value"].tolist() == [368.64]
+    # 11796.48 MHz / 3 / 8
+    set_item(at, "selectbox", "Channel Interpolation", 3)
+    assert at.dataframe[0].value["Value"].tolist() == [491.52]
+    assert not at.exception
+
+
+def test_the_valid_modes_of_an_ad9172_are_those_with_the_pair() -> None:
+    from src.pages.helpers.jesd import get_jesd_controls, get_valid_jesd_modes
+
+    part = adijif.ad9172()
+    _, modes = get_jesd_controls(part)
+    found, _ = get_valid_jesd_modes(part, modes, {})
+    # 4 * 8 goes with modes 0, 1 and 2 too, at 14.7 Gbps. The DAC clock ends
+    # at 11.79 GHz with lanes that fast
+    assert [mode["mode"] for mode in found if mode["Valid"] == "Yes"] == ["4"]
+    # 9 GHz / 32 * 40 bits is 11.25 Gbps
+    part.sample_clock = 9e9 / 32
+    found, _ = get_valid_jesd_modes(part, modes, {})
+    valid = [mode["mode"] for mode in found if mode["Valid"] == "Yes"]
+    assert valid == ["0", "1", "2", "4"]

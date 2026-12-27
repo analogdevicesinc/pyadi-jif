@@ -295,7 +295,8 @@ class ad9545(clock):
                     }
                 )
 
-        return lo.draw()
+        if not system_draw:
+            return lo.draw()
 
     def _setup_solver_constraints(
         self, input_refs: List[int], out_freqs: List[int]

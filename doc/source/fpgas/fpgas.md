@@ -17,6 +17,9 @@ For Xilinx FPGAs both 7000 and UltraScale device types can be parameterized. How
 -   VCU118
 -   ADSY1100
 -   VCK190
+-   VPK180
+
+The table is `adijif.fpgas.carriers.CARRIERS`: each entry holds the transceiver type, speed grade, reference clock range and lane count that `setup_by_dev_kit_name` sets on the FPGA object. `adijif.fpgas.carriers.list_carriers("xilinx")` returns the names. See [Carrier boards](#adijif-fpgas-carriers) in the FPGA reference.
 
 Otherwise to manually configure an FPGA object requires setting the following:
 
@@ -53,41 +56,68 @@ The solver tries to use the CPLL since it is more flexible architecturally. For 
 
 Each transceiver type enforces its serializer line-rate ceiling (max speed
 grade, per the Xilinx family datasheets): GTXE2 12.5, GTHE2 13.1,
-GTHE3/GTHE4 16.375, GTYE3 30.5, and GTYE4/GTYE5/GTYP 32.75 Gb/s. A solve
-whose JESD lane rate exceeds the configured transceiver's ceiling raises
+GTHE3/GTHE4 16.375, GTYE3 30.5, and GTYE4 32.75 Gb/s. The ceiling of a
+[Versal transceiver](#fpgas-versal) follows `speed_grade`, and it has a lowest
+rate as well. A solve whose JESD lane rate is outside these limits raises
 immediately with a descriptive error rather than emitting a configuration
-the GT wizard would reject.
+the GT wizard would reject. `max_lane_rate` and `min_lane_rate` of the FPGA
+object have the two rates.
 
 ### Current known limitations
 
--   When multiple converters are connected to the same FPGA, or RX and TX from the same converter, the solver does not force the clocks to come from a single QTile.
+-   When multiple converters are connected to the same FPGA, or RX and TX from the same converter, the solver doesn't know which links have lanes in one transceiver quad. Name them in `shared_quads`, see [Links in One Quad](#shared-quads).
 
+(fpgas-versal)=
 ## Versal FPGAs
 
-Versal Premium FPGAs (XCVC/XCVP series) use a different PLL architecture from
-previous generations. Instead of CPLL/QPLL, Versal transceivers have:
+Versal devices use a different PLL architecture from previous generations. Instead of CPLL/QPLL, Versal transceivers have:
 
--   **RPLL (Ring PLL)**: VCO range 4.0–8.0 GHz. Simpler design for lower speeds.
+-   **RPLL (Ring PLL)**: VCO range 4.0–8.0 GHz. Simpler design for lower speeds,
+    up to 12.5 Gb/s.
 -   **LCPLL (LC-Tank PLL)**: VCO range 8.0–16.375 GHz. Higher frequency capability
     with an additional LCPLL_CLKOUTRATE (full/half-rate) divider.
 
-Both PLLs support integer and fractional-N dividers. Versal also introduces two
+Both PLLs use whole feedback dividers, and the LCPLL can have a
+[fraction](#xcvr-pll-fractional-n) if you allow it. Versal also introduces two
 transceiver variants:
 
--   **GTYE5**: Standard GTY, max line rate 32.75 Gb/s.
--   **GTYP**: Power-optimized variant, max line rate 58 Gb/s.
+-   **GTYE5**: the GTY, as in the Versal AI Core part of the VCK190
+-   **GTYP**: as in the Versal Premium part of the VPK180
+
+Their lanes run from 1.2 Gb/s up to a rate that depends on the speed grade
+(DS957 and DS959). Both kits have a -2:
+
+| `speed_grade` | GTYE5 | GTYP |
+| --- | --- | --- |
+| -1 | 26.5625 Gb/s | 26.5625 Gb/s |
+| -2 | 28.21 Gb/s | 32 Gb/s |
+| -3 | As a -2, because the data sheet has no -3 | 32.75 Gb/s |
+
+A -1 on its lowest supply voltage ends at 25.78125 Gb/s, which the model doesn't
+check. The LCPLL of a GTYE5 has a further limit: at full rate (`clkout_rate` 1)
+its VCO ends at half the highest lane rate, 14.105 GHz for a -2.
 
 By default the solver selects between RPLL and LCPLL automatically. To force a
-specific PLL use `force_rpll` or `force_lcpll` on the FPGA object:
+specific PLL use `force_rpll` or `force_lcpll` on the FPGA object, or its name in
+`sys_clk_select`:
 
 ```python
 sys.fpga.force_rpll = True   # Force use of Ring PLL
 # or
 sys.fpga.force_lcpll = True  # Force use of LC-Tank PLL
+# or
+sys.fpga.sys_clk_select = "XCVR_LCPLL"  # The same, by name
 ```
 
-The VCK190 evaluation kit (XCVC1902-2VSVA2197E, GTYE5) can be configured via
-`setup_by_dev_kit_name`. Below is a complete example:
+All three also take a dict keyed by the converter object of a link. The ADI HDL
+designs for Versal use the LCPLL. The receive and the transmit link of a design
+share the PLLs of a quad, see [Links in One Quad](#shared-quads).
+
+The evaluation kits VCK190 (XCVC1902-2VSVA2197E, GTYE5) and VPK180
+(xcvp1802-lsvc4072-2MP-e-S, GTYP) can be configured via `setup_by_dev_kit_name`.
+The VPK180 has eight lanes there, as in the ADI HDL designs. Both take a transceiver
+reference of 60 to 820 MHz. The [board presets](#board-versal) have complete boards
+for both. Below is a complete example:
 
 ```{exec_code}
 :caption_output: "VCK190 + AD9680 output"
@@ -108,7 +138,7 @@ For architecture details see [AM002 Versal GTY Transceivers](https://docs.amd.co
 
 ## Intel FPGAs
 
-None supported yet.
+**pyadi-jif** has no model of an Intel transceiver. A system needs one of the Xilinx FPGA models above. You can still solve a clock chip on its own, without an FPGA.
 
 ## Example usage
 

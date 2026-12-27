@@ -34,7 +34,9 @@ def test_pll_setters_copy_mutable_selections(name, attribute, selection):
     assert getattr(pll, attribute) == expected
 
 
-@pytest.mark.parametrize("name", ["adf4030", "adf4371", "adf4382"])
+@pytest.mark.parametrize(
+    "name", ["adf4030", "adf4371", "adf4382", "external_clock"]
+)
 def test_pll_instances_isolate_private_mutable_defaults(name):
     """Each PLL instance must own its mutable runtime defaults."""
     pll_type = get_component_class("pll", name)

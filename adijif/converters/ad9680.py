@@ -3,6 +3,7 @@
 from typing import Any, Dict, List, Union
 
 from adijif.converters.ad9680_bf import ad9680_bf
+from adijif.converters.converter import _ConverterClockLimit
 
 from ..solvers import CpoSolveResult  # noqa: I202
 from .ad9680_draw import ad9680_draw  # noqa: I202
@@ -87,11 +88,23 @@ class ad9680(ad9680_draw, ad9680_bf):
     converter_clock_max = 1.25e9
     bit_clock_min_available = {"jesd204b": 3.125e9}
     bit_clock_max_available = {"jesd204b": 12.5e9}
-    sample_clock_min = 300e6
-    sample_clock_max = 1250e6
+    # The data sheet limits the ADC clock and the lane rate, not the rate
+    # between the two
+    sample_clock_min = _ConverterClockLimit("min")
+    sample_clock_max = _ConverterClockLimit("max")
     decimation_available = [1, 2, 4, 8, 16]
     _decimation = 1
-    _lmfc_sys_divisor = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    _sysref_ratios = tuple(n * n for n in range(1, 11))
+
+    _model_settings = (
+        "decimation",
+        "sample_clock",
+        *("M", "L", "S", "K", "Np"),
+    )
+
+    # What a new object starts with
+    _default_mode = str(0x88)
+    _default_sample_clock = 1e9
 
     quick_configuration_modes = {"jesd204b": quick_configuration_modes}
 
@@ -108,18 +121,18 @@ class ad9680(ad9680_draw, ad9680_bf):
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
-        """Initialize AD9680 class.
+        """Initialize the ADC with a default mode and sample clock.
 
-        Objects will default to mode 0x88 with 1e9 sample_clock.
+        An AD9680 has mode 0x88 with 1e9 sample_clock.
 
         Args:
             *args (Any): Pass through arguments
             **kwargs (Any): Pass through keyword arguments
         """
         # Set default mode
-        self.set_quick_configuration_mode(str(0x88))
+        self.set_quick_configuration_mode(self._default_mode)
         self.K = 32
-        self.sample_clock = 1e9
+        self.sample_clock = self._default_sample_clock
         super().__init__(*args, **kwargs)
         self._init_diagram()
 
@@ -171,12 +184,12 @@ class ad9680(ad9680_draw, ad9680_bf):
         Returns:
             List[str]: List of strings of clock names in order
         """
-        return ["AD9680_ref_clk", "AD9680_sysref"]
+        return [f"{self.name}_ref_clk", f"{self.name}_sysref"]
 
     def get_required_clocks(self) -> List:
         """Generate list required clocks.
 
-        For AD9680 this will contain [converter clock, sysref requirement SOS]
+        This will contain [converter clock, sysref requirement SOS]
 
         Returns:
             List: List of solver variables, equations, and constants
@@ -189,21 +202,26 @@ class ad9680(ad9680_draw, ad9680_bf):
         # self.config = {"sysref": self.model.sos1(possible_sysrefs)}
 
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_sys_divisor,
-            default=self._lmfc_sys_divisor[-1],
-            name="AD9680_lmfc_divisor_sysref",
-        )
+        if self._takes_sysref:
+            divisors = self._lmfc_divisors()
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                divisors,
+                # Where GEKKO starts
+                default=min(10, divisors[-1]),
+                name=self._variable_name(
+                    f"{type(self).name}_lmfc_divisor_sysref"
+                ),
+            )
 
-        self.config["lmfc_divisor_sysref_squared"] = self._add_intermediate(
-            self.config["lmfc_divisor_sysref"]
-            * self.config["lmfc_divisor_sysref"]
-        )
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / self.config["lmfc_divisor_sysref_squared"]
-        )
+            self.config["lmfc_divisor_sysref_squared"] = self._add_intermediate(
+                self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
+            )
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock
+                / self.config["lmfc_divisor_sysref_squared"]
+            )
 
         # Objectives
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
 
-        return [self.converter_clock, self.config["sysref"]]
+        return [self.converter_clock, self.config.get("sysref")]

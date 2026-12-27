@@ -46,8 +46,18 @@ semantic clock requirements:
 - `ad9680.fpga-ref`
 - `ad9680.fpga-link`
 
-Each clock has a solved rate and divider, but no `output_index` or `dt_label`.
-Those values depend on the carrier and FPGA design, not the solver.
+A link with [sysref_source](#converters-sysref-source) set to `"none"` or
+`"fabric"` has no `sysref` requirement. For `"fabric"` the `fpga_config` of the
+link has `sysref_rate` and `sysref_period`.
+
+The `source` of a clock is the chip that makes it. A clock from outside, of a
+[`fixed_clock`](#fixed-clock) or an [`external_clock`](#external-converter-clock),
+has the name of that source and no divider.
+
+Each clock has a solved rate and channel divider, but no `output_index` or `dt_label`.
+Those values depend on the carrier and FPGA design, not the solver. The
+divider of a SYSREF from the generator of an AD9528 is `null`: the generator has
+a K divider of its own, and the output has no channel divider.
 
 The output begins with:
 
@@ -84,9 +94,53 @@ The producer and consumer both enforce contract version 1.0. Unsupported
 versions, inconsistent JESD transport/lane rates, duplicate IDs, fractional
 hertz, and non-JSON solver objects fail before a device tree can be changed.
 
+SYSREF is the exception for fractional hertz. It divides the LMFC or LEMC of the
+link, and that often isn't a whole number of hertz: 4882812.5 Hz for an AD9084
+in mode 47 at 1.25 GSPS. If a channel divider makes SYSREF, `rate_hz` is the
+nearest whole number. The export then gives a `UserWarning` with both rates, and
+the solved one is in `exact_rate_hz` of the `metadata`, by the ID of the clock:
+
+```json
+{
+  "metadata": {
+    "exact_rate_hz": {
+      "ad9084-rx.sysref": 1085069.4444444445
+    },
+    "solver": "CPLEX"
+  }
+}
+```
+
+The `divider` is that of the clock chip, and exact. It divides the VCO of the
+chip, which the contract doesn't have. `rate_hz` times `divider` isn't that VCO
+for a rounded clock: 1085069 × 2304 is 2499998976 Hz, and the VCO is at 2.5 GHz.
+Take it from another clock of the same `source`, such as an `fpga-ref` of
+312500000 Hz with a divider of 8. A rounded rate doesn't divide the LMFC or LEMC
+either.
+
+If the LMFC or LEMC is a whole number of hertz, ask for a whole SYSREF to avoid
+the rounding. For an AD9084 in mode 47 at 2.5 GSPS:
+
+```python
+clocks = system.initialize()
+clocks.constrain("AD9084_RX_sysref", equal_to=9765625, persistent=True)
+```
+
+The generator of an AD9528 has no channel divider that says the rate. A
+fractional rate from it is still an error, which names `clock.sysref` and
+`clock.sysref_from`, the settings that can give another rate.
+
+An output with SYSREF for the FPGA ([`fpga.request_sysref`](#request-sysref)) has
+the ID `<converter>.fpga-sysref`, the FPGA as its sink, and the role `other`:
+version 1.0 has no role of its own for it.
+
 ## Current topology support
 
 `system.export_config()` initially supports one non-nested ADC or DAC converter.
 Nested transceivers and MxFE systems require an explicit follow-up extension so
 their multiple links retain stable identities rather than relying on computed
 dictionary key parsing.
+
+The contract has one set of JESD parameters per link and one sink per clock. It
+can't describe several chips on one FPGA link, so the export raises a
+`ValueError` for a solution with `instances` above 1.

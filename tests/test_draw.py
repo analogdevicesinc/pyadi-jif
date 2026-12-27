@@ -8,16 +8,20 @@ import adijif as jif
     "conv",
     [
         "ad9680",
+        "ad9695",
         "adrv9009_rx",
         "adrv9009_tx",
         "ad9081_rx",
         "ad9081_tx",
         "ad9144",
         "ad9152",
+        "ad9154",
+        "ad9172",
         "ad9084_rx",
         "ad9088_rx",
         "ad9082_rx",
         "ad9082_tx",
+        "ad9209_rx",
     ],
 )
 def test_converters(conv):
@@ -500,6 +504,22 @@ def test_ltc6953_draw():
     assert "ADC" in image_data
     assert "FPGA" in image_data
     assert "SYSREF" in image_data
+
+
+@pytest.mark.drawing
+def test_ad9516_draw():
+    """Test AD9516 drawing with the output of every clock."""
+    clk = jif.ad9516()
+    clk.set_requested_clocks(
+        1_000_000_000,
+        [1000000000, 500000000, 7812500],
+        ["ADC", "FPGA", "SYSREF"],
+    )
+    clk.solve()
+    clk.get_config()
+    image_data = clk.draw()
+    for text in ("AD9516", "ADC", "FPGA", "SYSREF"):
+        assert text in image_data
 
 
 @pytest.mark.drawing

@@ -161,7 +161,9 @@ class ad9523_1(ad9523_1_bf):
             solution (CpoSolveResult): CPlex solution. Only needed for CPlex solver
 
         Returns:
-            Dict: Dictionary of clocking rates and dividers for configuration
+            Dict: Dictionary of clocking rates and dividers for configuration.
+                ``vco`` is the PLL2 VCO rate and ``m1_out`` the rate after
+                the M1 VCO divider, which the channel dividers divide down.
 
         Raises:
             Exception: If solver is not called first
@@ -198,14 +200,19 @@ class ad9523_1(ad9523_1_bf):
             )  # pytype: disable=attribute-error
         vcxo = config["vcxo"]
 
-        clk = vcxo / config["r2"] * config["n2"] / config["m1"]
+        # PLL2 VCO, the rate the vco_min/vco_max limits apply to
+        vco = vcxo / config["r2"] * config["n2"]
+        # M1 divider output feeding the channel dividers (device tree
+        # adi,pll2-m1-freq)
+        clk = vco / config["m1"]
         output_cfg = {}
         for i, div in enumerate(self.config["out_dividers"]):
             div = self._get_val(div)
             rate = clk / div
             output_cfg[self._clk_names[i]] = {"rate": rate, "divider": div}
         config["output_clocks"] = output_cfg
-        config["vco"] = clk
+        config["vco"] = vco
+        config["m1_out"] = clk
         config["part"] = "AD9523-1"
 
         return self._cache_config(config)

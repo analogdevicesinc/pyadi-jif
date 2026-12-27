@@ -176,3 +176,24 @@ def test_adrv9371_quick_modes_have_integral_jesd_framing(factory):
             assert F == int(F) and F >= 1, (
                 f"{factory.__name__} {jesd_class} mode {mode} has invalid F={F}"
             )
+
+
+@pytest.mark.parametrize("sysref, n", [(7.68e6, 1), (120e3, 64), (60e3, 128)])
+def test_the_combined_model_takes_the_sysref_the_driver_halves_to(sysref, n):
+    # LMFC 245.76 MHz / 32 = 7.68 MHz on both links. The Linux driver halves
+    # it until it is at most 78.125 kHz, the limit of the device trees.
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9371", "ad9528", "xilinx", 122.88e6)
+    part = system.converter
+    for link, ratio in ((part.adc, "decimation"), (part.dac, "interpolation")):
+        link.sample_clock = 245.76e6
+        setattr(link, ratio, 4)
+        link.set_quick_configuration_mode("3", "jesd204b")
+        assert link.multiframe_clock == 7.68e6
+    _, rx, tx = part.get_required_clocks()
+    part.model.add_constraint(rx == sysref)
+    part.model.add_constraint(tx == sysref)
+    solution = part.model.solve(LogVerbosity="Quiet")
+    assert solution.get_solve_status() in ("Feasible", "Optimal")
+    assert solution["adc_lmfc_divisor_sysref"] == n
+    assert solution["dac_lmfc_divisor_sysref"] == n

@@ -114,4 +114,6 @@ def test_ad9152_solve_should_determine_ref_clk():
     assert "ref_div_factor" in config
     assert "BCount" in config
     assert "lo_div_mode" in config
-    assert config["lo_div_mode"] == 2.0  # log2(4) = 2
+    # Register 0x08B: 1 for a DAC clock of 2 GHz, a VCO of 2 GHz * 2^(1 + 1)
+    assert config["lo_div_mode"] == 1
+    assert config["interpolation"] == 4

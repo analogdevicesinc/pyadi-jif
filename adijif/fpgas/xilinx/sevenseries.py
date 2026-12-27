@@ -209,7 +209,8 @@ class CPLL(PLLCommon):
         )
         # Check
         assert (
-            pll_config["vco"] * 2 / pll_config["d"] == converter.bit_clock  # type: ignore # noqa: B950
+            abs(pll_config["vco"] * 2 / pll_config["d"] - converter.bit_clock)  # type: ignore # noqa: B950
+            < 1
         ), "Invalid CPLL lane rate"
 
         return pll_config
@@ -292,6 +293,8 @@ class CPLL(PLLCommon):
 
 class QPLL(PLLCommon):
     """QPLL for 7 series FPGAs."""
+
+    shared_in_a_quad = ("m", "n")
 
     M_available = [1, 2, 3, 4]
     _M = [1, 2, 3, 4]
@@ -533,7 +536,7 @@ class QPLL(PLLCommon):
         pll_clk_out = fpga_ref * pll_config["n"] / (pll_config["m"] * 2)
         # Check
         assert (
-            pll_clk_out * 2 / pll_config["d"] == converter.bit_clock  # type: ignore # noqa: B950
+            abs(pll_clk_out * 2 / pll_config["d"] - converter.bit_clock) < 1  # type: ignore # noqa: B950
         ), (
             f"Invalid QPLL lane rate {pll_config['vco'] * 2 / pll_config['d']} "
             + f"!= {converter.bit_clock}"
