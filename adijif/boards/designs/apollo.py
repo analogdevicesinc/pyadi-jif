@@ -41,10 +41,18 @@ _COARSE = [True, True, False, False]
 _FDDC = [True, False, True, False] + [False] * 4
 _FDUC = [True, True] + [False] * 6
 
-# Coarse path, from 1, that a fine transmit path adds to. The first two are
-# those of the profiles (fduc_cduc_summer); the others are off and have the
-# value the model starts with.
+# The crossbars, the same in both profiles. Paths count from 1.
+# Coarse path that feeds each fine receive path (mux2_fddc_input_sel)
+_FDDC_SOURCE = [1, 1, 2, 2, 3, 3, 4, 4]
+
+# Coarse path that a fine transmit path adds to. The first two are those of
+# the profiles (fduc_cduc_summer); the others are off and have the value the
+# model starts with.
 _FDUC_SOURCE = [1, 2, 2, 2, 3, 3, 4, 4]
+
+# Coarse paths that feed each DAC: path n on DAC n (mux1_sel, mux0_sel). The
+# DACs of side B take nothing from side A.
+_CDUC_SOURCES = [[1], [2], [], []]
 
 
 def _variant(
@@ -81,6 +89,7 @@ def _variant(
                     "cddc_decimations": [4] * 4,
                     "fddc_enabled": _FDDC,
                     "fddc_decimations": [fine] * 8,
+                    "fddc_source": _FDDC_SOURCE,
                 },
                 **framing,
                 **_VERSAL,
@@ -93,6 +102,7 @@ def _variant(
                 datapath={
                     "cduc_enabled": _COARSE,
                     "cduc_interpolation": 4,
+                    "cduc_sources": _CDUC_SOURCES,
                     "fduc_enabled": _FDUC,
                     "fduc_interpolation": fine,
                     "fduc_source": _FDUC_SOURCE,

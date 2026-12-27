@@ -101,6 +101,33 @@ def check_the_apollo_clock_tree():
         }
 
 
+def check_the_apollo_crossbars():
+    # Paths count from 1 and DACs from 0. The profiles have, for each side:
+    # mux2_fddc_input_sel [0, 0, 4, 4], the coarse path of a fine one;
+    # fduc_cduc_summer [1, 2, 0, 0], a mask of fine paths by coarse path;
+    # mux1_sel 0 and mux0_sel [0, 1, ...], coarse path n on DAC n
+    for boot_dir in _TREES:
+        preset = boards.from_kuiper(boot_dir)
+        rx, tx = preset.reference.links
+        fine, coarse = rx.converter["fddc.source"], tx.converter["cduc.sources"]
+        assert fine.value == (1, 1, 2, 2, 3, 3, 4, 4)
+        assert coarse.value == ((1,), (2,), (), ())
+        assert fine.source == coarse.source == "profile"
+        # The design states them too, and nothing is left to the model
+        rx, tx = (dict(link.datapath) for link in preset.design.links)
+        assert list(rx["fddc_source"]) == [1, 1, 2, 2, 3, 3, 4, 4]
+        assert [list(paths) for paths in tx["cduc_sources"]] == [
+            [1],
+            [2],
+            [],
+            [],
+        ]
+        assert list(tx["fduc_source"])[:2] == [1, 2]
+        # Every coarse path that is on feeds a DAC, and no other one does
+        on = {n + 1 for n, on in enumerate(tx["cduc_enabled"]) if on}
+        assert {n for paths in tx["cduc_sources"] for n in paths} == on
+
+
 def check_the_apollo_profiles():
     # L, F, K, sample rate, fine factor and quick_mode_id of each profile
     for boot_dir, L, F, K, rate, fine, mode in (
