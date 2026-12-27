@@ -860,8 +860,7 @@ class ad9516(clock):
         """Define necessary clocks to be generated in model.
 
         Args:
-            vcxo (int, float, range, arb_source): Rate on the CLK input in
-                hertz
+            vcxo (int, float, range, arb_source): Rate on the CLK input
             out_freqs (List[int, float]): Rates of the clocks in hertz
             clk_names (List[str]): Names of the clocks
 
