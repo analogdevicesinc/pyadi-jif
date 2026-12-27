@@ -659,8 +659,7 @@ class ad9528(ad9528_bf):
 
         Raises:
             Exception: If len(out_freqs) != len(clk_names)
-            ValueError: ``sysref`` is set and ``sysref_from`` is
-                ``channel_divider``
+            ValueError: If sysref is set and sysref_from is channel_divider
         """
         self._last_config = None
         if len(clk_names) != len(out_freqs):
