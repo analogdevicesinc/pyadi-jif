@@ -832,17 +832,21 @@ class _Problem:
             if self.request.fpga:
                 upper = min(upper, self.request.fpga.max_lane_rate_hz)
                 lower = max(lower, self.request.fpga.min_lane_rate_hz)
-            minimum_rate = float(conv.sample_clock_min)
-            if plan.part == "AD9680":
-                minimum_rate = (
-                    float(conv.converter_clock_min) / self.settings["rx.factor"]
-                )
+            low, high = (
+                float(conv.sample_clock_min),
+                float(conv.sample_clock_max),
+            )
+            if adapter.topology == "adc":
+                # Limits of the ADC clock over the decimation, which is that
+                # of the plan here and not that of the model
+                low = low * conv.decimation / self.settings["rx.factor"]
+                high = high * conv.decimation / self.settings["rx.factor"]
             valid = [
                 count == cfg["M"],
                 lane >= lower,
                 lane <= upper,
-                rate >= minimum_rate,
-                rate <= float(conv.sample_clock_max),
+                rate >= low,
+                rate <= high,
             ]
             # Existing converter validators check allowed overall factors for
             # legacy MxFE mode tables; encode this before candidate validation.

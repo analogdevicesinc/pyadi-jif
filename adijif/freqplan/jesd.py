@@ -436,11 +436,6 @@ def solve_link(
         conv.decimation = plan.datapath.factor
     else:
         conv.interpolation = plan.datapath.factor
-    if req.part == "AD9680":
-        # AD9680.sample_clock_min describes the ADC minimum in this older
-        # model; the framer can run below 300 MSPS when DDCs are enabled.
-        # ADC's base class independently validates fs * decimation.
-        conv.sample_clock_min = conv.converter_clock_min / conv.decimation
     modes = [_check(conv, jc, mode, cfg, req, fpga) for jc, mode, cfg in rows]
     problem = datapath_rate_problem(plan, req.direction)
     if problem:
@@ -521,8 +516,8 @@ def _datapath_without(datapath: Any, dropped: tuple[str, ...]) -> Any:
 def _lane_rate_problem(conv: Any, jesd_class: str, lane: float) -> str | None:
     """The converter's lane-rate limit for this JESD204 class, if broken.
 
-    Checked before ``validate_config``, whose generic check names the
-    wrong class for 204B modes.
+    Checked before ``validate_config``, to give the reason in the words of
+    the mode table.
 
     Args:
         conv: Converter model with the mode applied.

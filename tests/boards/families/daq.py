@@ -7,8 +7,6 @@ each link is the one the carrier's device tree selects.
 
 from fractions import Fraction
 
-import pytest
-
 from adijif import boards
 
 _DAQ2_COMMON = {
@@ -132,6 +130,59 @@ SPOT_CHECKS = {
         "clock.output_clocks.zcu102_AD9680_device_clk.rate": 250e6,
         "clock.output_clocks.zcu102_AD9144_device_clk.rate": 250e6,
     },
+    # The clock chip is that of the full-rate entry. The AD9680 gives M 4 at
+    # 1 GSPS over 4 and the AD9144 takes M 4 at 1 GSPS over 2: 20 bits on
+    # each lane per sample
+    "zynqmp-zcu102-rev10-fmcdaq2_m4_l4": {
+        **{
+            key: value
+            for key, value in _DAQ2_COMMON.items()
+            if key.startswith("clock.")
+        },
+        "converter_AD9680.decimation": 4,
+        "converter_AD9144.interpolation": 2,
+        **{
+            f"jesd_{part}.{key}": value
+            for part, rate, cs in (("AD9680", 250e6, 2), ("AD9144", 500e6, 0))
+            for key, value in {
+                "sample_clock": rate,
+                "converter_clock": 1e9,
+                "bit_clock": 20 * rate,
+                # S 1 and K 32. SYSREF is this, and half of this
+                "multiframe_clock": rate / 32,
+                "M": 4,
+                "L": 4,
+                "F": 2,
+                "S": 1,
+                "K": 32,
+                "Np": 16,
+                "CS": cs,
+                "HD": 0,
+            }.items()
+        },
+        "clock.output_clocks.zcu102_AD9680_ref_clk.divider": 2,
+        "clock.output_clocks.zcu102_AD9680_ref_clk.rate": 500e6,
+        "clock.output_clocks.zcu102_AD9144_ref_clk.divider": 2,
+        "clock.output_clocks.zcu102_AD9144_ref_clk.rate": 500e6,
+        # Lane rate / 40
+        "clock.output_clocks.zcu102_AD9680_device_clk.rate": 125e6,
+        "clock.output_clocks.zcu102_AD9144_device_clk.rate": 250e6,
+        "fpga_AD9680.sys_clk_select": "XCVR_CPLL",
+        "fpga_AD9680.out_clk_select": "XCVR_PROGDIV_CLK",
+        # 500 MHz * 5 * 1, twice that per lane (xilinx_transceiver.c:397-417)
+        "fpga_AD9680.n1": 5,
+        "fpga_AD9680.n2": 1,
+        "fpga_AD9680.m": 1,
+        "fpga_AD9680.d": 1,
+        "fpga_AD9680.vco": 2.5e9,
+        "fpga_AD9144.sys_clk_select": "XCVR_QPLL0",
+        "fpga_AD9144.out_clk_select": "XCVR_PROGDIV_CLK",
+        "fpga_AD9144.clkout_rate": 2,
+        "fpga_AD9144.n": 20,
+        "fpga_AD9144.m": 1,
+        "fpga_AD9144.d": 1,
+        "fpga_AD9144.vco": 10e9,
+    },
     "zynq-zc706-adv7511-fmcdaq2": {
         **_DAQ2_COMMON,
         "clock.output_clocks.zc706_AD9680_ref_clk.divider": 2,
@@ -201,15 +252,12 @@ def check_daq2_is_ready():
         assert preset.reference is boards.reference("daq2", carrier)
 
 
-def check_daq2_m4_l4_waits_for_its_rates():
+def check_daq2_m4_l4_is_ready():
     preset = boards.get_preset("daq2", "zcu102", "m4_l4")
-    assert preset.status == "blocked"
-    (blocker,) = preset.blockers
-    assert "250 MSPS" in blocker and "300 MSPS" in blocker
-    with pytest.raises(boards.BoardNotBuildable) as info:
-        boards.build("daq2", "zcu102", "m4_l4")
-    assert info.value.name == "daq2/zcu102/m4_l4"
-    assert any("250 MSPS" in text for text in info.value.blockers)
+    assert (preset.status, preset.blockers) == ("ready", ())
+    # Nothing is taken out of the comparison to get there
+    assert not preset.reference.waived
+    assert not preset.reference.not_modelled
 
 
 def _outputs(reference):

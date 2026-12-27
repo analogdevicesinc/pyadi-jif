@@ -3,6 +3,7 @@
 from typing import Any, Dict, List, Union
 
 from adijif.converters.ad9680_bf import ad9680_bf
+from adijif.converters.adc import _ConverterClockLimit
 
 from ..solvers import CpoSolveResult  # noqa: I202
 from .ad9680_draw import ad9680_draw  # noqa: I202
@@ -87,8 +88,10 @@ class ad9680(ad9680_draw, ad9680_bf):
     converter_clock_max = 1.25e9
     bit_clock_min_available = {"jesd204b": 3.125e9}
     bit_clock_max_available = {"jesd204b": 12.5e9}
-    sample_clock_min = 300e6
-    sample_clock_max = 1250e6
+    # The data sheet limits the ADC clock and the lane rate, not the rate
+    # between the two
+    sample_clock_min = _ConverterClockLimit("min")
+    sample_clock_max = _ConverterClockLimit("max")
     decimation_available = [1, 2, 4, 8, 16]
     _decimation = 1
     _lmfc_sys_divisor = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]

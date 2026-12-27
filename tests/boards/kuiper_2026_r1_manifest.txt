@@ -34,7 +34,7 @@ zynq    zc706   ad9172_fmc    zynq-zc706-adv7511-ad9172-fmc-ebz         blocked
 
 # family: daq
 zynqmp  zcu102  daq2        zynqmp-zcu102-rev10-fmcdaq2        ready
-zynqmp  zcu102  daq2_m4_l4  zynqmp-zcu102-rev10-fmcdaq2_m4_l4  blocked
+zynqmp  zcu102  daq2_m4_l4  zynqmp-zcu102-rev10-fmcdaq2_m4_l4  ready
 zynq    zc706   daq2        zynq-zc706-adv7511-fmcdaq2         ready
 zynqmp  zcu102  daq3        zynqmp-zcu102-rev10-fmcdaq3        ready
 zynq    zc706   daq3        zynq-zc706-adv7511-fmcdaq3-revC    ready

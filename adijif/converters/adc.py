@@ -1,10 +1,36 @@
 """Converter base meta class for all converter clocking models."""
 
 from abc import ABCMeta, abstractmethod
-from typing import List, Union
+from typing import Any, List, Optional, Union
 
 from adijif.converters.converter import converter
 from adijif.gekko_trans import _exceeds
+
+
+class _ConverterClockLimit:
+    """A limit of the ADC clock, as a limit of the sample rate of the link.
+
+    The rate of the link is the ADC clock over the decimation. Data sheets
+    limit the first, so ``sample_clock_min = _ConverterClockLimit("min")``
+    follows ``converter_clock_min`` and the decimation in use. Read from the
+    class it is the limit of the ADC clock itself. An object can still be
+    given a number of its own.
+    """
+
+    def __init__(self, which: str) -> None:
+        """Take a limit of the ADC clock.
+
+        Args:
+            which (str): ``"min"`` or ``"max"``.
+        """
+        self._limit = f"converter_clock_{which}"
+
+    def __get__(
+        self, part: Optional["adc"], owner: Optional[type] = None
+    ) -> Any:  # noqa: ANN401
+        if part is None:
+            return getattr(owner, self._limit)
+        return getattr(part, self._limit) / part.decimation
 
 
 class adc(converter, metaclass=ABCMeta):

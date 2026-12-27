@@ -1085,12 +1085,6 @@ _DAQ3_ZC706 = _daq3_reference(
     ),
 )
 
-_AD9680_MIN = (
-    "the AD9680 model rejects the 250 MSPS output rate of this entry: it"
-    " applies the 300 MSPS minimum of the converter clock to the decimated"
-    " rate ('sample clock too slow for device')"
-)
-
 
 def _entry(
     arch: str,
@@ -1100,7 +1094,6 @@ def _entry(
     board: str,
     variant: str = "default",
     reference: Reference | None = None,
-    blockers: tuple[str, ...] = (),
 ) -> KuiperEntry:
     """Entry of this family; the Kuiper and adijif carrier names agree.
 
@@ -1112,7 +1105,6 @@ def _entry(
         board: Board name.
         variant: Variant name.
         reference: Expected values, when entered.
-        blockers: What stops adijif from reproducing the entry.
 
     Returns:
         KuiperEntry: The entry.
@@ -1127,7 +1119,6 @@ def _entry(
         carrier,
         variant,
         reference,
-        blockers,
     )
 
 
@@ -1148,7 +1139,6 @@ ENTRIES = (
         "daq2",
         "m4_l4",
         reference=_DAQ2_M4_L4,
-        blockers=(_AD9680_MIN,),
     ),
     _entry(
         "zynq",

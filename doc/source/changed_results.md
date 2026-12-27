@@ -1,6 +1,6 @@
 # Changed results
 
-A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, lane rates, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.
+A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, lane rates, the AD9680, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.
 
 ## Transceiver PLLs
 
@@ -24,6 +24,11 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 - **Parts with JESD204C**: a rate from the limit of the part up to 32 Gbps now stops at this check. The limits are 15.5 Gbps with JESD204B and 24.75 Gbps with JESD204C for the AD9081, AD9082, and AD9209, and 20 Gbps and 28.21 Gbps for the AD9084 and AD9088. `validate_config` refused such a rate before with an `AssertionError` that says `bit clock too fast for device`. It now raises an `Exception` that says `too high for JESD204C` and gives the limit. `get_jesd_config` had no error for it and now has.
 - **Parts with JESD204B alone**: none of the parts that adijif had takes more than 12.5 Gbps, so none accepts a rate that it refused before. The result of a rate search is the same for every part: a search always used the limit of the part.
 - **Rates at a limit**: a lane rate, sample rate, or converter clock that float arithmetic puts a step past a limit is at the limit. It was refused.
+
+## AD9680
+
+- **Decimated links**: the ADC clock has a lowest rate of 300 MSPS and a highest of 1250 MSPS, and the sample rate of the link has both over the decimation. The 300 MSPS were applied to the sample rate itself, so that a link at 250 MSPS with a decimation of 4 was refused as `sample clock too slow for device`.
+- **Rate searches**: with a decimation of more than 1, a search for the lowest rate returns a lower sample rate than before. A search for the highest sample rate stays at an ADC clock the part has: 312.5 MSPS with a decimation of 4, where it returned up to 625 MSPS. A script that sets `sample_clock_min` itself can leave that out.
 
 ## AD9081 and AD9082
 
