@@ -573,6 +573,18 @@ def _is_jesd_key(key: str) -> bool:
     return key.partition(".")[2].startswith("jesd.")
 
 
+def _is_limit_key(key: str) -> bool:
+    """Tell whether the key of a deviation is that of a lowest lane rate.
+
+    Args:
+        key: Key of the deviation.
+
+    Returns:
+        bool: True for ``<link>.bit_clock_min``.
+    """
+    return key.partition(".")[2] == "bit_clock_min"
+
+
 FRAMING = ("M", "L", "F", "S", "Np")
 """JESD parameters the high density bit of a mode follows from."""
 
@@ -1015,8 +1027,59 @@ def _apply_attr_key(
     else:
         raise ValueError(
             f"Setting {key!r} is not clock.<attr>, pll.<name>.<attr>,"
-            " fpga.<attr> or <link>.jesd.HD"
+            " fpga.<attr>, <link>.jesd.HD or <link>.bit_clock_min"
         )
+
+
+def _limit_deviations(design: Variant) -> dict[str, Any]:
+    """Lowest lane rate of the links that run below that of their part.
+
+    Args:
+        design: The design.
+
+    Returns:
+        dict[str, Any]: Lane rate in bits per second by link name.
+
+    Raises:
+        ValueError: The deviation names no link.
+    """
+    links = [link.name for link in design.links]
+    found = {}
+    for item in design.deviations:
+        if not _is_limit_key(item.key):
+            continue
+        name = item.key.partition(".")[0]
+        if name not in links:
+            raise ValueError(
+                f"Deviation {item.key!r} names no link."
+                f" Links: {', '.join(links)}"
+            )
+        found[name] = item.value
+    return found
+
+
+def _lower_the_limit(obj: Any, designed: LinkSetup, value: Any) -> None:
+    """Let a link run below the lowest lane rate of its part.
+
+    The limit is that of the JESD class of the design. Another class, from
+    an override, keeps its own.
+
+    Args:
+        obj: Converter object of the link.
+        designed: Settings of the link in the design.
+        value: Lane rate of the release in bits per second.
+
+    Raises:
+        ValueError: The part takes that rate as it is.
+    """
+    if obj.jesd_class != designed.jesd_class:
+        return
+    if obj.bit_clock_min <= value:
+        raise ValueError(
+            f"Deviation {designed.name}.bit_clock_min = {value!r} is no"
+            f" deviation: {obj.name} takes {obj.bit_clock_min} bps and up"
+        )
+    obj.bit_clock_min = _number(value)
 
 
 def _hertz(rate: Any) -> str:
@@ -1195,6 +1258,7 @@ def build_preset(
             _set(converter, attr, value, f"slot {slot.slot}")
     bindings = roles.bind_links(system, preset)
     deviating = _hd_deviations(design)
+    lowest = _limit_deviations(design)
     reframed = []
     for link, designed in zip(plan.links, design.links, strict=True):
         unset = plan.unset.get(link.name, {})
@@ -1208,6 +1272,9 @@ def build_preset(
         )
         if not same_framing:
             reframed.append(link.name)
+        if link.name in lowest:
+            obj = bindings[link.name].link
+            _lower_the_limit(obj, designed, lowest[link.name])
         for name, value in unset.items():
             in_effect = getattr(bindings[link.name].link, name)
             _contradicts(preset, f"{link.name}.jesd.{name}", value, in_effect)
@@ -1246,7 +1313,7 @@ def build_preset(
         ]
         _set(system.fpga, "shared_quads", groups, "fpga")
     for deviation in design.deviations:
-        if _is_jesd_key(deviation.key):
+        if _is_jesd_key(deviation.key) or _is_limit_key(deviation.key):
             continue
         _apply_attr_key(system, plls, deviation.key, deviation.value)
 

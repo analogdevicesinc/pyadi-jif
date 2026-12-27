@@ -5,6 +5,7 @@ the device trees (dividers and rates of the HMC7044 channels, converter
 rates, framing) and from the drivers (SYSREF, the dividers of PLL2).
 """
 
+import adijif
 from adijif import boards
 
 # hmc7044.c:1043-1062: the PLL2 rate over twice the VCXO rate, reduced.
@@ -585,6 +586,55 @@ _M1_L8 = {
 }
 
 
+# zynqmp-zcu102-rev10-ad9081-204c-txmode0-rxmode1.dts: PLL2 is 2.9 GHz, the
+# DAC runs at 5.8 GHz over 12 and 4 and the ADC at 2.9 GHz over 6 and 8, one
+# lane each way in modes 0 and 1. The LEMC of the receive link is 944 kHz:
+# 5.98125 Gbps * 8 / (66 * 12 * 64), and the tree has 3.776 MHz on the SYSREF
+# channels, which the driver halves until it divides both
+_204C_TXMODE0_RXMODE1 = {
+    **_CROSSBARS,
+    "clock.vcxo": 100e6,
+    "clock.vco": 2.9e9,
+    "clock.vcxo_doubler": 2,
+    # 2900 / 200 is 29 / 2
+    "clock.n2": 29,
+    "clock.r2": 2,
+    **_outputs(
+        # Channel 2, DEV_REFCLK
+        AD9081_ref_clk=(725e6, 4),
+        # Channel 3, DEV_SYSREF
+        adc_sysref=(2.9e9 / 3072, 3072),
+        dac_sysref=(2.9e9 / 3072, 3072),
+        # Channel 12, FPGA_REFCLK2
+        zcu102_adc_ref_clk=(181.25e6, 16),
+        zcu102_dac_ref_clk=(181.25e6, 16),
+        # Channels 10 and 6: a sample per clock, 2.9 GHz / 48 and / 24
+        zcu102_adc_device_clk=(2.9e9 / 48, 48),
+        zcu102_dac_device_clk=(2.9e9 / 24, 24),
+    ),
+    "jesd_adc.converter_clock": 2.9e9,
+    "jesd_dac.converter_clock": 5.8e9,
+    "datapath_adc.cddc.decimations": [6] * 4,
+    "datapath_adc.fddc.decimations": [8] * 8,
+    "datapath_dac.cduc.interpolation": 12,
+    "datapath_dac.fduc.interpolation": 4,
+    **_framing_204c("adc", "1.0", 8, 1, 12, 1, 64, 2.9e9 / 48, 5.98125e9),
+    **_framing_204c("dac", "0", 8, 1, 12, 1, 64, 2.9e9 / 24, 11.9625e9),
+    # adi,high-density of the tree. The mode table has 0
+    "jesd_adc.HD": 1,
+    "jesd_dac.HD": 1,
+    # One lane rate is twice the other, and the part has one SERDES PLL
+    "converter.pll_config.serdes_pll_div": 2,
+    "fpga_adc.sys_clk_select": "XCVR_QPLL0",
+    "fpga_dac.sys_clk_select": "XCVR_QPLL0",
+    "fpga_adc.out_clk_select": "XCVR_PROGDIV_CLK",
+    "fpga_dac.out_clk_select": "XCVR_PROGDIV_CLK",
+    # 181.25 MHz * 66
+    "fpga_adc.vco": 11.9625e9,
+    "fpga_dac.vco": 11.9625e9,
+}
+
+
 SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4,
     # Boards with the 122.88 MHz VCXO
@@ -597,6 +647,7 @@ SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _M8_L4_OVERLAY,
     "zynqmp-zcu102-rev10-ad9081/m4_l8": _M4_L8,
     "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4": _204B_TXMODE9_RXMODE4,
+    "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1": _204C_TXMODE0_RXMODE1,
     "zynq-zc706-adv7511-ad9081": _ZC706,
     "zynq-zc706-adv7511-ad9081/np12": _ZC706_NP12,
     "zynqmp-zcu102-rev10-ad9082-m4-l8": _AD9082_M4_L8,
@@ -655,6 +706,11 @@ _DRIVER_DIVIDERS = {
         **_dividers("adc", n1=5, n2=4, d=2),
         **_dividers("dac", n=160, d=4),
     },
+    # 181.25 MHz * 66 = 11.9625 GHz, and 5.98125 Gbps is half of it
+    "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1": {
+        **_dividers("adc", n=66, d=2),
+        **_dividers("dac", n=66),
+    },
     # 250 MHz * 40 = 10 GHz
     "zynq-zc706-adv7511-ad9081": _both(n=40),
     "zynq-zc706-adv7511-ad9081/np12": _both(n=40),
@@ -711,7 +767,7 @@ def check_hd_is_what_the_trees_set():
     for board, carrier, variant, tree, table, ready in (
         ("ad9081_fmca_ebz", "zcu102", "m4_l8", 0, 1, True),
         ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4", 1, 0, True),
-        ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", 1, 0, False),
+        ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", 1, 0, True),
         ("ad9081_fmca_ebz", "zc706", "np12", 1, 0, True),
         ("ad9082_fmca_ebz", "zcu102", "m4_l8", 1, 1, True),
         ("ad9082_fmca_ebz", "vpk180", "m1_l8", 1, 1, True),
@@ -887,19 +943,35 @@ def check_the_links_of_the_204c_entries():
             assert link.lane_rate_hz.value == of(lane_rate)
 
 
-def check_the_dividers_of_the_blocked_204c_entry_on_zcu102():
+def check_the_dividers_of_the_204c_entry_on_zcu102():
     # 181.25 MHz * 66 = 11.9625 GHz: the transmit lane rate, and twice that
     # of the receive link
     preset = boards.get_preset(
         "ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1"
     )
-    assert preset.status == "blocked"
     for link, d in (("rx", 2), ("tx", 1)):
         (ref,) = (r for r in preset.reference.links if r.name == link)
         (design,) = (r for r in preset.design.links if r.name == link)
         found = {name: value.value for name, value in ref.fpga.items()}
         assert found == {"m": 1, "n": 66, "d": d, "vco": 11.9625e9}
         assert design.xcvr_pll_dividers == {"m": 1, "n": 66}
+
+
+def check_only_the_entry_that_needs_it_goes_below_6_gbps():
+    # The data sheet of the part starts JESD204C at 6 Gbps
+    found = {}
+    for entry in boards.kuiper_entries():
+        design = boards.from_kuiper(entry.boot_dir).design
+        for item in design.deviations if design else ():
+            if item.key.endswith(".bit_clock_min"):
+                found[entry.boot_dir, item.key] = item.value
+    boot_dir = "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1"
+    assert found == {(boot_dir, "rx.bit_clock_min"): 5.98125e9}
+    system = boards.build_preset(boards.from_kuiper(boot_dir))
+    part = system.converter
+    assert part.adc.bit_clock_min == 5.98125e9
+    for other in (part.dac, adijif.ad9081_rx, adijif.ad9081().adc):
+        assert other.bit_clock_min_available["jesd204c"] == 6e9
 
 
 def check_the_clocks_of_the_204c_entries():

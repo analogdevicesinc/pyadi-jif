@@ -29,12 +29,6 @@ Derived from source, not observed on hardware.
 
 The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
-
-``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. They were seen in a solve of the entry with
-its blockers taken away; vck190 with GTYP transceivers stood in for vpk180,
-and the receive side of the AD9081 for the AD9209. When the model changes,
-test them again and remove what no longer holds.
 """
 
 import dataclasses
@@ -2505,14 +2499,6 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
     )
 
 
-_GAPS: dict[str, str] = {
-    "conv-ad9081-204c-min-lane": (
-        "The receive link runs at 5.98125 Gbps, and the AD9081 model of"
-        " adijif takes no JESD204C lane rate below 6 Gbps"
-    ),
-}
-
-
 def _entry(
     arch: str,
     name: str,
@@ -2520,7 +2506,7 @@ def _entry(
     boot_dir: str,
     board: str,
     variant: str = "default",
-    *gaps: str,
+    *,
     kuiper_carrier: str = "",
     reference: Reference | None = None,
 ) -> KuiperEntry:
@@ -2533,7 +2519,6 @@ def _entry(
         boot_dir: Boot directory.
         board: Board name.
         variant: Variant name.
-        gaps: Keys of ``_GAPS`` that block the entry.
         kuiper_carrier: Kuiper carrier name, when it differs.
         reference: Expected values, when entered.
 
@@ -2550,7 +2535,6 @@ def _entry(
         carrier,
         variant,
         reference,
-        tuple(_GAPS[gap] for gap in gaps),
     )
 
 
@@ -2625,7 +2609,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1",
         "ad9081_fmca_ebz",
         "204c_txmode0_rxmode1",
-        "conv-ad9081-204c-min-lane",
         reference=_204c_txmode0_rxmode1_reference(),
     ),
     _entry(

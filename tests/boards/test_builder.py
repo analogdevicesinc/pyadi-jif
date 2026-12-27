@@ -857,6 +857,59 @@ def test_a_release_can_set_another_hd_than_the_mode_table():
     assert [row.path for row in report.mismatches] == ["rx.jesd.HD"]
 
 
+def _mxfe_with_limit(value, key="rx.bit_clock_min"):
+    """The AD9081 bench, both links JESD204B, with a lower limit."""
+    spec = synthetic.BENCH_MXFE
+    (variant,) = spec.carriers["zcu102"]
+    variant = dataclasses.replace(
+        variant, deviations=(Deviation(key, value, "test"),)
+    )
+    spec = dataclasses.replace(spec, carriers={"zcu102": (variant,)})
+    return synthetic.preset(
+        spec, "zcu102", reference=synthetic.BENCH_MXFE_REFERENCE
+    )
+
+
+def test_a_release_can_run_a_link_below_the_data_sheet():
+    # The model starts JESD204B at 1.5 Gbps
+    system = boards.build_preset(_mxfe_with_limit(1.2e9))
+    link = system.converter.adc
+    assert link.jesd_class == "jesd204b"
+    assert link.bit_clock_min == 1.2e9
+    assert link.bit_clock_min_available["jesd204c"] == 6e9
+    # Neither the other link nor another system has it
+    assert system.converter.dac.bit_clock_min == 1.5e9
+    other = boards.build_preset(synthetic.PRESETS["bench_mxfe"])
+    assert other.converter.adc.bit_clock_min == 1.5e9
+
+
+def test_a_lower_limit_belongs_to_the_class_of_the_design():
+    class_c = {"jesd_class": "jesd204c", "K": 64}
+    system = boards.build_preset(
+        _mxfe_with_limit(1.2e9),
+        pin="topology",
+        overrides={"rx.jesd": class_c, "tx.jesd": class_c},
+    )
+    link = system.converter.adc
+    assert link.bit_clock_min_available == {
+        "jesd204b": 1.5e9,
+        "jesd204c": 6e9,
+    }
+
+
+@pytest.mark.parametrize(
+    "key, value, message",
+    [
+        ("rx.bit_clock_min", 1.5e9, "is no deviation: .* takes 1500000000"),
+        ("rx.bit_clock_min", 0, "above 0"),
+        ("aux.bit_clock_min", 1.2e9, "names no link. Links: rx, tx"),
+    ],
+)
+def test_a_lower_limit_that_says_nothing_is_refused(key, value, message):
+    with pytest.raises(ValueError, match=message):
+        boards.build_preset(_mxfe_with_limit(value, key))
+
+
 def test_an_hd_deviation_belongs_to_the_framing_of_the_design():
     preset = _mxfe_with_hd(1)
 

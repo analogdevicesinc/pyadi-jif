@@ -478,11 +478,17 @@ class Deviation:
     :class:`LinkSetup` is left out. It is the one JESD parameter that can
     deviate, since no rate follows from it. The report gives the value the
     verdict ``design``, because the mode table does not confirm it.
+
+    ``<link>.bit_clock_min`` is for a release that runs a link below the
+    lowest lane rate the data sheet of the converter has for its JESD class.
+    The value is the lane rate of the link, in bits per second, so that the
+    limit is lowered no further than the release goes.
     """
 
     key: str
-    """``clock.<attr>``, ``pll.<name>.<attr>``, ``fpga.<attr>`` or
-    ``<link>.jesd.HD``. Ex: ``"fpga.speed_grade"``."""
+    """``clock.<attr>``, ``pll.<name>.<attr>``, ``fpga.<attr>``,
+    ``<link>.jesd.HD`` or ``<link>.bit_clock_min``.
+    Ex: ``"fpga.speed_grade"``."""
 
     value: Any
 

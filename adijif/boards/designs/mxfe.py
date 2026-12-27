@@ -494,6 +494,17 @@ _204C_TXMODE0_RXMODE1 = _variant(
             " 4840c81f2), and the links share one reference and have"
             " different link clocks",
         ),
+        Deviation(
+            "rx.bit_clock_min",
+            5_981_250_000,
+            "the data sheets (AD9081 Rev. 0 table 11, AD9082 Rev. C) and"
+            " UG-1578 Rev. A start JESD204C at 6 Gbps. The tree runs the"
+            " receive link below that, at 8 * 12 bits * 66 / 64 of"
+            " 60.416667 MSPS (zynqmp-zcu102-rev10-ad9081-204c-txmode0-"
+            "rxmode1.dts:305,314,353), and the driver has no such limit: it"
+            " repeats every bit for 4 to 8 Gbps, whatever the class"
+            " (adi_ad9081_jesd.c:4925-5057 at Linux 4b2e305bc496)",
+        ),
         *_hd(1, f"{_ARM64}-204c-txmode0-rxmode1.dts", 294, 412),
     ),
 )
