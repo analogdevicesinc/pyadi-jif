@@ -970,6 +970,9 @@ class ReportRow:
     - ``rule``: equal to what a rule gives where the model has no value
       (K of the AD9528, E of a 204C link, the rate of an output the model
       has no clock for);
+    - ``design``: equal to what the design sets and the model only
+      repeats (the subclass, and a JESD parameter the mode table of the
+      part has no column for, often K, N and CS);
     - ``reported``: derived in the reference, shown and not compared;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;

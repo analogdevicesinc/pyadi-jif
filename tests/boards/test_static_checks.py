@@ -78,6 +78,16 @@ def _bench_pll_with_e(value):
     return synthetic.bench_pll(sysref=sysref)
 
 
+def _bench_pll_jesd(**changes):
+    """The two-PLL bench with JESD values of its reference replaced."""
+    (link,) = synthetic.BENCH_PLL_REFERENCE.links
+    link = dataclasses.replace(link, jesd={**link.jesd, **changes})
+    reference = dataclasses.replace(
+        synthetic.BENCH_PLL_REFERENCE, links=(link,)
+    )
+    return synthetic.preset(synthetic.BENCH_PLL, "zcu102", reference=reference)
+
+
 def _jesd(**changes):
     jesd = dict(synthetic.BENCH_MXFE_REFERENCE.links[0].jesd)
     for key, value in changes.items():
@@ -109,6 +119,26 @@ CASES = {
         static.test_the_reference_states_the_framing_and_the_design_sets_it,
         lambda: _with(**_links(design={"N": None})),
         "the LinkSetup leaves N",
+    ),
+    "control bits that do not fit in the sample": (
+        static.test_framing_identity,
+        lambda: _with(**_links(reference={"jesd": _jesd(CS=Val(2, "dt"))})),
+        "N [+] CS",
+    ),
+    "a 204C multiframe that is no whole number of multiblocks": (
+        static.test_framing_identity,
+        lambda: _bench_pll_jesd(K=Val(4, "dt"), E=Val(4, "dt")),
+        "rx: F [*] K",
+    ),
+    "an E that is not the multiframe over 256 octets": (
+        static.test_framing_identity,
+        lambda: _bench_pll_jesd(E=Val(2, "dt")),
+        "rx: F [*] K is not 256 [*] E",
+    ),
+    "a resolution the part does not have": (
+        static.test_each_link_resolves_to_exactly_one_mode,
+        lambda: _with(**_links(design={"N": 11})),
+        "rx: N = 11",
     ),
     "a key that is no JESD parameter": (
         static.test_the_reference_states_the_framing_and_the_design_sets_it,

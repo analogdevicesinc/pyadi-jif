@@ -400,3 +400,37 @@ def test_e_follows_from_the_multiframe():
     )
     report = boards.check(solution.system, solution.config, reference=wrong)
     assert [row.path for row in report.mismatches] == ["rx.jesd.E"]
+
+
+def test_a_parameter_the_builder_only_hands_on_is_no_match():
+    # The mode table of the AD9680 has no column for K, N and CS, and the
+    # model takes SYSREF or not as it is told: the value that comes back is
+    # the one of the design.
+    skip_solver(SOLVER)
+    solution = boards.solve("daq2", "zcu102", solver=SOLVER)
+    report = solution.report
+    for key, verdict in {
+        "K": "design",
+        "N": "design",
+        "CS": "design",
+        "subclass": "design",
+        "HD": "reported",
+        "M": "match",
+        "L": "match",
+        "F": "match",
+        "S": "match",
+        "Np": "match",
+        "jesd_class": "match",
+    }.items():
+        assert report.row(f"rx.jesd.{key}").verdict == verdict, key
+    # The table of the ADRV9371 has K and N
+    preset = synthetic.PRESETS["bench_trx"]
+    other = boards.solve_preset(preset, solver=SOLVER).report
+    assert other.row("rx.jesd.K").verdict == "match"
+    assert other.row("rx.jesd.N").verdict == "match"
+    # A value the design does not have is still a mismatch
+    rx, tx = REF.links
+    rx = dataclasses.replace(rx, jesd={**rx.jesd, "N": dt(12)})
+    wrong = dataclasses.replace(REF, links=(rx, tx))
+    report = boards.check(solution.system, solution.config, reference=wrong)
+    assert [row.path for row in report.mismatches] == ["rx.jesd.N"]

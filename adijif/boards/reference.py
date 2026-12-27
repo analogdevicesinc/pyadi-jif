@@ -21,6 +21,11 @@ one, and the row says ``rule`` instead of ``match``:
 - rate and divider of an output the model has no clock for
   (``board_only``): the solved parent over the divider.
 
+A JESD parameter the mode table of the part has no column for (often K, N
+and CS) and the subclass are set from the design and come back as they
+were set. Such a row says ``design``: the reference agrees with the design
+and the model has not confirmed either.
+
 An asserted value with neither is ``not_compared``. :func:`gaps` finds
 those without a solver, together with what every reference has to state
 and one does not. A preset with a gap is ``partial``, and the reference
@@ -81,7 +86,8 @@ REQUIRED_JESD = (
 )
 """JESD parameters a reference states and asserts for every link."""
 
-_JESD_FROM_CONFIG = ("M", "L", "F", "S", "K", "Np", "CS", "HD", "jesd_class")
+_JESD_OF_THE_DESIGN = ("K", "N", "CS", "HD")
+_JESD_FROM_CONFIG = ("M", "L", "F", "S", "Np", "jesd_class")
 
 
 def _is_rate(value: Any) -> bool:
@@ -663,8 +669,9 @@ class _Rows:
             tree: The value belongs to the clock tree or the transceiver
                 choice, which a free solve may change.
             same: Outcome of the comparison when the caller has made it.
-            agrees: Verdict when the two agree: ``match``, or ``rule`` when
-                ``actual`` comes from a rule and not from the model.
+            agrees: Verdict when the two agree: ``match``, ``rule`` when
+                ``actual`` comes from a rule and not from the model,
+                ``design`` when the model repeats what the design set.
             value_path: Path of the value in the reference, when it is not
                 the row path.
             rate: Whether the value is a rate, see :func:`_equal`.
@@ -729,6 +736,22 @@ def _lookup(sections: Any, key: str) -> Any:
     return None
 
 
+def _mode_row(binding: Any, jesd: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Row of the mode table a link was solved with.
+
+    Args:
+        binding: Link binding of the system.
+        jesd: JESD section of the link in the solved configuration.
+
+    Returns:
+        Mapping[str, Any]: Values by column, empty when the mode is not in
+        the table.
+    """
+    tables = binding.link.quick_configuration_modes
+    table = tables.get(jesd.get("jesd_class"), {})
+    return table.get(jesd.get("jesd_mode"), {})
+
+
 def _jesd_value(
     key: str, binding: Any, jesd: Mapping[str, Any]
 ) -> tuple[Any, str]:
@@ -742,14 +765,17 @@ def _jesd_value(
     Returns:
         tuple[Any, str]: The value, ``None`` when there is none, and the
         verdict of a value that agrees with it: ``match`` for one of the
-        model, ``rule`` for E worked out from F and K.
+        model, ``rule`` for E worked out from F and K, ``design`` for a
+        parameter the mode table of the part does not have.
     """
+    if key in _JESD_OF_THE_DESIGN:
+        # N is an attribute of the link and not in the configuration
+        value = binding.link.N if key == "N" else jesd.get(key)
+        return value, "match" if key in _mode_row(binding, jesd) else "design"
     if key in _JESD_FROM_CONFIG:
         return jesd.get(key), "match"
-    if key in ("N", "E"):
-        value = getattr(binding.link, key, None)
-        if value is not None or key == "N":
-            return value, "match"
+    if key == "E" and getattr(binding.link, key, None) is not None:
+        return binding.link.E, "match"
     if key == "E" and jesd.get("jesd_class") == "jesd204c":
         # A multiblock is 256 octets of a lane, and an extended multiblock
         # holds E of them and K frames of F octets
@@ -837,7 +863,7 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
         for key, expected in ref.jesd.items():
             if key == "subclass":
                 sysref = f"{binding.prefix}_sysref" in board.clocks
-                actual, agrees = (1 if sysref else 0), "match"
+                actual, agrees = (1 if sysref else 0), "design"
             else:
                 actual, agrees = _jesd_value(key, binding, jesd)
             rows.add(

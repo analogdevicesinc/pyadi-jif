@@ -134,6 +134,7 @@ def test_a_free_solve_can_be_brought_to_the_shipped_clocks():
     report = boards.check(system, system.solve())
     assert {row.verdict for row in report.rows} == {
         "match",
+        "design",
         "reported",
         "rule",
     }
@@ -256,7 +257,7 @@ def test_a_free_solve_may_choose_another_clock_tree():
     assert solution.report.ok
     assert "differs" in verdicts.values()
     assert verdicts["rx.lane_rate_hz"] == "match"
-    assert verdicts["rx.jesd.K"] == "match"
+    assert verdicts["rx.jesd.K"] == "design"
 
 
 def test_reference_pins_the_asserted_output_rates():
@@ -368,7 +369,7 @@ def test_solve_with_a_rate_and_framing_override_returns_a_solution():
     assert (row.actual, row.verdict) == (500e6, "overridden")
     # What the override left alone is still held to the reference
     assert report.row("rx.jesd.M").verdict == "match"
-    assert report.row("rx.jesd.K").verdict == "match"
+    assert report.row("rx.jesd.K").verdict == "design"
     assert report.row("rx.lane_rate_hz").verdict == "match"
     assert report.row("tx.sample_rate_hz").verdict == "match"
     assert report.row("tx.jesd.L").verdict == "match"
@@ -756,7 +757,11 @@ def test_nested_converter_pinned_to_a_reference():
     solution = boards.solve_preset(_bench(reference=True), pin="reference")
     report = solution.report
     assert report.ok
-    assert {row.verdict for row in report.rows} == {"match", "reported"}
+    assert {row.verdict for row in report.rows} == {
+        "match",
+        "design",
+        "reported",
+    }
     clocks = solution.config["clock"]["output_clocks"]
     assert clocks["AD9081_ref_clk"] == {"rate": 500e6, "divider": 6}
     assert clocks["adc_sysref"] == {"rate": 1953125.0, "divider": 1536}
@@ -1065,6 +1070,7 @@ def test_pll_nodes_are_wired_and_pinned():
     report = solution.report
     assert {row.verdict for row in report.rows if row.path != "rx.jesd.E"} == {
         "match",
+        "design",
         "reported",
     }
     clocks = config["clock"]["output_clocks"]
@@ -1196,6 +1202,7 @@ def test_an_ad9528_board_states_its_dividers():
     report = solution.report
     assert {row.verdict for row in report.rows} == {
         "match",
+        "design",
         "reported",
         "rule",
     }

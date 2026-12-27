@@ -41,7 +41,7 @@ def test_pinned_solve_reproduces_kuiper(boot_dir, record_property):
     assert report.rows and report.ok
     assert solution.system.board.preset is preset
     verdicts = {row.verdict for row in report.rows}
-    compared = {"match", "rule", "reported"}
+    compared = {"match", "rule", "design", "reported"}
     assert verdicts <= {*compared, "waived", "not_modelled"}
     if preset.status == "ready":
         assert verdicts <= compared
@@ -73,6 +73,7 @@ def test_free_solve_closes(boot_dir, record_property):
             assert report.row(f"{ref.name}.jesd.{key}").verdict in (
                 "match",
                 "rule",
+                "design",
                 "reported",
                 "not_modelled",
             )

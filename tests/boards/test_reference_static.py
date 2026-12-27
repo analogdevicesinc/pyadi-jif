@@ -131,7 +131,9 @@ def test_framing_identity(preset):
         assert jesd["M"] * jesd["S"] * jesd["Np"] == (
             8 * jesd["L"] * jesd["F"]
         ), link.name
-        assert jesd["N"] <= jesd["Np"], link.name
+        # Control bits take the place of tail bits
+        bits = jesd["N"] + jesd.get("CS", 0)
+        assert bits <= jesd["Np"], f"{link.name}: N + CS"
         assert jesd["jesd_class"] in ENCODING, link.name
         assert jesd["subclass"] in (0, 1), link.name
         if jesd["jesd_class"] == "jesd204c":
@@ -301,6 +303,12 @@ def test_each_link_resolves_to_exactly_one_mode(preset):
             assert any(text in blocker for blocker in preset.blockers)
             continue
         obj = roles.link_object(objects[link.slot], link.path, link.name)
+        # Most mode tables have no column for N. The model takes any value
+        # of this list, so a legal N that is not the board's shows here
+        # only when it leaves the list.
+        assert link.N in obj.N_available, (
+            f"{link.name}: N = {link.N}, the part has {obj.N_available}"
+        )
         mode = jesd_modes.resolve_mode(
             obj, link.jesd_class, link.jesd, link.mode_hint
         )
