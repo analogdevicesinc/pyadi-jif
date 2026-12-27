@@ -589,7 +589,9 @@ class RefOut:
     The model takes the clock of a role from the clock chip or a PLL node.
     An output of another chip (a fixed source that is only named, a
     converter, the FPGA) can state the role it serves on the board; adijif
-    cannot reproduce it, and the entry states that as a blocker."""
+    cannot reproduce it. Such a preset is blocked, unless the reference
+    lists the output in ``not_modelled``: then the clock chip of the model
+    makes the clock, unpinned, and the preset is ``partial``."""
 
     rate_hz: Val
     """Rate of the output in hertz, exact: a ``Fraction`` when it is not a
@@ -609,7 +611,9 @@ class RefOut:
     output's chip (``"m1_out"``, ``"vco"``), or the rate itself as a
     :class:`Val` when the chip reports no such value (the AD9528 SYSREF
     generator divides ``VCXO / 2``:
-    ``Val(61_440_000, "derived")``)."""
+    ``Val(61_440_000, "derived")``). The divider of a SYSREF output is
+    then compared with the SYSREF rule of the design; the divider of any
+    other output has nothing to be compared with."""
 
     chip: str = ""
     """The chip the output belongs to. ``""`` is the clock chip
@@ -663,7 +667,10 @@ class RefLink:
     """Expected JESD parameters of the link of one chip. Keys: ``M L F S K
     Np N``, ``jesd_class`` and ``subclass``, and where the release states
     them ``CS``, ``HD`` and, for a 204C link, ``E``. ``E`` is compared
-    when the converter model has one and shown otherwise."""
+    with that of the converter model, or with ``F * K / 256`` when the
+    model has none. Every key but ``CS``, ``HD`` and ``E`` has to be
+    asserted, or the preset is ``partial``: see
+    :func:`adijif.boards.reference.gaps`."""
 
     sample_rate_hz: Val
     """Sample rate of the link, after decimation or before
@@ -782,10 +789,13 @@ class Reference:
 
     model_only: tuple[str, ...] = ()
     """Roles the model asks the clock chip for that the board does not
-    have."""
+    have. The converter clock, SYSREF or transceiver reference of a board
+    is none of those: listed here instead of on an output, it makes the
+    preset ``partial``."""
 
     board_only: tuple[str, ...] = ()
-    """Output labels of the board that the model does not request."""
+    """Output labels of the board that the model does not request. Rate and
+    divider are compared with the solved parent all the same."""
 
     not_modelled: Mapping[str, str] = field(default_factory=dict)
     """Paths the model cannot produce a value for, with the reason: a value
@@ -868,11 +878,11 @@ class KuiperEntry:
 
     blockers: tuple[str, ...] = ()
     """What still stops adijif from reproducing the entry, in words, where
-    the registry cannot work it out from the data: a clock that a chip
-    without a model makes, a SYSREF rate no channel divider reaches. The
-    preset stays ``blocked`` while this is not empty. A missing part
-    model, carrier or capability needs no sentence here; the registry
-    finds those."""
+    the registry cannot work it out from the data. The preset stays
+    ``blocked`` while this is not empty. A missing part model, carrier or
+    capability, and a clock of the model that a chip without a model makes
+    on the board, need no sentence here; the registry finds those. A
+    SYSREF rate no channel divider reaches is no blocker but a waiver."""
 
     __hash__ = None  # type: ignore[assignment]
 
@@ -897,7 +907,10 @@ class Preset:
 
     status: str
     """``ready``, ``partial`` or ``blocked``. Worked out from the data
-    without running the solver."""
+    without running the solver. A preset with a reference is ``ready`` when
+    every value the reference asserts can be compared and every value a
+    reference needs is asserted; see
+    :func:`adijif.boards.reference.gaps`."""
 
     blockers: tuple[str, ...] = ()
     """Why the preset is blocked."""
@@ -951,10 +964,20 @@ class ReportRow:
     """Source of the expected value."""
 
     verdict: str
-    """``match``, ``mismatch``, ``reported`` (not compared), ``differs``
-    (a free solve chose another value), ``overridden`` (an override
-    replaced the design input of the row), ``waived`` or
-    ``not_modelled``. Only ``mismatch`` is a failure."""
+    """How the value compares:
+
+    - ``match``: equal to the value of the model;
+    - ``rule``: equal to what a rule gives where the model has no value
+      (K of the AD9528, E of a 204C link, the rate of an output the model
+      has no clock for);
+    - ``reported``: derived in the reference, shown and not compared;
+    - ``not_compared``: asserted, with nothing to compare it with, or
+      missing from the reference. The preset is ``partial``;
+    - ``not_modelled``: the same, declared in the reference;
+    - ``waived``: differs, and the reference says why;
+    - ``differs``: a free solve chose another value;
+    - ``overridden``: an override replaced the design input of the row;
+    - ``mismatch``: differs. The only failure."""
 
     value_path: str = ""
     """Path of the value in the reference, as

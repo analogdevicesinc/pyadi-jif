@@ -132,7 +132,11 @@ def test_a_free_solve_can_be_brought_to_the_shipped_clocks():
     ):
         clocks.constrain(roles.clock_key(role, system), equal_to=rate)
     report = boards.check(system, system.solve())
-    assert {row.verdict for row in report.rows} == {"match", "reported"}
+    assert {row.verdict for row in report.rows} == {
+        "match",
+        "reported",
+        "rule",
+    }
 
 
 def test_the_solver_is_checked_when_the_system_is_built():
@@ -842,6 +846,10 @@ def test_upstream_chips_that_are_not_solved():
             out("SPARE", 3, (), 100e6, 30, "twin", enabled=False),
             out("OSC_OUT", None, (), 100e6, 1, "osc"),
         ),
+        not_modelled={
+            "upstream.osc": "adijif has no model of the oscillator",
+            "outputs.OSC_OUT": "adijif has no model of the oscillator",
+        },
         upstream={
             "twin": {"vco": Val(3e9, "dt", cite="x")},
             "osc": {"vco": Val(100e6, "dt", cite="x")},
@@ -850,7 +858,7 @@ def test_upstream_chips_that_are_not_solved():
         board_only=("SPARE", "OSC_OUT"),
     )
     preset = synthetic.preset(spec, "zcu102", reference=reference)
-    assert preset.status == "ready" and preset.blockers == ()
+    assert preset.status == "partial" and preset.blockers == ()
     solution = boards.solve_preset(preset, pin="reference")
     assert solution.upstream == {}
     report = solution.report
@@ -863,8 +871,11 @@ def test_upstream_chips_that_are_not_solved():
     assert clocks["zcu102_adc_device_clk"] == {"rate": 250e6, "divider": 12}
     # Recorded and shown, with nothing to compare it with
     row = report.row("upstream.osc.vco")
-    assert (row.actual, row.verdict) == (None, "reported")
+    assert (row.actual, row.verdict) == (None, "not_modelled")
     assert report.row("outputs.SPARE").verdict == "match"
+    # No clock of the model, and it still follows from the solved VCO
+    row = report.row("outputs.SPARE.rate_hz")
+    assert (row.actual, row.verdict) == (100e6, "rule")
     # A mirror has to be the part of the clock chip
     other = dataclasses.replace(twin, part="ad9528")
     spec = dataclasses.replace(_BENCH, upstream=(other,))
@@ -973,10 +984,10 @@ def test_values_of_a_single_link_converter():
         assert path in paths
 
 
-def test_e_of_a_204c_link_is_shown():
+def test_e_of_a_204c_link_is_compared():
     solution = boards.solve_preset(synthetic.bench_pll(), pin="reference")
     row = solution.report.row("rx.jesd.E")
-    assert (row.expected, row.actual, row.verdict) == (4, None, "reported")
+    assert (row.expected, row.actual, row.verdict) == (1, 1, "rule")
     assert solution.report.row("rx.converter.converter_clock").actual == 8e9
 
 
@@ -1052,19 +1063,23 @@ def test_pll_nodes_are_wired_and_pinned():
     with pytest.raises(ValueError, match="'devpll.ref' has no clock"):
         roles.clock_key("devpll.ref", system)
     report = solution.report
-    assert {row.verdict for row in report.rows} == {"match", "reported"}
+    assert {row.verdict for row in report.rows if row.path != "rx.jesd.E"} == {
+        "match",
+        "reported",
+    }
     clocks = config["clock"]["output_clocks"]
     assert clocks["adf4030_ref_clk"] == {"rate": 125e6, "divider": 20}
-    assert clocks["adf4030_bsync_reference"]["divider"] == 2560
+    assert clocks["adf4030_bsync_reference"]["divider"] == 640
     inline = config["clock_ext_pll_adf4382"]
     assert inline["d"] == 1 and inline["vco"] == 16e9
     sysref = config["clock_ext_pll_sysref_adf4030"]
-    assert (sysref["r"], sysref["n"], sysref["o"]) == (8, 160, 2560)
+    assert (sysref["r"], sysref["n"], sysref["o"]) == (8, 160, 640)
     assert report.row("pll.syspll.n").actual == 160
     assert report.row("pll.devpll.vco").verdict == "reported"
     path = "outputs.SYSPLL_BSYNC.syspll.bsync.rate_hz"
-    assert report.row(path).actual == 976562.5
-    assert report.row("outputs.ADC_SYSREF.rx.sysref.rate_hz").actual == 976562.5
+    assert report.row(path).actual == 3906250.0
+    path = "outputs.ADC_SYSREF.rx.sysref.rate_hz"
+    assert report.row(path).actual == 3906250.0
     assert report.row("outputs.ADC_CLK.adc.device-clock.rate_hz").actual == 8e9
 
 
@@ -1179,18 +1194,22 @@ def test_an_ad9528_board_states_its_dividers():
     assert preset.status == "ready"
     solution = boards.solve_preset(preset, pin="reference")
     report = solution.report
-    assert {row.verdict for row in report.rows} == {"match", "reported"}
+    assert {row.verdict for row in report.rows} == {
+        "match",
+        "reported",
+        "rule",
+    }
     # The channel dividers divide the M1 output, which the model reports
     row = report.row("clock.m1_out")
     assert (row.actual, row.verdict) == (737.28e6, "match")
     row = report.row("outputs.DEV_CLK.trx.device-clock.divider")
     assert (row.actual, row.verdict) == (3, "match")
-    # SYSREF is compared by its rate. K divides a rate the model has no
-    # value for, so it is shown and not compared with a channel divider.
+    # K divides a rate the model has no value for. It is compared with the
+    # rule of the driver, not with the channel divider of the model.
     row = report.row("outputs.DEV_SYSREF.rx.sysref.rate_hz")
     assert (row.actual, row.verdict) == (7.68e6, "match")
     row = report.row("outputs.DEV_SYSREF.rx.sysref.divider")
-    assert (row.expected, row.actual, row.verdict) == (8, None, "reported")
+    assert (row.expected, row.actual, row.verdict) == (8, 8, "rule")
 
 
 # --- rates: a device tree states a rate in whole hertz ----------------------

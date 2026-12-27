@@ -37,6 +37,9 @@ ROLE_KINDS = (
     "bsync",
 )
 
+NOT_MODELLED_KINDS = ("fpga-sysref",)
+"""Kinds of :data:`ROLE_KINDS` the model requests no clock for."""
+
 XCVR_PLLS = {
     "cpll": "XCVR_CPLL",
     "qpll": "XCVR_QPLL0",
@@ -209,6 +212,18 @@ def _split(role: str) -> tuple[str, str]:
     return name, kind
 
 
+def is_modelled(role: str) -> bool:
+    """Whether the model requests a clock for roles of this kind.
+
+    Args:
+        role: Role id.
+
+    Returns:
+        bool: False for the kinds in :data:`NOT_MODELLED_KINDS`.
+    """
+    return role.rpartition(".")[2] not in NOT_MODELLED_KINDS
+
+
 def _candidates(
     role: str,
     slots: Mapping[str, Any],
@@ -231,7 +246,7 @@ def _candidates(
         ValueError: The role names no slot, link or PLL of the preset.
     """
     name, kind = _split(role)
-    if kind == "fpga-sysref":
+    if not is_modelled(role):
         if name not in links:
             raise ValueError(
                 f"Role {role!r} names no link. Choices: {', '.join(links)}"

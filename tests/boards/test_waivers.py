@@ -36,11 +36,13 @@ def test_no_stale_waiver(boot_dir):
 
 
 def test_partial_status_follows_the_declared_gaps():
+    # test_reference_static.py requires every gap to be declared, and
+    # test_completeness.py that one which is not makes the preset partial
     for boot_dir in manifest.BUILDABLE:
         preset = boards.from_kuiper(boot_dir)
         reference = preset.reference
-        gaps = bool(reference.waived or reference.not_modelled)
-        assert (preset.status == "partial") == gaps
+        declared = bool(reference.waived or reference.not_modelled)
+        assert (preset.status == "partial") == declared
 
 
 def test_waiver_of_a_value_that_matches_is_stale(daq2):
@@ -173,14 +175,7 @@ def test_every_value_of_a_reference_has_a_row(daq2):
     reference = daq2.system.board.preset.reference
     values = {path for path, _ in iter_values(reference)}
     rows = {row.value_path for row in daq2.report.rows}
-    # An output the model has no clock for has one row that says so, and
-    # none for its rate and divider
-    board_only = {
-        f"outputs.{label}.{name}"
-        for label in reference.board_only
-        for name in ("rate_hz", "divider")
-    }
-    assert values - rows == board_only
+    assert values <= rows
     assert rows - values == {
         "model_only",
         "outputs.CLKD_ADC_SYSREF.rx.fpga-sysref",

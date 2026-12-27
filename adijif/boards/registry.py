@@ -15,6 +15,7 @@ board data.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import inspect
 import pkgutil
@@ -23,7 +24,14 @@ import sys
 from typing import Any, Iterable
 
 from adijif.boards import roles
+from adijif.boards.reference import (
+    CHIPS_OF_THE_MODEL,
+    chip_kind,
+    gaps,
+    is_not_modelled,
+)
 from adijif.boards.types import (
+    FPGA_CHIP,
     STATUSES,
     BoardSpec,
     ConverterSlot,
@@ -550,6 +558,43 @@ def _pin_blockers(carrier: str, links: Iterable[Any]) -> list[str]:
     return found
 
 
+def _output_blockers(preset: Preset) -> list[str]:
+    """Blockers that come from a clock no chip of the model makes.
+
+    Args:
+        preset: The preset, whatever its status.
+
+    Returns:
+        list[str]: One sentence per output that serves a clock of the model
+        and belongs to the FPGA, a converter or a chip that is only named,
+        unless the reference declares its rate ``not_modelled``.
+    """
+    reference = preset.reference
+    found = []
+    for output in reference.outputs if reference else ():
+        served = [role for role in output.roles if roles.is_modelled(role)]
+        try:
+            kind = chip_kind(preset, output.chip)
+        except ValueError:
+            # A mistake of the reference, which the static tests report
+            continue
+        path = f"outputs.{output.label}"
+        if (
+            not served
+            or kind in CHIPS_OF_THE_MODEL
+            or is_not_modelled(reference, f"{path}.rate_hz")
+        ):
+            continue
+        maker = "the FPGA" if output.chip == FPGA_CHIP else repr(output.chip)
+        found.append(
+            f"output {output.label!r} ({_choices(served)}) comes from {maker},"
+            " which adijif solves no clock of: it would take that clock from"
+            f" the clock chip (declare {path!r} in not_modelled to build the"
+            " preset without it)"
+        )
+    return found
+
+
 def find_blockers(
     spec: BoardSpec,
     carrier: str,
@@ -607,6 +652,11 @@ def find_blockers(
                 f"no reference is entered for {entry.boot_dir}"
                 f" (adijif/boards/releases/{entry.release}/{where})"
             )
+        found.extend(
+            _output_blockers(
+                Preset(spec, carrier, variant, design, entry, "blocked")
+            )
+        )
         found.extend(entry.blockers)
     return tuple(found)
 
@@ -636,28 +686,27 @@ def make_preset(
         if normalize(candidate.name) == key:
             design = candidate
     blockers = find_blockers(spec, carrier, variant, design, entry, family)
-    reference = entry.reference if entry else None
-    if blockers:
-        status = "blocked"
-    elif reference and (reference.not_modelled or reference.waived):
-        status = "partial"
-    else:
-        status = "ready"
     try:
         provisional = not get_carrier(carrier).verified
     except ValueError:
         provisional = False
-    return Preset(
+    preset = Preset(
         board=spec,
         carrier=carrier,
         variant=design.name if design else variant,
         design=design,
         entry=entry,
-        status=status,
+        status="blocked" if blockers else "ready",
         blockers=blockers,
         provisional=provisional,
         family=family,
     )
+    reference = preset.reference
+    if reference is None or blockers:
+        return preset
+    if reference.not_modelled or reference.waived or gaps(preset):
+        return dataclasses.replace(preset, status="partial")
+    return preset
 
 
 def get_preset(

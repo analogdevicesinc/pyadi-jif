@@ -275,8 +275,8 @@ BENCH_NEW_PART_REFERENCE = Reference(
 # --- bench_pll: a PLL between the clock chip and the converter, and a
 # --- second PLL that makes SYSREF from two outputs of the clock chip.
 
-_PLL_JESD = {"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 4, "N": 12}
-_PLL_E = 4
+_PLL_JESD = {"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 256, "N": 12}
+_PLL_E = 1
 
 BENCH_PLL = BoardSpec(
     name="bench_pll",
@@ -321,7 +321,7 @@ BENCH_PLL = BoardSpec(
                 clock_attrs={"vco_min": 2.5e9, "vco_max": 2.5e9},
                 pll_attrs={
                     "devpll": {"d": 1},
-                    "syspll": {"r": 8, "n": 160, "o": 2560},
+                    "syspll": {"r": 8, "n": 160, "o": 640},
                 },
                 # The driver of the SYSREF PLL sets its output to the LEMC
                 # rate of the link
@@ -346,8 +346,8 @@ BENCH_PLL_REFERENCE = Reference(
     links=(
         RefLink(
             "rx",
-            # E is a parameter of a 204C link. No converter model has it,
-            # so it is shown and not compared.
+            # E is a parameter of a 204C link. The model of this converter
+            # lacks it, so it is compared with F * K / 256.
             jesd=jesd("jesd204c", E=_PLL_E, **_PLL_JESD),
             sample_rate_hz=val(1e9),
             lane_rate_hz=val(8.25e9, "hdl"),
@@ -361,7 +361,7 @@ BENCH_PLL_REFERENCE = Reference(
     },
     outputs=(
         _pll_out("SYSPLL_REFIN", 1, ("syspll.ref",), 125e6, 20),
-        _pll_out("SYSPLL_BSYNC", 3, ("syspll.bsync",), 976562.5, 2560),
+        _pll_out("SYSPLL_BSYNC", 3, ("syspll.bsync",), 3906250.0, 640),
         _pll_out("CORE_CLK", 9, ("rx.fpga-link",), 125e6, 20),
         _pll_out("FPGA_REFCLK", 10, ("rx.fpga-ref",), 125e6, 20),
         # The outputs the two PLLs make, each on its own chip. Channel 1
@@ -379,8 +379,8 @@ BENCH_PLL_REFERENCE = Reference(
             "ADC_SYSREF",
             1,
             ("rx.sysref",),
-            val(976562.5),
-            val(2560),
+            val(3906250.0),
+            val(640),
             parent="vco",
             chip="syspll",
         ),
@@ -613,6 +613,14 @@ BENCH_SUBCLASS0_REFERENCE = Reference(
             parent="m1_out",
         ),
         RefOut(
+            "FPGA_REFCLK",
+            4,
+            ("rx.fpga-ref",),
+            val(500e6),
+            val(2),
+            parent="m1_out",
+        ),
+        RefOut(
             "ADC_SYSREF",
             5,
             (),
@@ -622,7 +630,7 @@ BENCH_SUBCLASS0_REFERENCE = Reference(
             enabled=False,
         ),
     ),
-    model_only=("rx.fpga-ref", "rx.fpga-link"),
+    model_only=("rx.fpga-link",),
     board_only=("ADC_SYSREF",),
     evidence=(CITE,),
 )

@@ -21,6 +21,8 @@ from adijif.boards.reference import (
     TOLERANCE_HZ,
     chip_kind,
     chip_values,
+    gaps,
+    is_not_modelled,
     iter_values,
     known_paths,
     parent_rate,
@@ -92,6 +94,23 @@ def test_the_reference_states_the_framing_and_the_design_sets_it(preset):
                 )
 
 
+def test_what_is_not_compared_is_declared(preset):
+    # A value every reference asserts that this one lacks, a value neither
+    # the model nor a rule has an answer for, a clock every board has that
+    # no output states: each is declared in not_modelled with its reason,
+    # where a reader of the entry finds it.
+    if preset.status == "blocked":
+        pytest.skip("blocked, and nothing is compared")
+    silent = {
+        path: why
+        for path, why in gaps(preset).items()
+        if not is_not_modelled(preset.reference, path)
+    }
+    assert not silent, "not compared and not declared: " + "; ".join(
+        f"{path} ({why})" for path, why in silent.items()
+    )
+
+
 def test_counts_are_integers_and_rates_are_not_small(preset):
     # A float is a rate, compared within a hertz; an integer is a count,
     # compared exactly. A small float is a count that was typed as a rate.
@@ -115,6 +134,13 @@ def test_framing_identity(preset):
         assert jesd["N"] <= jesd["Np"], link.name
         assert jesd["jesd_class"] in ENCODING, link.name
         assert jesd["subclass"] in (0, 1), link.name
+        if jesd["jesd_class"] == "jesd204c":
+            # A multiframe is a whole number of multiblocks of 256 octets
+            multiblocks = Fraction(jesd["F"] * jesd["K"], 256)
+            assert multiblocks.denominator == 1, f"{link.name}: F * K"
+            assert jesd.get("E", multiblocks) == multiblocks, (
+                f"{link.name}: F * K is not 256 * E"
+            )
 
 
 def test_the_fpga_link_is_the_link_times_the_chips(preset):
@@ -422,6 +448,7 @@ def test_waivers_have_a_reason(preset):
     for path, reason in reference.waived.items():
         assert len(reason) > 20, path
         assert path in paths, f"waived {path!r} names no value or row"
+    paths |= set(gaps(preset))
     for item, reason in reference.not_modelled.items():
         assert len(reason) > 20, item
         assert any(
