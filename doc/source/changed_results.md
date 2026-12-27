@@ -35,7 +35,9 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 ## AD9144 and AD9152
 
 - **DAC clock**: a sample rate times an interpolation above the limit of the part, 2.8 GHz for the AD9144 and 2.25 GHz for the AD9152, raises an `Exception` that says `DAC Clock too fast`. With the direct clock it was solved before.
-- **On-chip PLL of the AD9144**: for a DAC clock from 720 MHz up to 750 MHz, `lo_div_mode` is 3 instead of 2, as the data sheet has it. With 2, the VCO ran below its 6 GHz.
+- **`lo_div_mode` of a solution**: it's the value that the data sheet has for register 0x08B, an integer from 1 to 3. It was one higher, and a float: 2.0 instead of 1 for a DAC clock of 2 GHz. A script that takes 1 off has to stop doing so.
+- **On-chip PLL of the AD9144**: a DAC clock from 720 MHz up to 750 MHz now has the third mode, as the data sheet has it: the VCO runs at 16 times the DAC clock instead of 8 times. With 8, it ran below its 6 GHz. `lo_div_mode` reads 3 for these rates as before, because the old value was one too high.
+- **Interpolation of the AD9152**: `interpolation` in the converter section of a solution is the one that is set. It was always 1.
 - **On-chip PLL at a limit**: a DAC clock that float arithmetic puts a step past a limit is at the limit. It was refused.
 - **An AD9144 with another `name`**: `get_required_clock_names` returns `<name>_ref_clk` and `<name>_sysref` in lower case. It returned `ad9144_ref_clk` and `ad9144_sysref` for any name.
 - **Changes after a solve**: another sample rate, interpolation, clocking option, JESD204 mode, or `K` builds the model again and keeps your clock constraints, as for the AD9680.

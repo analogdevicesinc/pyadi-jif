@@ -172,13 +172,31 @@ def test_the_on_chip_pll_finds_its_reference():
     device = part("0", 1e9, 2, clocking_option="integrated_pll")
     clock, _ = device.get_required_clocks()
     # The PFD takes 35 to 80 MHz: 125 MHz / 2, and 2 GHz / (2 * 16) are both
-    # 62.5 MHz. The VCO runs at 2 GHz * 2^(1 + 1)
+    # 62.5 MHz
     device._add_equation([clock == 125e6])
     solution = device.model.solve(LogVerbosity="Quiet")
     config = device.get_config(solution)
     assert config["ref_div_factor"] == 2
     assert config["BCount"] == 16
-    assert config["lo_div_mode"] == 2
+    assert config["lo_div_mode"] == 1
+
+
+@pytest.mark.parametrize("name", ["ad9144", "ad9152", "ad9154"])
+@pytest.mark.parametrize(
+    "dac_clock, mode",
+    # LODivMode as register 0x08B[1:0] takes it: Table 23, and the Linux
+    # driver (drivers/iio/frequency/ad9144.c:195-234)
+    [(2e9, 1), (1e9, 2), (736e6, 3), (500e6, 3)],
+)
+def test_the_solution_has_the_mode_of_the_register(name, dac_clock, mode):
+    skip_solver("CPLEX")
+    device = part("6", dac_clock / 4, 4, name=name)
+    device.clocking_option = "integrated_pll"
+    device.get_required_clocks()
+    config = device.get_config(device.model.solve(LogVerbosity="Quiet"))
+    assert config["lo_div_mode"] == mode
+    assert isinstance(config["lo_div_mode"], int)
+    assert config["interpolation"] == 4
 
 
 @pytest.mark.parametrize("option", ["direct", "integrated_pll"])

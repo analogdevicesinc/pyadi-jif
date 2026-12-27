@@ -1,8 +1,7 @@
 """AD9144 high speed DAC clocking model."""
 
+from math import log2
 from typing import Any, Dict, List, Union
-
-import numpy as np
 
 from adijif.converters.ad9144_bf import ad9144_bf
 from adijif.converters.ad9144_draw import ad9144_draw
@@ -189,7 +188,7 @@ class ad9144(ad9144_draw, ad9144_bf):
         """
         config: Dict = {
             "clocking_option": self.clocking_option,
-            "interpolation": self._interpolation,
+            "interpolation": self.interpolation,
         }
         if self.clocking_option == "direct":
             return config
@@ -203,9 +202,11 @@ class ad9144(ad9144_draw, ad9144_bf):
                     "ref_div_factor": self._get_val(
                         self.config["ref_div_factor"]
                     ),
-                    "lo_div_mode": np.log2(
-                        self._get_val(self.config["lo_div_mode_p2"])
-                    ),
+                    # The value of register 0x08B[1:0]
+                    "lo_div_mode": round(
+                        log2(self._get_val(self.config["lo_div_mode_p2"]))
+                    )
+                    - 1,
                 }
             )
         return config
