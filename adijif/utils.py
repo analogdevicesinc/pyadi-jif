@@ -375,7 +375,7 @@ def _fpga_max_lane_rate(fpga_obj: fpga) -> float:
         Exception: No QPLL model for the transceiver type (Versal).
     """
     trx_type = fpga_obj.transceiver_type
-    family_digit = int(trx_type[4])
+    family_digit = fpga_obj.trx_gen()
     pinned = getattr(fpga_obj, "qpll_clkout_rate", None)
     if isinstance(pinned, dict):
         pinned = None

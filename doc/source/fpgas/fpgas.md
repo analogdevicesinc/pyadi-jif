@@ -17,6 +17,7 @@ For Xilinx FPGAs both 7000 and UltraScale device types can be parameterized. How
 -   VCU118
 -   ADSY1100
 -   VCK190
+-   VPK180
 
 The table is `adijif.fpgas.carriers.CARRIERS`: each entry holds the transceiver type, speed grade, reference clock range and lane count that `setup_by_dev_kit_name` sets on the FPGA object. `adijif.fpgas.carriers.list_carriers("xilinx")` returns the names. See [Carrier boards](#adijif-fpgas-carriers) in the FPGA reference.
 
@@ -66,8 +67,7 @@ the GT wizard would reject.
 
 ## Versal FPGAs
 
-Versal Premium FPGAs (XCVC/XCVP series) use a different PLL architecture from
-previous generations. Instead of CPLL/QPLL, Versal transceivers have:
+Versal devices use a different PLL architecture from previous generations. Instead of CPLL/QPLL, Versal transceivers have:
 
 -   **RPLL (Ring PLL)**: VCO range 4.0–8.0 GHz. Simpler design for lower speeds.
 -   **LCPLL (LC-Tank PLL)**: VCO range 8.0–16.375 GHz. Higher frequency capability
@@ -77,8 +77,9 @@ Both PLLs use whole feedback dividers, and the LCPLL can have a
 [fraction](#xcvr-pll-fractional-n) if you allow it. Versal also introduces two
 transceiver variants:
 
--   **GTYE5**: Standard GTY, max line rate 32.75 Gb/s.
--   **GTYP**: Power-optimized variant, max line rate 58 Gb/s.
+-   **GTYE5**: the GTY, as in the Versal AI Core part of the VCK190. Max line rate
+    32.75 Gb/s.
+-   **GTYP**: as in the Versal Premium part of the VPK180. Max line rate 32.75 Gb/s.
 
 By default the solver selects between RPLL and LCPLL automatically. To force a
 specific PLL use `force_rpll` or `force_lcpll` on the FPGA object, or its name in
@@ -96,8 +97,10 @@ All three also take a dict keyed by the converter object of a link. The ADI HDL
 designs for Versal use the LCPLL. The receive and the transmit link of a design
 share the PLLs of a quad, see [Links in One Quad](#shared-quads).
 
-The VCK190 evaluation kit (XCVC1902-2VSVA2197E, GTYE5) can be configured via
-`setup_by_dev_kit_name`. Below is a complete example:
+The evaluation kits VCK190 (XCVC1902-2VSVA2197E, GTYE5) and VPK180
+(xcvp1802-lsvc4072-2MP-e-S, GTYP) can be configured via `setup_by_dev_kit_name`.
+The VPK180 has eight lanes there, as in the ADI HDL designs. Below is a complete
+example:
 
 ```{exec_code}
 :caption_output: "VCK190 + AD9680 output"

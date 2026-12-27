@@ -161,10 +161,35 @@ CARRIERS: tuple[Carrier, ...] = (
         ref_clock_max=875000000,
         max_serdes_lanes=12,
         notes=(
-            "XCVC1902-2VSVA2197E (Versal Premium). "
+            "XCVC1902-2VSVA2197E (Versal AI Core). "
             "fpga_package: VSVA package. "
             "ref_clock_max: higher than Gen 4's 820 MHz. "
             "max_serdes_lanes: limited by pinout on eval board."
+        ),
+    ),
+    # Part: projects/scripts/adi_project_xilinx.tcl:125 at HDL 4840c81f2.
+    # Lanes: DP0 to DP7 of FMCP1, on GTYP quads 200 and 201, in
+    # projects/{ad9081_fmca_ebz,ad9084_ebz}/vpk180/system_constr.xdc and
+    # projects/common/vpk180/vpk180_fmcp1.txt; the ad9082_fmca_ebz project
+    # uses the file of the ad9081_fmca_ebz one.
+    # Reference limits: DS959, "GTY and GTYP Transceiver Reference Clock
+    # Switching Characteristics", F_GTY_REFCLK. The same for every speed grade.
+    Carrier(
+        name="vpk180",
+        vendor="xilinx",
+        fpga_model="xilinx",
+        transceiver_type="GTYP",
+        fpga_family="Versal",
+        fpga_package="SV",
+        speed_grade=-2,
+        ref_clock_min=60000000,
+        ref_clock_max=820000000,
+        max_serdes_lanes=8,
+        notes=(
+            "xcvp1802-lsvc4072-2MP-e-S (Versal Premium). "
+            "fpga_package: LSVC package. "
+            "max_serdes_lanes: those the ADI HDL designs use, DP0 to DP7 "
+            "of FMCP1."
         ),
     ),
 )

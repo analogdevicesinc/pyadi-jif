@@ -1,6 +1,6 @@
 """Versal GTY/GTYP transceiver models.
 
-Versal Premium FPGAs (Gen 5) use a fundamentally different PLL architecture
+Versal devices (Gen 5) use a fundamentally different PLL architecture
 compared to previous generations. Instead of CPLL/QPLL variants, Versal has:
 - RPLL (Ring PLL): 4.0-8.0 GHz VCO range
 - LCPLL (LC-Tank PLL): 8.0-16.375 GHz VCO range
@@ -12,6 +12,7 @@ fraction, see ``RPLL.fraction_limits``.
 References:
 - AM002 Versal GTY Transceivers Architecture Manual
 - DS957 Versal AI Core Data Sheet
+- DS959 Versal Premium Data Sheet
 """
 
 from typing import List, Union
@@ -29,10 +30,11 @@ class Versal(XilinxPLL, core, gekko_translation):
     """Versal GTY/GTYP transceiver models with RPLL and LCPLL.
 
     Versal supports two transceiver types:
-    - GTYE5: Standard GTY, max 32.75 Gb/s
-    - GTYP: Power-optimized variant, max 58 Gb/s
+    - GTYE5: the GTY, as in the XCVC1902 (Versal AI Core) of the VCK190
+    - GTYP: as in the XCVP1802 (Versal Premium) of the VPK180
 
-    Both use the same PLL architecture with RPLL and LCPLL.
+    Both use the same PLL architecture with RPLL and LCPLL. The highest lane
+    rate of each is ``xilinx.max_lane_rate``.
     """
 
     transceiver_types_available = ["GTYE5", "GTYP"]

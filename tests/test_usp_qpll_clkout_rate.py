@@ -631,7 +631,7 @@ def test_gth_takes_the_half_rate_pin():
     assert (fpga["vco"], fpga["d"], fpga["clkout_rate"]) == (10e9, 1, HALF)
 
 
-@pytest.mark.parametrize("kit", ["zc706", "vck190"])
+@pytest.mark.parametrize("kit", ["zc706", "vck190", "vpk180"])
 def test_qpll_clkout_rate_pin_needs_a_transceiver_with_the_setting(kit):
     # GTXE2 and Versal have no QPLL output rate to set
     skip_solver("CPLEX")
@@ -663,3 +663,15 @@ def test_fpga_max_lane_rate_from_the_qpll(kit, expected):
     fpga.setup_by_dev_kit_name(kit)
 
     assert adijif.utils._fpga_max_lane_rate(fpga) == expected
+
+
+@pytest.mark.parametrize("kit", ["vck190", "vpk180"])
+def test_fpga_max_lane_rate_names_a_transceiver_without_a_qpll(kit):
+    # A "GTYP" has no digit at its end, which was an IndexError
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name(kit)
+
+    with pytest.raises(
+        Exception, match=f"Unsupported.*{fpga.transceiver_type}"
+    ):
+        adijif.utils._fpga_max_lane_rate(fpga)

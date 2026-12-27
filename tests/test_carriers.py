@@ -12,9 +12,10 @@ from adijif.fpgas.carriers import CARRIERS, Carrier, get_carrier, list_carriers
 from adijif.freqplan import jesd
 from adijif.registry import get_component_class
 
-# Written out by hand from setup_by_dev_kit_name as it was before the table
-# existed. These must not be derived from the table.
-KIT_ORDER = ["zcu102", "zc706", "vcu118", "adsy1100", "vck190"]
+# Written out by hand: from setup_by_dev_kit_name as it was before the table
+# existed, and the later kits from their sources. These must not be derived
+# from the table.
+KIT_ORDER = ["zcu102", "zc706", "vcu118", "adsy1100", "vck190", "vpk180"]
 
 ALL_OUT_CLKS = ["XCVR_REFCLK", "XCVR_REFCLK_DIV2", "XCVR_PROGDIV_CLK"]
 NO_PROGDIV = ["XCVR_REFCLK", "XCVR_REFCLK_DIV2"]
@@ -72,6 +73,19 @@ OLD_VALUES = {
         "ref_clock_min": 60000000,
         "ref_clock_max": 875000000,
         "max_serdes_lanes": 12,
+        "_out_clk_selections": ALL_OUT_CLKS,
+        "_out_clk_select": ALL_OUT_CLKS,
+    },
+    # xcvp1802-lsvc4072-2MP-e-S, 8 lanes of FMCP1 in the HDL projects, and
+    # 60 to 820 MHz in DS959
+    "vpk180": {
+        "transceiver_type": "GTYP",
+        "fpga_family": "Versal",
+        "fpga_package": "SV",
+        "speed_grade": -2,
+        "ref_clock_min": 60000000,
+        "ref_clock_max": 820000000,
+        "max_serdes_lanes": 8,
         "_out_clk_selections": ALL_OUT_CLKS,
         "_out_clk_select": ALL_OUT_CLKS,
     },
@@ -163,19 +177,20 @@ def test_unknown_dev_kit_raises_as_before(name):
 # --- the lists that used to be literals -------------------------------------
 
 
-def test_available_dev_kit_names_is_the_old_list():
+def test_available_dev_kit_names_is_a_list_of_the_kits():
     assert adijif.xilinx._available_dev_kit_names == [
         "zcu102",
         "zc706",
         "vcu118",
         "adsy1100",
         "vck190",
+        "vpk180",
     ]
     assert isinstance(adijif.xilinx._available_dev_kit_names, list)
 
 
-def test_freqplan_dev_kits_is_the_old_tuple():
-    assert jesd.DEV_KITS == ("zcu102", "zc706", "vcu118", "adsy1100", "vck190")
+def test_freqplan_dev_kits_is_a_tuple_of_the_kits():
+    assert jesd.DEV_KITS == tuple(KIT_ORDER)
     assert isinstance(jesd.DEV_KITS, tuple)
     assert adijif.freqplan.DEV_KITS is jesd.DEV_KITS
 
@@ -183,7 +198,7 @@ def test_freqplan_dev_kits_is_the_old_tuple():
 # --- the table --------------------------------------------------------------
 
 
-def test_table_holds_the_five_kits_in_order():
+def test_table_holds_the_kits_in_order():
     assert [c.name for c in CARRIERS] == KIT_ORDER
     assert list_carriers() == KIT_ORDER
 
@@ -233,6 +248,11 @@ def test_source_comments_are_kept_as_notes():
     assert "xcvu11p-flgb2104-2-i" in get_carrier("adsy1100").notes
     assert "NEED TO VERIFY" in get_carrier("adsy1100").notes
     assert "XCVC1902-2VSVA2197E" in get_carrier("vck190").notes
+    # DS957 is the data sheet of the Versal AI Core series, and DS959 that
+    # of the Versal Premium one
+    assert "(Versal AI Core)" in get_carrier("vck190").notes
+    assert "xcvp1802-lsvc4072-2MP-e-S" in get_carrier("vpk180").notes
+    assert "(Versal Premium)" in get_carrier("vpk180").notes
     assert "PROGDIV" in get_carrier("zc706").notes
 
 

@@ -153,7 +153,7 @@ def test_the_programmable_divider_is_33(reference):
     assert fpga["progdiv"] == 33
 
 
-@pytest.mark.parametrize("kit", ["vcu118", "vck190"])
+@pytest.mark.parametrize("kit", ["vcu118", "vck190", "vpk180"])
 def test_the_others_have_the_link_clock(kit):
     assert solve(ad9081_rx(kit, "XCVR_REFCLK"))[1] == LINK
     fpga, _, _ = solve(ad9081_rx(kit, "XCVR_PROGDIV_CLK"), 2 * LINK)

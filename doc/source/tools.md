@@ -610,7 +610,8 @@ The same alpha applies to Rx and Tx.
 
 Choose the part and set the alpha slider at the top of the page. The
 **FPGA (optional)** picker beside them is used only by the JESD204 link check
-(step 5): pick a development kit (`zcu102`, `zc706`, `vcu118`, `adsy1100`, `vck190`),
+(step 5): pick a development kit (`zcu102`, `zc706`, `vcu118`, `adsy1100`, `vck190`,
+`vpk180`),
 or **Custom transceiver** to enter a Xilinx transceiver type and lane count.
 Leave it at **None** to check modes against the converter alone.
 

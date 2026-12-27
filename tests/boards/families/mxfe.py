@@ -550,6 +550,9 @@ SPOT_CHECKS = {
     },
     "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _DIRECT_CLOCK,
     "versal-vck190-reva-ad9081": _versal_m8_l8("vck190"),
+    "versal-vpk180-reva-ad9081": _versal_m8_l8("vpk180"),
+    # versal-vpk180-reva-ad9082.dts changes the part only
+    "versal-vpk180-reva-ad9082": _versal_m8_l8("vpk180"),
     "versal-vck190-reva-ad9081-204c-txmode22-rxmode23": _txmode22_rxmode23(),
     "versal-vck190-reva-ad9081-204c-txmode23-rxmode25": _TXMODE23_RXMODE25,
     "versal-vck190-reva-ad9082": _VCK190_AD9082,

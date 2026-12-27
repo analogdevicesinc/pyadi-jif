@@ -475,6 +475,7 @@ def test_sys_clk_select_is_unset_by_default():
         ("zcu102", ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"]),
         ("vcu118", ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"]),
         ("vck190", ["XCVR_LCPLL", "XCVR_RPLL"]),
+        ("vpk180", ["XCVR_LCPLL", "XCVR_RPLL"]),
     ],
 )
 def test_the_selections_of_a_transceiver_are_the_plls_of_its_model(kit, names):
@@ -489,13 +490,6 @@ def test_the_selections_of_a_transceiver_are_the_plls_of_its_model(kit, names):
     model = system.fpga._transceiver_models["AD9680"]
     plls = system.fpga._sys_clk_select_plls
     assert {plls[name].upper() for name in names} == set(model.plls)
-
-
-def test_the_selections_of_a_gtyp_are_those_of_a_versal_part():
-    assert adijif.xilinx.sys_clk_selections_of("GTYP") == [
-        "XCVR_LCPLL",
-        "XCVR_RPLL",
-    ]
 
 
 def test_sys_clk_select_unset_adds_nothing_to_the_model():

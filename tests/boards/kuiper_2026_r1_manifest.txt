@@ -58,12 +58,12 @@ zynq    zc706   ad9081_np12                    zynq-zc706-adv7511-ad9081/np12   
 versal  vck190  ad9081                         versal-vck190-reva-ad9081                          ready
 versal  vck190  ad9081_204c_txmode22_rxmode23  versal-vck190-reva-ad9081-204c-txmode22-rxmode23   ready
 versal  vck190  ad9081_204c_txmode23_rxmode25  versal-vck190-reva-ad9081-204c-txmode23-rxmode25   ready
-versal  vpk180  ad9081                         versal-vpk180-reva-ad9081                          blocked
+versal  vpk180  ad9081                         versal-vpk180-reva-ad9081                          ready
 zynqmp  zcu102  ad9082_m4_l8                   zynqmp-zcu102-rev10-ad9082-m4-l8                   ready
 zynq    zc706   ad9082                         zynq-zc706-adv7511-ad9082                          ready
 versal  vck190  ad9082                         versal-vck190-reva-ad9082                          ready
 versal  vck190  ad9082_204c_txmode22_rxmode23  versal-vck190-reva-ad9082-204c-txmode22-rxmode23   ready
-versal  vpk180  ad9082                         versal-vpk180-reva-ad9082                          blocked
+versal  vpk180  ad9082                         versal-vpk180-reva-ad9082                          ready
 versal  vpk180  ad9082_m1_l8                   versal-vpk180-reva-ad9082/m1_l8                    blocked
 versal  vck190  ad9209                         versal-vck190-reva-ad9209                          blocked
 zynqmp  zcu102  stingray                       zynqmp-zcu102-rev10-stingray                       ready
