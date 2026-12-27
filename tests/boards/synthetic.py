@@ -843,3 +843,43 @@ PRESETS = {
         BENCH_NEW_PART, "zcu102", reference=BENCH_NEW_PART_REFERENCE
     ),
 }
+
+# As a family module states them for a Kuiper entry
+SPOT_CHECKS = {
+    "bench_mxfe": {
+        "clock.vco": 3e9,
+        "clock.output_clocks.AD9081_ref_clk.rate": 500e6,
+        "clock.output_clocks.adc_sysref.rate": 1953125.0,
+        "clock.output_clocks.dac_sysref.rate": 1953125.0,
+        "clock.output_clocks.zcu102_adc_ref_clk.rate": 250e6,
+        "clock.output_clocks.zcu102_dac_ref_clk.rate": 250e6,
+        "jesd_adc.bit_clock": 10e9,
+        "jesd_dac.bit_clock": 10e9,
+    },
+    "bench_pll": {
+        "clock.vco": 2.5e9,
+        "clock_ext_pll_adf4382.output_clocks"
+        ".AD9084_RX_ref_clk_from_ext_pll.rate": 8e9,
+        "clock_ext_pll_sysref_adf4030.output_clocks.AD9084_RX_sysref.rate": (
+            3906250.0
+        ),
+        "clock.output_clocks.zcu102_AD9084_RX_ref_clk.rate": 125e6,
+        "jesd_AD9084_RX.bit_clock": 8.25e9,
+    },
+    "bench_trx": {
+        "clock.m1_out": 737.28e6,
+        "clock.output_clocks.ADRV9371_ref_clk.rate": 245.76e6,
+        "clock.output_clocks.adc_sysref.rate": 7.68e6,
+        "clock.output_clocks.dac_sysref.rate": 7.68e6,
+        "clock.output_clocks.zc706_adc_ref_clk.rate": 122.88e6,
+        "clock.output_clocks.zc706_dac_ref_clk.rate": 122.88e6,
+        "jesd_adc.bit_clock": 4915.2e6,
+        "jesd_dac.bit_clock": 4915.2e6,
+    },
+}
+# The rate of SYSREF is waived: the model makes another one
+SPOT_CHECKS["bench_trx_60khz"] = {
+    path: value
+    for path, value in SPOT_CHECKS["bench_trx"].items()
+    if "sysref" not in path
+}

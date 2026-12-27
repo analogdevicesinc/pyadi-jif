@@ -311,7 +311,7 @@ def _is_generated(preset: Preset, output: RefOut) -> bool:
     )
 
 
-def _incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
+def incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
     """Stated values that neither the solver nor a rule has an answer for.
 
     Args:
@@ -483,7 +483,7 @@ def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:
     values = dict(iter_values(reference))
     found = {
         path: why
-        for path, why in _incomparable(reference, preset).items()
+        for path, why in incomparable(reference, preset).items()
         if values[path].asserted
     }
     for path in _required_paths(reference, preset):
@@ -645,7 +645,7 @@ class _Rows:
         self.preset = preset
         self.free = free
         self.overridden = overridden
-        self.incomparable = _incomparable(reference, preset)
+        self.incomparable = incomparable(reference, preset)
         self.rows: list[ReportRow] = []
 
     def add(

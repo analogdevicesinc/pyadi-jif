@@ -9,7 +9,11 @@ module of that family and no shared test file.
     ``adijif/boards/releases``. A key is a dotted path into the
     configuration ``system.solve()`` returns.
     ``tests/boards/test_kuiper_2026_r1.py`` requires an item for each boot
-    directory that is not blocked in the manifest.
+    directory that is not blocked in the manifest, with at least the rate
+    of each converter clock, SYSREF and transceiver reference, the lane
+    rate of each link and the rate the clock chip divides
+    (``tests/boards/pinned.py``). They are the guard against a reference
+    that agrees with itself and is that of another board.
 
 ``check_<what>()``
     Functions without arguments that assert what is particular to the

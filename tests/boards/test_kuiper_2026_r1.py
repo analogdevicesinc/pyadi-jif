@@ -11,7 +11,7 @@ import pytest
 from adijif import boards
 
 from ..common import skip_solver
-from . import manifest
+from . import manifest, pinned
 
 SOLVER = "CPLEX"
 SPOT_CHECKS = manifest.spot_checks()
@@ -34,28 +34,7 @@ def test_pinned_solve_reproduces_kuiper(boot_dir, record_property):
     record_property("status", preset.status)
     if not preset.blockers:
         skip_solver(SOLVER)
-    # Raises ReferenceMismatch when an asserted value is not reproduced
-    solution = boards.solve_preset(preset, pin="reference", solver=SOLVER)
-
-    report = solution.report
-    assert report.rows and report.ok
-    assert solution.system.board.preset is preset
-    verdicts = {row.verdict for row in report.rows}
-    compared = {"match", "rule", "design", "reported"}
-    assert verdicts <= {*compared, "waived", "not_modelled"}
-    if preset.status == "ready":
-        assert verdicts <= compared
-    for row in report.rows:
-        if row.verdict == "reported":
-            # A derived value is not asserted; it still has to be right
-            assert row.actual == pytest.approx(row.expected), row.path
-
-    for path, expected in SPOT_CHECKS[boot_dir].items():
-        actual = manifest.lookup(solution.config, path)
-        if isinstance(expected, str):
-            assert actual == expected, path
-        else:
-            assert actual == pytest.approx(expected, abs=1.0), path
+    pinned.check_pinned(preset, SPOT_CHECKS.get(boot_dir, {}), SOLVER)
 
 
 @pytest.mark.parametrize("boot_dir", manifest.BUILDABLE)
