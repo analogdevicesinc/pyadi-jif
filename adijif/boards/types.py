@@ -787,10 +787,11 @@ class Reference:
     board_only: tuple[str, ...] = ()
     """Output labels of the board that the model does not request."""
 
-    not_modelled: tuple[str, ...] = ()
-    """Paths the model cannot produce a value for: a value path, a row
-    path, or a prefix of either (``"clock"`` covers every clock chip
-    value). A preset with one is ``partial``."""
+    not_modelled: Mapping[str, str] = field(default_factory=dict)
+    """Paths the model cannot produce a value for, with the reason: a value
+    path, a row path, or a prefix of either (``"clock"`` covers every clock
+    chip value). A preset with one is ``partial``. A value the model does
+    produce, and produces differently, goes in :attr:`waived`."""
 
     waived: Mapping[str, str] = field(default_factory=dict)
     """Paths that are known to differ, with the reason. A path is the
@@ -806,7 +807,23 @@ class Reference:
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
-        """Wrap bare literals and freeze the fields."""
+        """Wrap bare literals and freeze the fields.
+
+        Raises:
+            TypeError: ``not_modelled`` or ``waived`` is not a mapping, or
+                a string is given for a sequence.
+        """
+        for name in ("not_modelled", "waived"):
+            value = getattr(self, name)
+            if not isinstance(value, Mapping):
+                raise TypeError(
+                    f"{name} takes a mapping of path to reason, not"
+                    f" {type(value).__name__}"
+                )
+            object.__setattr__(self, name, _frozen(value))
+        for name in ("model_only", "board_only", "evidence"):
+            if isinstance(getattr(self, name), str):
+                raise TypeError(f"{name} takes a sequence of strings, not str")
         object.__setattr__(self, "clock", _vals(self.clock))
         for field_name in ("plls", "upstream", "converters"):
             chips = getattr(self, field_name)
@@ -814,9 +831,8 @@ class Reference:
             object.__setattr__(self, field_name, MappingProxyType(wrapped))
         for name in ("links", "outputs", "conflicts"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
-        for name in ("model_only", "board_only", "not_modelled", "evidence"):
+        for name in ("model_only", "board_only", "evidence"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
-        object.__setattr__(self, "waived", _frozen(self.waived))
 
 
 @dataclass(frozen=True)

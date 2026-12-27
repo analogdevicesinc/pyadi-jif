@@ -82,7 +82,9 @@ def test_waiver_hides_a_real_difference(daq2):
 
 def test_not_modelled_item_the_model_now_reports_is_stale(daq2):
     reference = daq2.system.board.preset.reference
-    hidden = dataclasses.replace(reference, not_modelled=("rx.jesd.CS",))
+    hidden = dataclasses.replace(
+        reference, not_modelled={"rx.jesd.CS": "pretend the model has no CS"}
+    )
     report = check(daq2.system, daq2.config, reference=hidden)
     assert report.row("rx.jesd.CS").verdict == "not_modelled"
     assert stale(report, hidden) == (
@@ -156,7 +158,9 @@ def test_a_waiver_by_value_path_goes_stale_too(daq2):
 
 def test_not_modelled_takes_the_value_path(daq2):
     path = "outputs.ADC_SYSREF.divider"
-    wrong, report = _wrong_sysref(daq2, not_modelled=(path,))
+    wrong, report = _wrong_sysref(
+        daq2, not_modelled={path: "pretend the model has no divider"}
+    )
     row = report.row("outputs.ADC_SYSREF.rx.sysref.divider")
     assert row.verdict == "not_modelled"
     assert stale(report, wrong) == (

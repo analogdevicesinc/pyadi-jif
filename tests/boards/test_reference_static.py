@@ -377,7 +377,8 @@ def test_waivers_have_a_reason(preset):
     for path, reason in reference.waived.items():
         assert len(reason) > 20, path
         assert path in paths, f"waived {path!r} names no value or row"
-    for item in reference.not_modelled:
+    for item, reason in reference.not_modelled.items():
+        assert len(reason) > 20, item
         assert any(
             path == item or path.startswith(item + ".") for path in paths
         ), f"not_modelled {item!r} names no value or row"

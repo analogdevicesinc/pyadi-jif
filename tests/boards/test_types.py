@@ -217,3 +217,28 @@ def test_exceptions():
     assert "clock.n2" in text and "24" in text and "25" in text
     assert "runtime" in text and "clock.m1" not in text
     assert "mismatch" in str(report)
+
+
+def _reference(**fields):
+    return Reference(links=(), **fields)
+
+
+def test_declared_gaps_are_mappings_of_path_to_reason():
+    reason = "no converter model has E"
+    reference = _reference(not_modelled={"rx.jesd.E": reason})
+    assert dict(reference.not_modelled) == {"rx.jesd.E": reason}
+    assert _reference().not_modelled == {}
+    with pytest.raises(TypeError):
+        reference.not_modelled["rx.jesd.N"] = reason
+    # A sequence has no room for the reason, and a string would become a
+    # tuple of characters
+    for name in ("not_modelled", "waived"):
+        for value in (("rx.jesd.E",), ["rx.jesd.E"], "rx.jesd.E"):
+            with pytest.raises(TypeError, match=f"{name} takes a mapping"):
+                _reference(**{name: value})
+
+
+@pytest.mark.parametrize("name", ["model_only", "board_only", "evidence"])
+def test_a_string_is_not_taken_for_a_sequence(name):
+    with pytest.raises(TypeError, match=f"{name} takes a sequence"):
+        _reference(**{name: "rx.sysref"})
