@@ -101,6 +101,61 @@ def _daq2(rx_pll: str, tx_pll: str, out_clk: str, **pins: object) -> Variant:
     )
 
 
+# Both converters still run at 1 GSPS. The AD9680 mixes both inputs down and
+# decimates by four, the AD9144 uses all four converters and interpolates by
+# two, so the links run at 250 and 500 MSPS, and at 5 and 10 Gbps per lane.
+# Only the framing and the data paths differ from the full-rate variant: the
+# clock chip, the references and SYSREF are the same
+# (zynqmp-zcu102-rev10-fmcdaq2_m4_l4.dts:12,22-50).
+_DAQ2_M4_L4 = Variant(
+    "m4_l4",
+    (
+        LinkSetup(
+            "rx",
+            "adc",
+            "",
+            jesd_class="jesd204b",
+            M=4,
+            L=4,
+            F=2,
+            S=1,
+            Np=16,
+            K=32,
+            N=14,
+            CS=2,
+            HD=0,
+            sample_rate_hz=250e6,
+            datapath={"decimation": 4},
+            xcvr_pll="XCVR_CPLL",
+            out_clk="XCVR_PROGDIV_CLK",
+        ),
+        LinkSetup(
+            "tx",
+            "dac",
+            "",
+            jesd_class="jesd204b",
+            M=4,
+            L=4,
+            F=2,
+            S=1,
+            Np=16,
+            K=32,
+            N=16,
+            HD=0,
+            sample_rate_hz=500e6,
+            datapath={"interpolation": 2},
+            xcvr_pll="XCVR_QPLL",
+            out_clk="XCVR_PROGDIV_CLK",
+            mode_hint={"DualLink": False},
+        ),
+    ),
+    clock_attrs=_DAQ2_CLOCK,
+    fpga_attrs={"qpll_clkout_rate": 2},
+    sysref=_DAQ2_SYSREF,
+    deviations=(_DAQ2_LINK_CLOCK,),
+)
+
+
 register(
     BoardSpec(
         name="daq2",
@@ -123,6 +178,7 @@ register(
                     "XCVR_PROGDIV_CLK",
                     qpll_clkout_rate=2,
                 ),
+                _DAQ2_M4_L4,
             ),
             # zc706 (GTXE2): one QPLL serves both directions, link clocks
             # are the reference clock divided by two.

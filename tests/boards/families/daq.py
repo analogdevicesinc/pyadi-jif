@@ -122,11 +122,77 @@ def check_daq2_is_ready():
 def check_daq2_m4_l4_waits_for_its_rates():
     preset = boards.get_preset("daq2", "zcu102", "m4_l4")
     assert preset.status == "blocked"
-    assert any("250 MSPS" in text for text in preset.blockers)
+    (blocker,) = preset.blockers
+    assert "250 MSPS" in blocker and "300 MSPS" in blocker
     with pytest.raises(boards.BoardNotBuildable) as info:
         boards.build("daq2", "zcu102", "m4_l4")
     assert info.value.name == "daq2/zcu102/m4_l4"
     assert any("250 MSPS" in text for text in info.value.blockers)
+
+
+def _outputs(reference):
+    """Channel, rate and divider of every output, by its name."""
+    return {
+        out.label: (out.channel, out.rate_hz.value, out.divider.value)
+        for out in reference.outputs
+    }
+
+
+def _plain(values):
+    return {key: value.value for key, value in values.items()}
+
+
+def check_daq2_m4_l4_states_the_shipped_numbers():
+    """Typed from the tree and the build parameters of the boot directory."""
+    preset = boards.get_preset("daq2", "zcu102", "m4_l4")
+    reference = preset.reference
+    assert reference is boards.reference("daq2", "zcu102", "m4_l4")
+    rx, tx = reference.links
+    assert _plain(rx.jesd) == {
+        "M": 4,
+        "L": 4,
+        "F": 2,
+        "S": 1,
+        "K": 32,
+        "N": 14,
+        "Np": 16,
+        "CS": 2,
+        "HD": 0,
+        "subclass": 1,
+        "jesd_class": "jesd204b",
+    }
+    assert _plain(tx.jesd) == {**_plain(rx.jesd), "N": 16, "CS": 0}
+    # 1 GSPS over a decimation of 4 and an interpolation of 2
+    assert _plain(rx.converter) == {"decimation": 4}
+    assert _plain(tx.converter) == {"interpolation": 2}
+    assert (rx.sample_rate_hz.value, tx.sample_rate_hz.value) == (250e6, 500e6)
+    # The bitstream is generated for 10 Gbps in both directions
+    assert (rx.lane_rate_hz.value, tx.lane_rate_hz.value) == (5e9, 10e9)
+    assert dict(rx.lane_rate_hz.alt) == {"hdl": 10e9}
+    assert (rx.xcvr_pll.value, tx.xcvr_pll.value) == ("XCVR_CPLL", "XCVR_QPLL")
+    for link in reference.links:
+        assert link.out_clk.value == "XCVR_PROGDIV_CLK"
+    assert _plain(rx.fpga) == {"n1": 5, "n2": 1, "m": 1, "d": 1, "vco": 2.5e9}
+    assert _plain(tx.fpga) == {"n": 20, "m": 1, "d": 1, "vco": 10e9}
+    # The clock chip is set as on the full-rate entry
+    assert _outputs(reference) == {
+        "DAC_CLK": (1, 1e9, 1),
+        "ADC_CLK_FMC": (4, 500e6, 2),
+        "ADC_SYSREF": (5, 7812500.0, 128),
+        "CLKD_ADC_SYSREF": (6, 7812500.0, 128),
+        "CLKD_DAC_SYSREF": (7, 7812500.0, 128),
+        "DAC_SYSREF": (8, 7812500.0, 128),
+        "FMC_DAC_REF_CLK": (9, 500e6, 2),
+        "ADC_CLK": (13, 1e9, 1),
+    }
+    assert _plain(reference.clock) == {
+        "vcxo": 125e6,
+        "vco": 3e9,
+        "m1": 3,
+        "n2": 24,
+        "r2": 1,
+        "m1_out": 1e9,
+    }
 
 
 def check_daq3_waits_for_the_sysref_generator():
@@ -138,10 +204,6 @@ def check_daq3_waits_for_the_sysref_generator():
         assert any("designs/daq.py" in t for t in preset.blockers)
         with pytest.raises(NotImplementedError):
             boards.solve("daq3", carrier)
-
-
-def _plain(values):
-    return {key: value.value for key, value in values.items()}
 
 
 def check_daq2_reference_states_what_bring_up_needs():
