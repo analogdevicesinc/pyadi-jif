@@ -3,7 +3,7 @@
 from typing import Any, Dict, List, Union
 
 from adijif.converters.ad9680_bf import ad9680_bf
-from adijif.converters.adc import _ConverterClockLimit
+from adijif.converters.converter import _ConverterClockLimit
 
 from ..solvers import CpoSolveResult  # noqa: I202
 from .ad9680_draw import ad9680_draw  # noqa: I202

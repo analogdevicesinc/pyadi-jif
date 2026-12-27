@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Union
 
 from adijif.converters.ad9144_bf import ad9144_bf
 from adijif.converters.ad9144_draw import ad9144_draw
+from adijif.converters.converter import _ConverterClockLimit
 from adijif.gekko_trans import _exceeds
 
 from ..solvers import CpoSolveResult  # noqa: I202
@@ -118,7 +119,9 @@ class ad9144(ad9144_draw, ad9144_bf):
     bit_clock_max_available = {"jesd204b": 12.4e9}  # checked by jesd
 
     sample_clock_min = 1.44e9 / 40  # checked by jesd
-    sample_clock_max = 1.06e9  # checked by jesd
+    # The link takes 1.06 GSPS, and less where the DAC clock over the
+    # interpolation ends below that
+    sample_clock_max = _ConverterClockLimit("max", 1.06e9)  # checked by jesd
 
     interpolation_available = [1, 2, 4, 8]
     _interpolation = 1

@@ -4,6 +4,7 @@ from typing import Any
 
 from adijif.converters.ad9144 import _convert_to_config, ad9144
 from adijif.converters.ad9152_dp import ad9152_dp
+from adijif.converters.converter import _ConverterClockLimit
 
 # AD9152 Specific Quick Configuration Modes (Table 15 in datasheet)
 quick_configuration_modes = {
@@ -27,7 +28,7 @@ class ad9152(ad9144):
     name = "AD9152"
 
     converter_clock_max = 2.25e9
-    sample_clock_max = 2.25e9
+    sample_clock_max = _ConverterClockLimit("max")
 
     # The VCO runs from 6.75 GHz to 12.3 GHz, which leaves a gap between the
     # first two modes

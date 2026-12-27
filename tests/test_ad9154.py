@@ -8,6 +8,7 @@ import pytest
 
 import adijif
 from adijif.converters import supported_parts
+from adijif.utils import find_extreme_rate, get_max_sample_rates
 
 from .common import skip_solver
 
@@ -89,6 +90,54 @@ def test_the_highest_dac_clock_of_every_interpolation(interpolation, highest):
     device.sample_clock = highest / interpolation * (1 + 1e-6)
     with pytest.raises(Exception, match="too fast|too high"):
         device.validate_config()
+
+
+@pytest.mark.parametrize(
+    "name, highest",
+    # MSPS with an interpolation of 1, 2, 4 and 8: what the link takes, or
+    # the DAC clock of 2.8, 2.25 and 2.4 GHz over the interpolation
+    [
+        ("ad9144", (1060, 1060, 700, 350)),
+        ("ad9152", (2250, 1125, 562.5, 281.25)),
+        ("ad9154", (1096, 1096, 600, 300)),
+    ],
+)
+def test_the_highest_rate_of_the_link_follows_the_interpolation(name, highest):
+    for interpolation, rate in zip((1, 2, 4, 8), highest, strict=True):
+        device = part("4", 100e6, interpolation, name=name)
+        assert device.sample_clock_max == rate * 1e6
+    # The class has no interpolation
+    assert getattr(adijif, name).sample_clock_max == highest[0] * 1e6
+    # An object can still have a limit of its own
+    device.sample_clock_max = 200e6
+    assert device.sample_clock_max == 200e6
+
+
+@pytest.mark.parametrize("name", ["ad9144", "ad9152", "ad9154"])
+@pytest.mark.parametrize("interpolation", [1, 2, 4, 8])
+def test_a_search_returns_a_rate_that_the_part_takes(name, interpolation):
+    skip_solver("CPLEX")
+    device = part("4", 100e6, interpolation, name=name)
+    limit = {"ad9144": 2.8e9, "ad9152": 2.25e9, "ad9154": 2.4e9}[name]
+    found = [
+        find_extreme_rate(device, target=target, sense=sense)
+        for target in ("sample", "lane")
+        for sense in ("max", "min")
+    ]
+    found += [
+        {**item, "mode": item["quick_configuration_mode"]}
+        for item in get_max_sample_rates(device)
+    ]
+    assert len(found) >= 6
+    for item in found:
+        device.set_quick_configuration_mode(item["mode"])
+        device.sample_clock = item["sample_clock"]
+        device.validate_config()
+        assert item["sample_clock"] * interpolation <= limit
+    # Mode 4 on four lanes takes 10 bits per sample: 12.4 and 10.96 Gbps are
+    # above what the DAC clock leaves with 4 and 8
+    if interpolation > 2:
+        assert found[0]["sample_clock"] == limit / interpolation
 
 
 def test_the_ad9144_goes_further():

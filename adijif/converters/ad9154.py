@@ -1,6 +1,7 @@
 """AD9154 high speed DAC clocking model."""
 
 from adijif.converters.ad9144 import ad9144
+from adijif.converters.converter import _ConverterClockLimit
 
 
 class ad9154(ad9144):
@@ -44,7 +45,7 @@ class ad9154(ad9144):
     bit_clock_max_available = {"jesd204b": 10.96e9}
     # Table 2, adjusted DAC update rate: 1096 MSPS with an interpolation of 1
     # and 2. With 4 and 8 the DAC clock leaves 600 and 300 MSPS
-    sample_clock_max = 1.096e9
+    sample_clock_max = _ConverterClockLimit("max", 1.096e9)
 
     # Table 23
     _lo_div_modes = (

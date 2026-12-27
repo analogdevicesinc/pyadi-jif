@@ -13,6 +13,39 @@ from ..gekko_trans import RATE_TOLERANCE, _exceeds, _is_known, gekko_translation
 from ..jesd import jesd
 
 
+class _ConverterClockLimit:
+    """A limit of the ADC or DAC clock, as one of the rate of the link.
+
+    The rate of the link is that clock over the decimation or the
+    interpolation. Data sheets limit the clock, so
+    ``sample_clock_min = _ConverterClockLimit("min")`` follows
+    ``converter_clock_min`` and the factor in use. Read from the class it is
+    the limit without a factor. An object can still be given a number of its
+    own.
+    """
+
+    def __init__(self, which: str, link: float = math.inf) -> None:
+        """Take a limit of the converter clock.
+
+        Args:
+            which (str): ``"min"`` or ``"max"``.
+            link (float): For ``"max"``, highest rate the link itself takes
+                in hertz, whatever the factor is.
+        """
+        self._limit = f"converter_clock_{which}"
+        self._link = link
+
+    def __get__(
+        self, part: Optional["converter"], owner: Optional[type] = None
+    ) -> Any:  # noqa: ANN401
+        factor = 1
+        if part is not None:
+            is_a_dac = part.converter_type.lower() == "dac"
+            factor = part.interpolation if is_a_dac else part.decimation
+        clock = getattr(owner if part is None else part, self._limit)
+        return min(clock / factor, self._link)
+
+
 class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
     """Converter base meta class used to enforce all converter classes.
 

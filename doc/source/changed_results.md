@@ -35,6 +35,7 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 ## AD9144 and AD9152
 
 - **DAC clock**: a sample rate times an interpolation above the limit of the part, 2.8 GHz for the AD9144 and 2.25 GHz for the AD9152, raises an `Exception` that says `DAC Clock too fast`. With the direct clock it was solved before.
+- **Rate searches**: `find_extreme_rate` and `get_max_sample_rates` stay at a DAC clock that the part has, so they return a lower rate with a larger interpolation. The highest sample rate of an AD9144 is 700 MSPS with an interpolation of 4 and 350 MSPS with 8, where it was 1060 MSPS. That of an AD9152 is 1125, 562.5, and 281.25 MSPS with 2, 4, and 8, where it was 2250 MSPS.
 - **`lo_div_mode` of a solution**: it's the value that the data sheet has for register 0x08B, an integer from 1 to 3. It was one higher, and a float: 2.0 instead of 1 for a DAC clock of 2 GHz. A script that takes 1 off has to stop doing so.
 - **On-chip PLL of the AD9144**: a DAC clock from 720 MHz up to 750 MHz now has the third mode, as the data sheet has it: the VCO runs at 16 times the DAC clock instead of 8 times. With 8, it ran below its 6 GHz. `lo_div_mode` reads 3 for these rates as before, because the old value was one too high.
 - **Interpolation of the AD9152**: `interpolation` in the converter section of a solution is the one that is set. It was always 1.
