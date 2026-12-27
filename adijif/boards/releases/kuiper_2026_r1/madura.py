@@ -112,7 +112,7 @@ _PLACES = {
         67,
         997,
         "989-991,993-996,1079",
-        "1080-1083",
+        "1048-1083",
         (2563, 2564, 2565, 2566, 2570, 2571, 2572, 2573, 2574, 2576),
     ),
     "tx": _Place(
@@ -387,8 +387,9 @@ def _reference(
                     cites={"dt": has.pll_at, "hdl": f"{_BD}:{line}"},
                     note="The select of the HDL project is the reset value."
                     " The driver writes the one of the device tree"
-                    f" ({_ADXCVR}:909,1167-1170). The CPLL does not reach"
-                    " this lane rate.",
+                    f" ({_ADXCVR}:909,1167-1170). The CPLL stops at"
+                    f" 12.5 Gbps, twice its highest VCO rate ({_GT}:353-357,"
+                    "394-395).",
                 )
                 for name, line in (("rx", 162), ("orx", 208))
                 if (has := links.get(name)) and has.pll != _BUILT_WITH[name]

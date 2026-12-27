@@ -123,3 +123,6 @@ def check_the_part_and_the_blockers():
         assert any("60 kHz" in text for text in preset.blockers)
         missing = f"adijif has no converter model '{part}'"
         assert (missing in preset.blockers) == (part == "ad9375")
+        # What the AD9371 model lacks is no reason on a board without one
+        about = any("AD9371 model" in text for text in preset.blockers)
+        assert about == (part == "ad9371")
