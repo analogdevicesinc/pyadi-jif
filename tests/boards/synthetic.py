@@ -801,6 +801,7 @@ BENCH_TRX_REFERENCE = Reference(
         "vcxo": val(_TRX_VCXO),
         "vco": val(3686.4e6),
         "m1": val(5),
+        "r1": val(1),
         "n2": val(6),
         "m1_out": val(737.28e6),
     },

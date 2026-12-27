@@ -206,6 +206,16 @@ CASES = {
         ),
         {"clock.vcxo_doubler", "clock.n2", "clock.r2"},
     ),
+    "the reference divider of an AD9528": (
+        lambda: synthetic.preset(
+            synthetic.BENCH_TRX,
+            "zc706",
+            reference=dataclasses.replace(
+                TRX, clock={k: v for k, v in TRX.clock.items() if k != "r1"}
+            ),
+        ),
+        {"clock.r1"},
+    ),
     "a transceiver choice the design pins and the reference lacks": (
         lambda: daq2(links=links(REF, xcvr_pll=None), conflicts=()),
         {"rx.xcvr_pll", "tx.xcvr_pll"},

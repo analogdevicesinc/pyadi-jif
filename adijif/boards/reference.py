@@ -470,9 +470,11 @@ def _stated_paths(preset: Preset) -> list[str]:
     ]
 
 
-PLL_SETTINGS = ("vcxo_doubler", "r2", "n2")
-"""Settings between the reference and the VCO of a clock chip. Other
-settings make the same VCO rate, so the rate alone does not tell them."""
+PLL_SETTINGS = ("vcxo_doubler", "r1", "r2", "n2")
+"""Settings between the reference and the VCO of a clock chip, those its
+model has. Other settings make the same VCO rate, so the rate alone does
+not tell them. The doubler of a chip that does not report it follows from
+these and the rates."""
 
 
 def _required_paths(reference: Reference, preset: Preset) -> list[str]:
@@ -641,8 +643,8 @@ def overridden_paths(overrides: Mapping[str, Any]) -> set[str]:
     Returns:
         set[str]: ``<link>.sample_rate_hz`` and ``<link>.lane_rate_hz`` for
         a rate override, the named ``<link>.jesd.<key>`` and
-        ``<link>.fpga_jesd.<key>`` rows and the lane rate for a framing
-        override, and ``clock.vcxo`` for ``vcxo``.
+        ``<link>.fpga_jesd.<key>`` rows, E and HD where they follow from
+        them, and the lane rate for a framing override, and ``clock.vcxo`` for ``vcxo``.
     """
     found = set()
     for key, value in overrides.items():
@@ -653,8 +655,12 @@ def overridden_paths(overrides: Mapping[str, Any]) -> set[str]:
             found |= {f"{link}.sample_rate_hz", f"{link}.lane_rate_hz"}
         elif rest == "jesd" and isinstance(value, Mapping):
             found.add(f"{link}.lane_rate_hz")
-            # E follows from F and K
-            names = {*value, "E"} if {"F", "K"} & set(value) else value
+            names = set(value)
+            if names & {"F", "K"}:
+                names.add("E")
+            if names & {"M", "L", "F", "S", "Np", "jesd_class"}:
+                # The mode table has another one for another framing
+                names.add("HD")
             for name in names:
                 found |= {f"{link}.jesd.{name}", f"{link}.fpga_jesd.{name}"}
     return found

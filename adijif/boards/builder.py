@@ -41,6 +41,7 @@ from adijif.boards.types import (
     BoardNotBuildable,
     LinkSetup,
     Preset,
+    Variant,
 )
 from adijif.fpgas.carriers import get_carrier
 from adijif.registry import COMPONENT_REGISTRY
@@ -541,19 +542,15 @@ def _is_jesd_key(key: str) -> bool:
     return key.partition(".")[2].startswith("jesd.")
 
 
-def _hd_deviations(
-    preset: Preset, plan: _Plan, overrides: Mapping[str, Any] | None
-) -> dict[str, Any]:
+FRAMING = ("M", "L", "F", "S", "Np")
+"""JESD parameters the high density bit of a mode follows from."""
+
+
+def _hd_deviations(design: Variant) -> dict[str, Any]:
     """HD of the links whose release differs from the mode table.
 
-    A deviation belongs to the framing of the design. An override that
-    changes the framing of the link, or states HD itself, puts the mode
-    table back in charge.
-
     Args:
-        preset: Preset with a design.
-        plan: The design with the overrides folded in.
-        overrides: Override values by key.
+        design: The design.
 
     Returns:
         dict[str, Any]: HD by link name.
@@ -562,9 +559,7 @@ def _hd_deviations(
         ValueError: The deviation is not about HD, names no link, or the
             design states HD of the link as well.
     """
-    design = preset.design
     links = {link.name: link for link in design.links}
-    in_effect = {link.name: link for link in plan.links}
     found = {}
     for item in design.deviations:
         if not _is_jesd_key(item.key):
@@ -581,34 +576,92 @@ def _hd_deviations(
                 f"Deviation {item.key!r}: leave HD out of the LinkSetup, or"
                 " the mode is looked up with it"
             )
-        if name in plan.unset and "HD" in plan.unset[name]:
-            # Checked against the value in effect once the link is set
-            found[name] = item.value
-            continue
-        stated = (overrides or {}).get(f"{name}.jesd", {})
-        same = (in_effect[name].jesd, in_effect[name].jesd_class) == (
-            links[name].jesd,
-            links[name].jesd_class,
-        )
-        if same and "HD" not in stated:
-            found[name] = item.value
+        found[name] = item.value
     return found
 
 
+def _same_framing(obj: Any, link: LinkSetup, designed: LinkSetup) -> bool:
+    """Whether a link has the framing the design gives it.
+
+    Args:
+        obj: Converter object of the link.
+        link: Effective settings of the link.
+        designed: Settings of the link in the design.
+
+    Returns:
+        bool: False when the class or a parameter of :data:`FRAMING` is
+        another one. A parameter left to the mode table is not another one.
+    """
+    if link.jesd_class != designed.jesd_class:
+        return False
+    if link.jesd == designed.jesd:
+        return True
+    mode = resolve_mode(
+        obj, designed.jesd_class, designed.jesd, designed.mode_hint
+    )
+    table = obj.quick_configuration_modes[designed.jesd_class]
+    row = {str(key): value for key, value in table.items()}[mode]
+    for name in FRAMING:
+        value = getattr(link, name)
+        in_design = row.get(name, getattr(designed, name))
+        if None not in (value, in_design) and value != in_design:
+            return False
+    return True
+
+
+def _settle_hd(
+    obj: Any,
+    link: LinkSetup,
+    designed: LinkSetup,
+    deviation: Any,
+    stated: Mapping[str, Any],
+) -> tuple[LinkSetup, Any]:
+    """Settle where HD of a link comes from.
+
+    HD of the design, and a deviation from the mode table, belong to the
+    framing of the design. With another framing the mode table decides,
+    unless an override states HD.
+
+    Args:
+        obj: Converter object of the link.
+        link: Effective settings of the link.
+        designed: Settings of the link in the design.
+        deviation: HD the release sets other than the mode table, if any.
+        stated: JESD values an override replaces.
+
+    Returns:
+        tuple[LinkSetup, Any]: The settings to look the mode up with, and
+        the HD to set over the one of the mode, or ``None``.
+    """
+    if not _same_framing(obj, link, designed):
+        if "HD" not in stated:
+            link = dataclasses.replace(link, HD=None)
+        return link, None
+    if deviation is not None and stated.get("HD", deviation) == deviation:
+        return dataclasses.replace(link, HD=None), deviation
+    return link, None
+
+
 def _configure_link(
-    binding: roles.LinkBinding, link: LinkSetup, hd: Any = None
+    binding: roles.LinkBinding,
+    link: LinkSetup,
+    designed: LinkSetup,
+    deviation: Any = None,
+    stated: Mapping[str, Any] | None = None,
 ) -> None:
     """Apply the datapath, rate and framing of a link to its object.
 
     Args:
         binding: Link bound to the system.
         link: Effective settings of the link.
-        hd: HD the release sets other than the mode table, if it does.
+        designed: Settings of the link in the design.
+        deviation: HD the release sets other than the mode table, if any.
+        stated: JESD values an override replaces.
 
     Raises:
         BoardNotBuildable: The link is subclass 0 and the model cannot turn
             its SYSREF request off.
-        ValueError: ``hd`` is what the mode table has.
+        ValueError: ``deviation`` is what the mode table has.
     """
     obj = binding.link
     for attr, value in link.datapath.items():
@@ -617,6 +670,7 @@ def _configure_link(
         target = datapath if on_datapath else obj
         _set(target, attr, value, f"{link.name}.datapath")
     obj.sample_clock = _number(link.sample_rate_hz)
+    link, hd = _settle_hd(obj, link, designed, deviation, stated or {})
     mode = resolve_mode(obj, link.jesd_class, link.jesd, link.mode_hint)
     obj.set_quick_configuration_mode(mode, link.jesd_class)
     for name in ("K", "N", "CS", "HD"):
@@ -1042,10 +1096,18 @@ def build_preset(
         for attr, value in slot.attrs.items():
             _set(converter, attr, value, f"slot {slot.slot}")
     bindings = roles.bind_links(system, preset)
-    deviating = _hd_deviations(preset, plan, overrides)
-    for link in plan.links:
-        _configure_link(bindings[link.name], link, deviating.get(link.name))
-        for name, value in plan.unset.get(link.name, {}).items():
+    deviating = _hd_deviations(design)
+    for link, designed in zip(plan.links, design.links, strict=True):
+        unset = plan.unset.get(link.name, {})
+        stated = (overrides or {}).get(f"{link.name}.jesd", {})
+        _configure_link(
+            bindings[link.name],
+            link,
+            designed,
+            deviating.get(link.name),
+            {key: item for key, item in stated.items() if key not in unset},
+        )
+        for name, value in unset.items():
             in_effect = getattr(bindings[link.name].link, name)
             _contradicts(preset, f"{link.name}.jesd.{name}", value, in_effect)
     plls = _add_plls(system, preset, plan.vcxo)

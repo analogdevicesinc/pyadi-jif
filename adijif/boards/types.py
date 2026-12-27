@@ -891,7 +891,8 @@ class KuiperEntry:
     ``blocked`` while this is not empty. A missing part model, carrier or
     capability, and a clock of the model that a chip without a model makes
     on the board, need no sentence here; the registry finds those. A
-    SYSREF rate no channel divider reaches is no blocker but a waiver."""
+    SYSREF rate the clock chip of the release makes and its model does not
+    is a blocker."""
 
     __hash__ = None  # type: ignore[assignment]
 

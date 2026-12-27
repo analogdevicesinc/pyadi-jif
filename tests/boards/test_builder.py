@@ -764,6 +764,45 @@ def test_an_hd_deviation_belongs_to_the_framing_of_the_design():
     assert hd("topology", {"M": 4, "L": 4, "F": 2, "HD": None}) == 0
     assert hd("topology", {"M": 4, "L": 4, "F": 2}) == 0
     assert hd("topology", {"M": 8, "L": 4}) == 1
+    # The value of the release can be stated, and N and CS are no framing
+    assert hd("topology", {"HD": 1}) == 1
+    assert hd("topology", {"CS": None}) == 1
+    assert hd("topology", {"N": None}) == 1
+
+
+ZCU102 = "zynqmp-zcu102-rev10-ad9081/"
+FULL_BAND = {
+    "tx.jesd": {"M": 4, "L": 8, "F": 1},
+    "tx.sample_rate": 1e9,
+    "tx.datapath.cduc_interpolation": 12,
+    "tx.datapath.fduc_interpolation": 1,
+}
+
+
+@pytest.mark.parametrize(
+    "boot_dir, overrides, value, verdict",
+    [
+        # The release has 1 where the table has 0 for both framings
+        (
+            "204b_txmode9_rxmode4",
+            {"tx.jesd": {"L": 8, "F": 2}},
+            0,
+            "overridden",
+        ),
+        ("204b_txmode9_rxmode4", {"tx.jesd": {"CS": None}}, 1, "design"),
+        ("m4_l8", {"tx.jesd": {"HD": 0}}, 0, "design"),
+        # The design states 0, the mode with one octet per frame has 1
+        ("m8_l4", FULL_BAND, 1, "overridden"),
+    ],
+)
+def test_hd_follows_the_framing_of_an_override(
+    boot_dir, overrides, value, verdict
+):
+    preset = boards.from_kuiper(ZCU102 + boot_dir)
+    solution = boards.solve_preset(preset, pin="topology", overrides=overrides)
+    assert solution.config["jesd_dac"]["HD"] == value
+    row = solution.report.row("tx.jesd.HD")
+    assert (row.actual, row.verdict) == (value, verdict)
 
 
 @pytest.mark.parametrize(
