@@ -181,7 +181,7 @@ The ADI driver for 7 Series, UltraScale and UltraScale+ transceivers works the d
 | QPLL (:535-591) | the same with `n` 16, 20, 32, 40, 64, 66, 75, 80, 100, 112, 120, 125, 150, 160 | GTHE3, GTHE4 |
 | QPLL (:535-591) | the same with 33, 99 and 132 as well; HALF rate before FULL rate at each `n` | GTYE4 |
 
-A smaller `m` comes first, but that is no rule to rely on: the reference is compared in whole kilohertz with integer divisions. At the 616.67 MHz and 12.33 Gbps of the AD-FMCDAQ3-EBZ the set `m` = 1, `n` = 20 fails that comparison, and the driver takes `m` = 2, `n` = 40. The [board presets](../boards/index.md) that are `ready` state the set of each link with its source. The driver has no code for Versal. There the HDL project gives the rates to the transceiver wizard of Vivado, which works the dividers out.
+A smaller `m` comes first, but that is no rule to rely on: the reference is compared in whole kilohertz with integer divisions. At the 616.67 MHz and 12.33 Gbps of the AD-FMCDAQ3-EBZ the set `m` = 1, `n` = 20 fails that comparison, and the driver takes `m` = 2, `n` = 40. The [board presets](../boards/index.md) that are `ready` state the set of each link with its source. The driver has no code for Versal. There the HDL project gives the rates to the transceiver wizard, which works the dividers out.
 
 (shared-quads)=
 ### Links in One Quad
