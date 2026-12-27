@@ -422,17 +422,17 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """Get current JESD mode settings.
 
         Returns:
-            Dict: Current JESD mode settings
-            str: Current JESD mode
+            Dict: Every setting ``set_quick_configuration_mode`` sets, also
+            those the mode check skips, so that a caller can restore the
+            converter with them.
         """
         k = next(iter(self.quick_configuration_modes[self.jesd_class]))
         attrs = self.quick_configuration_modes[self.jesd_class][k].keys()
-        current_config = {}
-        for attr in attrs:
-            if attr in self._jesd_params_to_skip_check:
-                continue
-            current_config[attr] = getattr(self, attr)
-        return current_config
+        return {
+            attr: getattr(self, attr)
+            for attr in attrs
+            if attr not in self._jesd_params_to_skip and hasattr(self, attr)
+        }
 
     @property
     @abstractmethod

@@ -137,6 +137,7 @@ def test_get_max_sample_rates_restores_converter_state(limits, error):
         ("ad9082_rx", "18.0", "jesd204b"),
         ("ad9081_tx", "17", "jesd204b"),
         ("ad9082_tx", "17", "jesd204b"),
+        ("ad9680", "64", "jesd204b"),
     ],
 )
 def test_get_max_sample_rates_keeps_hd(part, mode, jesd_class):

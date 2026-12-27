@@ -56,15 +56,6 @@ class ad9081_core(converter, metaclass=ABCMeta):
         "HD",
     ]
 
-    def get_current_jesd_mode_settings(self) -> Dict:
-        """Get current JESD mode settings.
-
-        Returns:
-            Dict: The settings the mode check compares, and HD, which a
-            caller that restores the converter with them needs too.
-        """
-        return {**super().get_current_jesd_mode_settings(), "HD": self.HD}
-
     # Integrated PLL constants
     l_available = [1, 2, 3, 4]
     l = 1  # pylint:  disable=E741
