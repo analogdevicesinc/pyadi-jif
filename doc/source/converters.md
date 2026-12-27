@@ -157,6 +157,31 @@ The number doesn't model:
 - chips that differ in rate, mode, or data path. Use a list of converters for those: each has its own FPGA link.
 - the synchronization of the chips, such as SYSREF delays between them.
 
+(converters-several)=
+## Several converters in one system
+
+Pass a list of names to put several converters, each with its own FPGA links, in one system. The clocks and the results of a converter are kept under its **name**, so two of the same model need names of their own:
+
+```{exec_code}
+:caption_output: Results and clocks of two receivers
+import adijif
+
+sys = adijif.system(["adrv9009_rx", "adrv9009_rx"], "hmc7044", "xilinx", 122.88e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+for name, converter in zip(("rx_a", "rx_b"), sys.converter):
+    converter.name = name
+config = sys.solve()
+print([key for key in config if key.startswith("jesd_")])
+print([key for key in config["clock"]["output_clocks"] if key.endswith("_sysref")])
+```
+
+Set the names before the first solve. A system with two converters of one name raises an error.
+
+The clocks and the results of a part with several links are kept under the name of the link (`adc_sysref`, `fpga_adc`), and the name of the part isn't in them. Two parts with the same links, such as two ADRV9009 or an ADRV9009 and an AD9081, therefore can't be in one system, and `solve()` raises an error that names the links. Use [instances](#converters-instances) for identical chips on one FPGA link, or models of a single link, such as `adrv9009_rx` and `adrv9009_tx`.
+
+The solver variables of a converter have the name of the converter in front (`rx_a.lmfc_divisor_sysref`) when the system has several, and the short name (`lmfc_divisor_sysref`) when it has one.
+
 ## External PLL Clocking
 
 Sometimes it is necessary to use an external PLL to clock a converter which may not necessarily come directly from a clock chip. This is done be inserting a PLL between the clock chip and the converter. The API do insert an external PLL is done through the system class's **add_pll_inline** method. Below is a basic example with the ADF4371:

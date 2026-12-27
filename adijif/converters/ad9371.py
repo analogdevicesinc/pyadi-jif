@@ -94,7 +94,7 @@ class _ad9371_profile_mixin:
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
                 self._lmfc_divisors(self._lmfc_divisor_sysref_available),
-                name="lmfc_divisor_sysref",
+                name=self._variable_name("lmfc_divisor_sysref"),
             )
         self.config["ref_clk"] = self._add_intermediate(
             self.profile_device_clock
@@ -341,7 +341,7 @@ class ad9371(adrv9009):
                         self._lmfc_divisor_sysref_available
                     ),
                 ),
-                name="shared_sysref",
+                name=self._variable_name("shared_sysref"),
             )
             for name in names:
                 self.config[f"sysref_{name}"] = shared_sysref

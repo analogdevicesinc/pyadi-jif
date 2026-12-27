@@ -193,7 +193,7 @@ class ad9680(ad9680_draw, ad9680_bf):
             self.config["lmfc_divisor_sysref"] = self._convert_input(
                 self._lmfc_divisors(self._lmfc_sys_divisor),
                 default=self._lmfc_sys_divisor[-1],
-                name="AD9680_lmfc_divisor_sysref",
+                name=self._variable_name("AD9680_lmfc_divisor_sysref"),
             )
 
             self.config["lmfc_divisor_sysref_squared"] = self._add_intermediate(

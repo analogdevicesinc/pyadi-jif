@@ -3,11 +3,13 @@
 import os
 import shutil  # noqa: F401
 import warnings
+from collections import Counter
 from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
     Dict,
+    Iterable,
     List,
     Optional,
     Tuple,
@@ -425,9 +427,15 @@ class system(SystemPLL, system_draw):
             if isinstance(self.converter, list)
             else [self.converter]
         )
+        nested = sum(bool(conv._nested) for conv in c)
         for conv in c:
             if conv._nested:
                 names = conv._nested
+                section = conv.get_config(self._solution)  # type: ignore
+                # One part with several links has the plain key
+                cfg[
+                    "converter" if nested == 1 else f"converter_{conv.name}"
+                ] = section
                 for name in names:
                     clk_ref = cfg["clock"]["output_clocks"][
                         f"{self.fpga.name}_{name}_ref_clk"
@@ -437,7 +445,6 @@ class system(SystemPLL, system_draw):
                         converter=getattr(conv, name),
                         fpga_ref=clk_ref,
                     )
-                    cfg["converter"] = conv.get_config(self._solution)  # type: ignore
                     cfg["jesd_" + name] = getattr(conv, name).get_jesd_config(
                         self._solution
                     )
@@ -954,6 +961,93 @@ class system(SystemPLL, system_draw):
             )
         raise Exception(text)
 
+    def _check_converter_names(self) -> None:
+        """Refuse converters whose clocks and results share a name.
+
+        The clocks and the results of a converter are kept under its name,
+        those of a part with several links under the attribute of each
+        link (``adc``, ``dac``), and the transceiver settings under the
+        name of the converter object of the link. Where two of them are
+        the same, one would overwrite the other in the solution.
+
+        Raises:
+            ValueError: Two converters have one name, two links of
+                different parts are the same attribute, or two link
+                objects have one name.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        twice = self._repeated(conv.name for conv in converters)
+        if twice:
+            raise ValueError(
+                f"Duplicate converter names found: {', '.join(twice)}. The "
+                "clocks and the results of a converter are kept under its "
+                "name, so each needs one of its own: set converter.name "
+                "before the system is solved"
+            )
+        named = [
+            (name, link, conv)
+            for conv in converters
+            for name, link in self._links_of(conv)
+        ]
+        twice = self._repeated(name for name, _, _ in named)
+        if twice:
+            parts = list(
+                dict.fromkeys(
+                    conv.name for name, _, conv in named if name in twice
+                )
+            )
+            raise ValueError(
+                f"{' and '.join(parts)} both have the links "
+                f"{', '.join(twice)}. The clocks and the results of such a "
+                "link are kept under that name (adc_sysref, fpga_adc), "
+                "which the name of the converter is not part of, so one "
+                "system cannot hold both. For identical chips on one FPGA "
+                "link use one converter and set its instances; otherwise "
+                "solve the parts apart, or build the system from models of "
+                "a single link, such as adrv9009_rx and adrv9009_tx, each "
+                "with a name of its own"
+            )
+        twice = self._repeated(link.name for _, link, _ in named)
+        if twice:
+            raise ValueError(
+                f"Duplicate converter names found: {', '.join(twice)}. The "
+                "transceiver settings of a link are kept under the name of "
+                "its converter object, for a part with several links that "
+                "of converter.adc or converter.dac: give each one of its own"
+            )
+
+    @staticmethod
+    def _repeated(names: Iterable[str]) -> List[str]:
+        """List the names that come more than once.
+
+        Args:
+            names: Names in any order.
+
+        Returns:
+            List[str]: Each repeated name once, in the order of the input.
+        """
+        return [name for name, count in Counter(names).items() if count > 1]
+
+    def _scope_variable_names(self) -> None:
+        """Give each converter solver variables with names of their own.
+
+        A converter that is alone in the system keeps the short names.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        for conv in converters:
+            scope = conv.name if len(converters) > 1 else ""
+            conv._variable_scope = scope
+            for _, link in self._links_of(conv):
+                link._variable_scope = scope
+
     def _check_sysref_plls(self) -> None:
         """Refuse a SYSREF PLL that has no clock to make.
 
@@ -1129,6 +1223,9 @@ class system(SystemPLL, system_draw):
             self.fpga._check_link_settings(self._links())
             for conv in convs:
                 conv._check_instances()
+            self._check_lanes(self._links())
+            self._check_converter_names()
+            self._scope_variable_names()
             self._check_sysref_of_the_fpga()
             self._check_sysref_plls()
             self._prepare_sysref()
@@ -1143,7 +1240,6 @@ class system(SystemPLL, system_draw):
 
             # Initialize loop variables for clock constraints
             self.fpga.configs = []  # reset
-            counted: List[convc] = []
             sys_refs = []  # DEBUG ONLY
             sys_ref_names = []  # DEBUG ONLY
 
@@ -1172,15 +1268,8 @@ class system(SystemPLL, system_draw):
                         pll._setup_bsync_reference(pll._bsync_reference)
 
             for conv in convs:
-                counted.extend(link for _, link in self._links_of(conv))
-                self._check_lanes(counted)
-
                 # Check to make sure static configurations are in range
                 conv.validate_config()
-
-                # Check if we are using the same converter name
-                if conv.name + "_ref_clk" in config:
-                    raise Exception("Duplicate converter names found")
 
                 # Setup converter
                 clks = conv.get_required_clocks()  # type: ignore

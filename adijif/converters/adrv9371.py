@@ -181,7 +181,7 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
                 self._lmfc_divisors([*range(1, 20)]),
-                name="lmfc_divisor_sysref",
+                name=self._variable_name("lmfc_divisor_sysref"),
             )
 
         self.config["input_clock_divider_x2"] = self._convert_input(
@@ -378,12 +378,12 @@ class adrv9371(adrv9371_core):
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
                 self.adc._lmfc_divisors(self._lmfc_divisor_sysref_available),
-                name="adc_lmfc_divisor_sysref",
+                name=self._variable_name("adc_lmfc_divisor_sysref"),
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
                 self.dac._lmfc_divisors(self._lmfc_divisor_sysref_available),
-                name="dac_lmfc_divisor_sysref",
+                name=self._variable_name("dac_lmfc_divisor_sysref"),
             )
 
         self.config["input_clock_divider_x2"] = self._convert_input(

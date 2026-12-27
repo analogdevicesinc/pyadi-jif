@@ -222,13 +222,17 @@ class ad9081_core(converter, metaclass=ABCMeta):
         self._converter_clock_config()  # type: ignore
 
         self.config["ad9081_m_vco"] = self._convert_input(
-            [5, 7, 8, 11], "ad9081_m_vco"
+            [5, 7, 8, 11], self._variable_name("ad9081_m_vco")
         )
         self.config["ad9081_n_vco"] = self._convert_input(
-            [*range(2, 51)], "ad9081_n_vco"
+            [*range(2, 51)], self._variable_name("ad9081_n_vco")
         )
-        self.config["ad9081_r"] = self._convert_input([1, 2, 3, 4], "ad9081_r")
-        self.config["ad9081_d"] = self._convert_input([1, 2, 3, 4], "ad9081_d")
+        self.config["ad9081_r"] = self._convert_input(
+            [1, 2, 3, 4], self._variable_name("ad9081_r")
+        )
+        self.config["ad9081_d"] = self._convert_input(
+            [1, 2, 3, 4], self._variable_name("ad9081_d")
+        )
 
         self.config["ad9081_ref_clk"] = self._add_intermediate(
             self.config["converter_clk"]
@@ -309,7 +313,9 @@ class ad9081_core(converter, metaclass=ABCMeta):
         # Make ref_clk an integer since API requires it
         if self.solver == "CPLEX":
             self.config["integer_ad9081_ref_clk"] = integer_var(
-                min=int(100e6), max=int(2e9), name="integer_ad9081_ref_clk"
+                min=int(100e6),
+                max=int(2e9),
+                name=self._variable_name("integer_ad9081_ref_clk"),
             )
             self._add_equation(
                 [
@@ -335,7 +341,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
                 self._lmfc_divisors(self._lmfc_divisor_sysref_available),
-                "lmfc_divisor_sysref",
+                self._variable_name("lmfc_divisor_sysref"),
             )
 
             self.config["sysref"] = self._add_intermediate(
@@ -432,7 +438,9 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         the RX clocking constraints
         """
         adc_clk = self.decimation * self.sample_clock
-        self.config["l"] = self._convert_input([1, 2, 3, 4], "l")
+        self.config["l"] = self._convert_input(
+            [1, 2, 3, 4], self._variable_name("l")
+        )
         self.config["adc_clk"] = self._convert_input(adc_clk)
         self.config["converter_clk"] = self._add_intermediate(
             self.config["adc_clk"] * self.config["l"]
@@ -445,7 +453,9 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
             Any: Solver expression of the rate, which has a divider of 1 to
             4 to choose.
         """
-        self.config["l"] = self._convert_input([*self.l_available], "l")
+        self.config["l"] = self._convert_input(
+            [*self.l_available], self._variable_name("l")
+        )
         return self.decimation * self.sample_clock * self.config["l"]
 
     def _check_valid_internal_configuration(self) -> None:
@@ -706,7 +716,7 @@ class ad9081(ad9081_core):
             return
         elif self.solver == "CPLEX":
             self.config["serdes_pll_div"] = self._convert_input(
-                divs, "serdes_pll_div", default=1
+                divs, self._variable_name("serdes_pll_div"), default=1
             )
         else:
             raise Exception(f"Unknown solver {self.solver}")
@@ -731,12 +741,12 @@ class ad9081(ad9081_core):
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
                 self.adc._lmfc_divisors(self.adc._adc_lmfc_divisor_sysref),
-                "adc_lmfc_divisor_sysref",
+                self._variable_name("adc_lmfc_divisor_sysref"),
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
                 self.dac._lmfc_divisors(self.dac._dac_lmfc_divisor_sysref),
-                "dac_lmfc_divisor_sysref",
+                self._variable_name("dac_lmfc_divisor_sysref"),
             )
 
         if self.adc._takes_sysref:

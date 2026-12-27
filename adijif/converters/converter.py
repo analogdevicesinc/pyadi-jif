@@ -564,6 +564,31 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
                     " instances on the converter itself"
                 )
 
+    _variable_scope = ""
+    """Prefix of the names of the solver variables of this part. The system
+    sets it on every part and link each time it builds the model: the name
+    of the part in a system with several converters, empty otherwise."""
+
+    def _variable_name(self, name: str) -> str:
+        """Name of a solver variable of this part, unique in the system.
+
+        Every variable a converter model names has to get its name here.
+        The solver has one namespace for all parts of a system, so the
+        same name in two of them is an error (``already exists in model``)
+        or, worse, the value of the other part.
+
+        Args:
+            name (str): Name of the variable within the part.
+
+        Returns:
+            str: The name itself for a part alone or the only converter
+            of a system, ``<converter name>.<name>`` in a system with
+            several converters.
+        """
+        if not self._variable_scope:
+            return name
+        return f"{self._variable_scope}.{name}"
+
     _sysref_from_generator = False
     """A clock chip makes the SYSREF of this link with a generator. The
     system sets it on every link each time it builds the model."""
