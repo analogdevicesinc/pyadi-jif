@@ -545,11 +545,13 @@ def _apply_tx_settings(
     conv.sample_clock = converter_rate / (cduc_interp * fduc_interp)
     conv.datapath.cduc_interpolation = cduc_interp
     conv.datapath.fduc_interpolation = fduc_interp
-    conv.datapath.fduc_enabled = [True] * 8
-    sources = profile_settings["datapath"].get("fduc_source")
-    if sources:
-        conv.datapath.fduc_source = list(sources)
-        conv.datapath.fduc_enabled = [source > 0 for source in sources]
+    # The crossbar of the model where the profile has none, also after another
+    # profile
+    sources = profile_settings["datapath"].get(
+        "fduc_source", type(conv.datapath).fduc_source
+    )
+    conv.datapath.fduc_source = list(sources)
+    conv.datapath.fduc_enabled = [source > 0 for source in sources]
 
     # jrx = JESD Receiver path = DAC input
     _apply_link(conv, profile_settings, "jrx", jesd_class)

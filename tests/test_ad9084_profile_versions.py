@@ -174,6 +174,10 @@ def test_a_profile_without_the_crossbar_keeps_the_one_of_the_model(write):
         path = write(profile)
         assert "fduc_source" not in parse_json_config(path)["datapath"]
         tx = adijif.ad9084_tx(solver="CPLEX")
+        # Nothing stays of a profile that has one
+        tx.apply_profile_settings(write(_version_10()))
+        assert tx.datapath.fduc_source == [1, 2, 0, 0, 0, 0, 0, 0]
+        path = write(profile)
         tx.apply_profile_settings(path)
         assert tx.datapath.fduc_source == [1, 1, 2, 2, 3, 3, 4, 4]
         assert tx.datapath.fduc_enabled == [True] * 8
