@@ -2,25 +2,87 @@
 
 AD9083, AD9695, AD6676 and AD-FMCOMMS11-EBZ.
 
-No design is entered yet: the boards are declared with their parts so that
-every Kuiper entry resolves to a preset, and each preset is ``blocked``
-until its variant is added to ``carriers`` here and its reference to
-``releases/<release>/adc_misc.py``.
+All variants are ``blocked``: adijif has none of the converters yet. The
+blockers of a preset say what else is missing.
 
-Two of the boards have no clock chip that Linux configures. Their clock is
-declared as the part ``fixed_clock``, which adijif does not have yet:
+Three of the boards have no clock chip that Linux configures:
 
-- ad6676evb: the device tree states a fixed 200 MHz clock;
-- fmcomms11: a fixed 122.88 MHz reference into an ADF4355-2.
+- ad9695_fmc is clocked by an external AD-SYNCHRONA14-EBZ, and its device
+  tree states three rates. The clock is declared as the HMC7044 of the
+  Synchrona. Its VCXO (100 MHz or 122.88 MHz) and its channels are not
+  stated by any source, so no rate into the chip is entered;
+- ad6676evb has a 200 MHz oscillator, which the converter and the
+  transceivers share. The FPGA makes SYSREF;
+- fmcomms11 has a 122.88 MHz oscillator into an ADF4355-2, which makes the
+  clock of the DAC and, through an HMC361 divider, that of the ADC. The ADC
+  makes the transceiver reference. Both links are subclass 0.
 
-ad9695_fmc is clocked by an external AD-SYNCHRONA14-EBZ, and its device
-tree states three fixed rates. The clock is declared as the HMC7044 of the
-Synchrona. Which VCXO the Synchrona ran from (100 MHz or 122.88 MHz) is
-not confirmed, so no rate is entered.
+The oscillators are declared as the part ``fixed_clock``, which adijif does
+not have yet.
 """
 
 from adijif.boards.registry import register
-from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot
+from adijif.boards.types import (
+    BoardSpec,
+    ClockNode,
+    ConverterSlot,
+    Deviation,
+    LinkSetup,
+    PllNode,
+    SysrefPolicy,
+    Variant,
+)
+
+
+def _reference_apart(reason: str) -> Deviation:
+    """Take the transceiver reference off the link clock.
+
+    Args:
+        reason: Why the two are not one rate, with the source.
+
+    Returns:
+        Deviation: The FPGA setting that allows it.
+    """
+    return Deviation("fpga.ref_clock_constraint", "Unconstrained", reason)
+
+
+# The converter has a PLL for its sample clock: 250 MHz in, 2 GHz out. The
+# numbers of the AD9528 are those its driver works out from the M1 output
+# rate (drivers/iio/frequency/ad9528.c:695-744 at Linux 4b2e305bc496).
+_AD9083 = Variant(
+    "default",
+    links=(
+        LinkSetup(
+            "rx",
+            "adc",
+            "",
+            jesd_class="jesd204b",
+            sample_rate_hz=125e6,
+            M=16,
+            L=4,
+            F=8,
+            S=1,
+            K=32,
+            N=16,
+            Np=16,
+            CS=0,
+            HD=1,
+            subclass=0,
+            datapath={"decimation": 16},
+            xcvr_pll="XCVR_QPLL",
+            out_clk="XCVR_REFCLK_DIV2",
+        ),
+    ),
+    clock_attrs={"m1": 4, "n2": 10, "r1": 1},
+    deviations=(
+        _reference_apart(
+            "the link clock is the transceiver output clock"
+            " (projects/ad9083_evb/common/ad9083_evb_bd.tcl:112-114 at HDL"
+            " 4840c81f2), half of the 500 MHz reference, and the device"
+            " clock comes from another output of the AD9528"
+        ),
+    ),
+)
 
 register(
     BoardSpec(
@@ -29,8 +91,44 @@ register(
         aliases=("ad9083", "ad9083-fmc-ebz"),
         hdl_project="ad9083_evb",
         converters=(ConverterSlot("adc", "ad9083"),),
-        clock=ClockNode("ad9528", "ad9528"),
+        # A channel divider of the part goes to 256
+        clock=ClockNode(
+            "ad9528",
+            "ad9528",
+            vcxo_hz=100e6,
+            attrs={"d": tuple(range(1, 257))},
+        ),
+        carriers={"zcu102": (_AD9083,)},
     )
+)
+
+# One output of the Synchrona is the transceiver reference and the device
+# clock: projects/ad9695_fmc/zcu102/system_top.v:106-120 at HDL 4840c81f2
+_AD9695 = Variant(
+    "default",
+    links=(
+        LinkSetup(
+            "rx",
+            "adc",
+            "",
+            jesd_class="jesd204b",
+            sample_rate_hz=1300e6,
+            M=2,
+            L=4,
+            F=1,
+            S=1,
+            K=32,
+            N=16,
+            Np=16,
+            CS=0,
+            datapath={"decimation": 1},
+            xcvr_pll="XCVR_QPLL",
+            out_clk="XCVR_REFCLK",
+        ),
+    ),
+    shared=(("rx.fpga-ref", "rx.fpga-link"),),
+    # The device tree states the rate and not how the Synchrona makes it
+    sysref=SysrefPolicy("dt_divider", {"parent_hz": 5_078_125, "divider": 1}),
 )
 
 register(
@@ -41,8 +139,42 @@ register(
         hdl_project="ad9695_fmc",
         converters=(ConverterSlot("adc", "ad9695"),),
         clock=ClockNode("synchrona", "hmc7044"),
+        carriers={"zcu102": (_AD9695,)},
         notes="clock chip of the external AD-SYNCHRONA14-EBZ; VCXO not entered",
     )
+)
+
+# The converter makes its 3.2 GHz sample clock from the 200 MHz with a PLL
+# of its own.
+_AD6676 = Variant(
+    "default",
+    links=(
+        LinkSetup(
+            "rx",
+            "adc",
+            "",
+            jesd_class="jesd204b",
+            sample_rate_hz=200e6,
+            M=2,
+            L=2,
+            F=2,
+            S=1,
+            K=16,
+            N=16,
+            Np=16,
+            datapath={"decimation": 16},
+            xcvr_pll="XCVR_CPLL",
+            out_clk="XCVR_REFCLK_DIV2",
+        ),
+    ),
+    shared=(("adc.device-clock", "rx.fpga-ref"),),
+    deviations=(
+        _reference_apart(
+            "the link clock is the transceiver output clock"
+            " (projects/ad6676evb/common/ad6676evb_bd.tcl:83-85 at HDL"
+            " 4840c81f2), half of the 200 MHz reference"
+        ),
+    ),
 )
 
 register(
@@ -52,8 +184,61 @@ register(
         aliases=("ad6676", "ad6676-ebz"),
         hdl_project="ad6676evb",
         converters=(ConverterSlot("adc", "ad6676"),),
-        clock=ClockNode("osc", "fixed_clock"),
+        clock=ClockNode("osc", "fixed_clock", vcxo_hz=200e6),
+        carriers={"zc706": (_AD6676,)},
     )
+)
+
+_FMCOMMS11 = Variant(
+    "default",
+    links=(
+        LinkSetup(
+            "rx",
+            "adc",
+            "",
+            jesd_class="jesd204b",
+            sample_rate_hz=1966.08e6,
+            M=1,
+            L=8,
+            F=1,
+            S=4,
+            K=32,
+            Np=16,
+            subclass=0,
+            datapath={"decimation": 1},
+            xcvr_pll="XCVR_CPLL",
+            out_clk="XCVR_OUTCLK_PMA",
+        ),
+        LinkSetup(
+            "tx",
+            "dac",
+            "",
+            jesd_class="jesd204b",
+            sample_rate_hz=1966.08e6,
+            M=2,
+            L=8,
+            F=1,
+            S=2,
+            K=32,
+            N=16,
+            Np=16,
+            CS=0,
+            HD=1,
+            subclass=0,
+            datapath={"interpolation": 2},
+            xcvr_pll="XCVR_QPLL",
+            out_clk="XCVR_OUTCLK_PMA",
+        ),
+    ),
+    shared=(("rx.fpga-ref", "tx.fpga-ref"),),
+    deviations=(
+        _reference_apart(
+            "the link clock of each link is the output clock of its"
+            " transceivers (projects/fmcomms11/common/fmcomms11_bd.tcl:"
+            "153-154,182-183 at HDL 4840c81f2). They run at 122.88 MHz and"
+            " 245.76 MHz from one 491.52 MHz reference"
+        ),
+    ),
 )
 
 register(
@@ -66,7 +251,21 @@ register(
             ConverterSlot("adc", "ad9625"),
             ConverterSlot("dac", "ad9162"),
         ),
-        clock=ClockNode("ref", "fixed_clock"),
-        notes="ADF4355-2 (sample clock) not entered",
+        clock=ClockNode("ref", "fixed_clock", vcxo_hz=122.88e6),
+        plls=(
+            PllNode(
+                "adf4355",
+                "adf4355",
+                "inline",
+                ref="vcxo",
+                drives=("adc", "dac"),
+            ),
+        ),
+        upstream=(ClockNode("hmc361", "hmc361"),),
+        carriers={"zc706": (_FMCOMMS11,)},
+        notes=(
+            "the PLL is an ADF4355-2. The HMC361 halves its output for the"
+            " ADC and is a fixed divider"
+        ),
     )
 )

@@ -1,15 +1,177 @@
 """Test data of the adc_misc family against Kuiper 2026_R1.
 
-No entry of the family is entered yet.
+No entry of the family can be solved yet, so none has spot checks. The
+checks below state the key numbers of the four trees a second time, typed
+in from the decompiled trees.
 """
 
 from adijif import boards
 
 SPOT_CHECKS = {}
 
+_AD9083 = "zynqmp-zcu102-rev10-ad9083-fmc-ebz"
+_AD9695 = "zynqmp-zcu102-rev10-ad9695"
+_AD6676 = "zynq-zc706-adv7511-ad6676-fmc"
+_FMCOMMS11 = "zynq-zc706-adv7511-fmcomms11"
+
+
+def _reference(boot_dir):
+    return boards.from_kuiper(boot_dir).reference
+
+
+def _outputs(boot_dir):
+    return {
+        output.label: (
+            output.chip,
+            output.channel,
+            output.rate_hz.value,
+            output.divider and output.divider.value,
+            output.roles,
+        )
+        for output in _reference(boot_dir).outputs
+    }
+
+
+def _framing(link):
+    keys = ("M", "L", "F", "S", "K", "Np", "subclass")
+    return tuple(link.jesd[key].value for key in keys)
+
+
+def check_the_adc_misc_entries_stay_blocked():
+    for boot_dir in (_AD9083, _AD9695, _AD6676, _FMCOMMS11):
+        preset = boards.from_kuiper(boot_dir)
+        assert preset.status == "blocked"
+        # Nothing is excused: what is missing is a blocker
+        assert not preset.reference.waived
+        assert not preset.reference.not_modelled
+
 
 def check_fmcomms11_waits_for_three_models():
-    preset = boards.from_kuiper("zynq-zc706-adv7511-fmcomms11")
+    preset = boards.from_kuiper(_FMCOMMS11)
     assert preset.status == "blocked"
     for part in ("ad9625", "ad9162", "fixed_clock"):
         assert any(repr(part) in text for text in preset.blockers), part
+
+
+def check_the_adc_misc_links():
+    # M, L, F, S, K, Np, subclass; sample rate; lane rate; PLL; out clock
+    expected = {
+        (_AD9083, "rx"): (
+            (16, 4, 8, 1, 32, 16, 0),
+            2e9 / 16,
+            10e9,
+            "XCVR_QPLL",
+            "XCVR_REFCLK_DIV2",
+        ),
+        (_AD9695, "rx"): (
+            (2, 4, 1, 1, 32, 16, 1),
+            1.3e9,
+            13e9,
+            "XCVR_QPLL",
+            "XCVR_REFCLK",
+        ),
+        (_AD6676, "rx"): (
+            (2, 2, 2, 1, 16, 16, 1),
+            3.2e9 / 16,
+            4e9,
+            "XCVR_CPLL",
+            "XCVR_REFCLK_DIV2",
+        ),
+        (_FMCOMMS11, "rx"): (
+            (1, 8, 1, 4, 32, 16, 0),
+            1966.08e6,
+            4915.2e6,
+            "XCVR_CPLL",
+            "XCVR_OUTCLK_PMA",
+        ),
+        (_FMCOMMS11, "tx"): (
+            (2, 8, 1, 2, 32, 16, 0),
+            1966.08e6,
+            9830.4e6,
+            "XCVR_QPLL",
+            "XCVR_OUTCLK_PMA",
+        ),
+    }
+    found = {
+        (boot_dir, link.name): (
+            _framing(link),
+            link.sample_rate_hz.value,
+            link.lane_rate_hz.value,
+            link.xcvr_pll.value,
+            link.out_clk.value,
+        )
+        for boot_dir in (_AD9083, _AD9695, _AD6676, _FMCOMMS11)
+        for link in _reference(boot_dir).links
+    }
+    assert found == expected
+
+
+def check_the_ad9083_clock_tree():
+    # adi,extended-name: reg, M1 output rate over adi,channel-divider
+    assert _outputs(_AD9083) == {
+        "FPGA_GLBL_CLK": ("", 1, 125e6, 8, ("rx.fpga-link",)),
+        "FPGA_REF_CLK": ("", 3, 500e6, 2, ("rx.fpga-ref",)),
+        "ADC_REF_CLK": ("", 13, 250e6, 4, ("adc.device-clock",)),
+        # The generator: 50 MHz over the K the driver sets
+        "DEV_SYSREF": ("", 12, 390625.0, 128, ()),
+        "FMC_SYSREF": ("", 0, 390625.0, 128, ()),
+    }
+    clock = {k: v.value for k, v in _reference(_AD9083).clock.items()}
+    assert clock == {
+        "vcxo": 100e6,
+        "vco": 4e9,
+        "r1": 1,
+        "n2": 10,
+        "m1": 4,
+        "m1_out": 1e9,
+    }
+
+
+def check_the_ad9695_clocks():
+    # No channel is known, and the tree has no driver that sets a rate
+    assert _outputs(_AD9695) == {
+        "ad9695_clk": ("", None, 1.3e9, None, ("adc.device-clock",)),
+        "dev_clk": ("", None, 325e6, None, ("rx.fpga-ref", "rx.fpga-link")),
+        "adc_sysref": ("", None, 5078125.0, None, ("rx.sysref",)),
+    }
+    for output in _reference(_AD9695).outputs:
+        assert output.rate_hz.source == "dt"
+
+
+def check_the_ad6676_clocks():
+    assert _outputs(_AD6676) == {
+        "clkin": ("", None, 200e6, None, ("adc.device-clock", "rx.fpga-ref")),
+        "sysref_gen": (
+            "fpga",
+            None,
+            781250.0,
+            128,
+            ("rx.sysref", "rx.fpga-sysref"),
+        ),
+    }
+
+
+def check_the_fmcomms11_clock_tree():
+    # The real rates: the kernel holds the first two at half of them
+    assert _outputs(_FMCOMMS11) == {
+        "adf4355_pll": (
+            "adf4355",
+            None,
+            3932.16e6,
+            1,
+            ("dac.device-clock",),
+        ),
+        "hmc361": ("hmc361", None, 1966.08e6, 2, ("adc.device-clock",)),
+        "div_clk": (
+            "adc",
+            None,
+            491.52e6,
+            4,
+            ("rx.fpga-ref", "tx.fpga-ref"),
+        ),
+    }
+    reference = _reference(_FMCOMMS11)
+    assert reference.clock["vcxo"].value == 122.88e6
+    pll = {k: v.value for k, v in reference.plls["adf4355"].items()}
+    assert 122.88e6 / pll["r"] * pll["int"] == pll["vco"] == 3932.16e6
+    assert (pll["frac1"], pll["frac2"], pll["rf_div"]) == (0, 0, 1)
