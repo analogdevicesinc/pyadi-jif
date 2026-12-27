@@ -10,8 +10,8 @@ not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation, the transceiver PLL and the output clock
-select. Only the m8_l4 variant on zcu102 is entered so far. The other presets
-are ``blocked``.
+select. Only the m8_l4 variants on zcu102 are entered so far. The other
+presets are ``blocked``.
 """
 
 from adijif.boards.registry import register
@@ -250,7 +250,26 @@ register(
         # Boards of the A2 revision. Earlier ones have 122.88 MHz.
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
         carriers={
-            "zcu102": (_m8_l4("m8_l4"),),
+            "zcu102": (
+                _m8_l4("m8_l4"),
+                _m8_l4("m8_l4_vcxo122p88", vcxo_hz=122.88e6),
+                _m8_l4("m8_l4_tdd", same_as="m8_l4"),
+                _m8_l4(
+                    "m8_l4_qpllrx",
+                    sample_rate_hz=287.5e6,
+                    pll2_hz=2_875_000_000,
+                    rx=(2, 4),
+                    tx=(4, 6),
+                    rx_pll="XCVR_QPLL",
+                ),
+                _m8_l4(
+                    "m8_l4_overlay",
+                    sample_rate_hz=144e6,
+                    pll2_hz=2_880_000_000,
+                    rx=(3, 8),
+                    rx_pll="XCVR_QPLL",
+                ),
+            ),
         },
     )
 )

@@ -68,10 +68,118 @@ _M8_L4 = {
     "fpga_dac.vco": 10e9,
 }
 
-SPOT_CHECKS = {"zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4}
+# zynqmp-zcu102-rev10-ad9081-m8-l4-qpllrx.dts: PLL2 2.875 GHz, DAC 6.9 GHz
+# over 4 and 6, ADC 2.3 GHz over 2 and 4, both links on the QPLL
+_M8_L4_QPLLRX = {
+    **_M8_L4,
+    "clock.vco": 2875e6,
+    # The comments of the tree say 287.5 MHz (channels 2, 6 and 10) and
+    # 575 MHz (channel 12)
+    "clock.output_clocks.AD9081_ref_clk.rate": 287.5e6,
+    "clock.output_clocks.AD9081_ref_clk.divider": 10,
+    # The tree says 1280 and "Recomputed by jesd204-fsm". LMFC 11.5 Gbps /
+    # 1280 = 8.984375 MHz, halved three times to get below 2 MHz
+    "clock.output_clocks.adc_sysref.rate": 1123046.875,
+    "clock.output_clocks.adc_sysref.divider": 2560,
+    "clock.output_clocks.dac_sysref.rate": 1123046.875,
+    "clock.output_clocks.dac_sysref.divider": 2560,
+    "clock.output_clocks.zcu102_adc_ref_clk.rate": 575e6,
+    "clock.output_clocks.zcu102_adc_ref_clk.divider": 5,
+    "clock.output_clocks.zcu102_dac_ref_clk.rate": 575e6,
+    "clock.output_clocks.zcu102_dac_ref_clk.divider": 5,
+    "clock.output_clocks.zcu102_adc_device_clk.rate": 287.5e6,
+    "clock.output_clocks.zcu102_adc_device_clk.divider": 10,
+    "clock.output_clocks.zcu102_dac_device_clk.rate": 287.5e6,
+    "clock.output_clocks.zcu102_dac_device_clk.divider": 10,
+    "jesd_adc.converter_clock": 2.3e9,
+    "jesd_dac.converter_clock": 6.9e9,
+    "datapath_adc.cddc.decimations": [2, 2, 2, 2],
+    "datapath_dac.cduc.interpolation": 4,
+    "jesd_adc.bit_clock": 11.5e9,
+    "jesd_adc.multiframe_clock": 8984375.0,
+    "jesd_adc.sample_clock": 287.5e6,
+    "jesd_dac.bit_clock": 11.5e9,
+    "jesd_dac.multiframe_clock": 8984375.0,
+    "jesd_dac.sample_clock": 287.5e6,
+    "fpga_adc.type": "qpll",
+    "fpga_adc.sys_clk_select": "XCVR_QPLL0",
+    "fpga_adc.vco": 11.5e9,
+    "fpga_dac.vco": 11.5e9,
+}
+
+# zynqmp-zcu102-rev10-ad9081-m8-l4-overlay.dts: PLL2 2.88 GHz, DAC 6.912 GHz
+# over 8 and 6, ADC 3.456 GHz over 3 and 8, both links on the QPLL
+_M8_L4_OVERLAY = {
+    **_M8_L4,
+    "clock.vco": 2880e6,
+    "clock.output_clocks.AD9081_ref_clk.rate": 288e6,
+    "clock.output_clocks.AD9081_ref_clk.divider": 10,
+    # The tree says 1536. LMFC 5.76 Gbps / 1280 = 4.5 MHz, halved twice
+    "clock.output_clocks.adc_sysref.rate": 1125000.0,
+    "clock.output_clocks.adc_sysref.divider": 2560,
+    "clock.output_clocks.dac_sysref.rate": 1125000.0,
+    "clock.output_clocks.dac_sysref.divider": 2560,
+    "clock.output_clocks.zcu102_adc_ref_clk.rate": 288e6,
+    "clock.output_clocks.zcu102_adc_ref_clk.divider": 10,
+    "clock.output_clocks.zcu102_dac_ref_clk.rate": 288e6,
+    "clock.output_clocks.zcu102_dac_ref_clk.divider": 10,
+    "clock.output_clocks.zcu102_adc_device_clk.rate": 144e6,
+    "clock.output_clocks.zcu102_adc_device_clk.divider": 20,
+    "clock.output_clocks.zcu102_dac_device_clk.rate": 144e6,
+    "clock.output_clocks.zcu102_dac_device_clk.divider": 20,
+    "jesd_adc.converter_clock": 3.456e9,
+    "jesd_dac.converter_clock": 6.912e9,
+    "datapath_adc.cddc.decimations": [3, 3, 3, 3],
+    "jesd_adc.bit_clock": 5.76e9,
+    "jesd_adc.multiframe_clock": 4.5e6,
+    "jesd_adc.sample_clock": 144e6,
+    "jesd_dac.bit_clock": 5.76e9,
+    "jesd_dac.multiframe_clock": 4.5e6,
+    "jesd_dac.sample_clock": 144e6,
+    "fpga_adc.type": "qpll",
+    "fpga_adc.sys_clk_select": "XCVR_QPLL0",
+    # QPLL0 of a GTHE4 starts at 9.8 GHz: the lanes run at half its rate
+    "fpga_adc.vco": 11.52e9,
+    "fpga_dac.vco": 11.52e9,
+}
+
+SPOT_CHECKS = {
+    "zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4,
+    # Boards with the 122.88 MHz VCXO
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_vcxo122p88": {
+        **_M8_L4,
+        "clock.vcxo": 122.88e6,
+    },
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd": _M8_L4,
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx": _M8_L4_QPLLRX,
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _M8_L4_OVERLAY,
+}
 
 
 def check_the_first_zcu102_tree_is_the_default_variant():
     preset = boards.get_preset("ad9081_fmca_ebz", "zcu102")
     assert preset.variant == "m8_l4"
     assert preset.status == "ready"
+
+
+def check_a_bitstream_at_another_lane_rate_says_so():
+    # The five m8_l4 trees share one BOOT.BIN, built for 10 Gbps
+    for variant, rate in (("m8_l4_qpllrx", 11.5e9), ("m8_l4_overlay", 5.76e9)):
+        reference = boards.reference("ad9081_fmca_ebz", "zcu102", variant)
+        conflicts = {item.path: item for item in reference.conflicts}
+        for link in reference.links:
+            assert link.lane_rate_hz.value == rate
+            assert dict(link.lane_rate_hz.alt) == {"hdl": 10e9}
+            assert conflicts[f"{link.name}.lane_rate_hz"].chosen == "runtime"
+
+
+def check_sysref_is_the_rate_the_driver_leaves():
+    # Dividers of DEV_SYSREF and FPGA_SYSREF in the tree
+    for variant, in_tree in (("m8_l4_qpllrx", 1280), ("m8_l4_overlay", 1536)):
+        reference = boards.reference("ad9081_fmca_ebz", "zcu102", variant)
+        outputs = {output.label: output for output in reference.outputs}
+        for label in ("DEV_SYSREF", "FPGA_SYSREF"):
+            divider = outputs[label].divider
+            assert divider.source == "runtime"
+            assert divider.value == 2560
+            assert dict(divider.alt) == {"dt": in_tree}

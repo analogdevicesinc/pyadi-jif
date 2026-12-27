@@ -201,7 +201,7 @@ def _reference(
     dts: str,
     links: tuple[RefLink, ...],
     outs: tuple[_Out, ...],
-    pll2: tuple[int, int],
+    pll2: tuple[int, object],
     vcxo: Val,
     conflicts: tuple[Conflict, ...],
     evidence: tuple[str, ...],
@@ -212,7 +212,7 @@ def _reference(
         dts: Device tree file that states the channels.
         links: The links.
         outs: The channels.
-        pll2: Rate of PLL2 (``adi,pll2-output-frequency``) and its line.
+        pll2: Rate of PLL2 (``adi,pll2-output-frequency``) and its lines.
         vcxo: Rate of the VCXO.
         conflicts: Values the sources state differently, other than what
             the drivers change on a clock channel.
@@ -247,7 +247,7 @@ def _link(
     line: int,
     framing: tuple[int, int, int, int],
     sample_rate: tuple[object, str],
-    converter: tuple[float, int],
+    converter: tuple[float, object],
     lane_rate: Val,
     xcvr_pll: Val,
     out_clk: Val,
@@ -262,7 +262,7 @@ def _link(
             the same order and at the same distance in every tree.
         framing: M, L, F and Np. N equals Np in every tree.
         sample_rate: Sample rate and the lines it follows from.
-        converter: Rate of the ADC or DAC and its line.
+        converter: Rate of the ADC or DAC and its lines.
         lane_rate: Lane rate.
         xcvr_pll: Transceiver PLL.
         out_clk: Output clock select of the transceiver.
@@ -301,6 +301,41 @@ def _link(
         out_clk=out_clk,
         converter={"converter_clock": Val(hz, "dt", cite=f"{dts}:{at}")},
     )
+
+
+def _another_lane_rate(
+    rate_hz: float, built_hz: float, project: tuple[str, str]
+) -> tuple[tuple[Val, Val], tuple[Conflict, ...]]:
+    """Lane rates of a tree that runs a bitstream at another rate.
+
+    Args:
+        rate_hz: Lane rate of both links.
+        built_hz: Lane rate the HDL project was built for.
+        project: Where that is stated, for RX and TX.
+
+    Returns:
+        tuple[tuple[Val, Val], tuple[Conflict, ...]]: The RX and the TX lane
+        rate, and a conflict for each.
+    """
+    cite = f"{_JESD_CORE}:254-260"
+    value = tuple(
+        Val(rate_hz, "runtime", {"hdl": built_hz}, cite) for _ in project
+    )
+    conflicts = tuple(
+        Conflict(
+            path=f"{link}.lane_rate_hz",
+            chosen="runtime",
+            values={"runtime": rate_hz, "hdl": built_hz},
+            cites={"runtime": cite, "hdl": built},
+            note="The lane rate of the HDL project picks the transceiver"
+            " settings it is generated with. The driver computes the lane"
+            " rate from the framing and the converter rate of the device"
+            " tree, and sets the transceiver PLL for it over its"
+            f" reconfiguration port ({_ADXCVR}:612-642).",
+        )
+        for link, built in zip(("rx", "tx"), project, strict=True)
+    )
+    return value, conflicts
 
 
 def _rx_on_cpll(cite: str) -> Conflict:
@@ -491,6 +526,174 @@ _M8_L4 = _m8_l4_reference(
     _M8_L4_BUILD,
 )
 
+_M8_L4_VCXO122P88_DTS = (
+    f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4-vcxo122p88.dts"
+)
+_M8_L4_VCXO122P88 = _m8_l4_reference(
+    Val(122.88e6, "dt", cite=f"{_M8_L4_VCXO122P88_DTS}:26"),
+    _M8_L4_LANES,
+    _M8_L4_SHARED_CLOCK,
+    (
+        f"{_M8_L4_VCXO122P88_DTS}:13 includes the m8_l4 tree; :25-26 the"
+        " VCXO and the PLL1 references are all it changes",
+        *_M8_L4_BUILD,
+    ),
+)
+
+_M8_L4_TDD_DTS = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4-tdd.dts"
+_M8_L4_TDD = _m8_l4_reference(
+    Val(100e6, "dt", cite=f"{_M8_L4_DTS}:53"),
+    _M8_L4_LANES,
+    _M8_L4_SHARED_CLOCK,
+    (
+        f"{_M8_L4_TDD_DTS}:13 includes the data offload tree, which includes"
+        f" the m8_l4 tree ({_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4-do.dts"
+        ":13); neither changes a clock or a link",
+        f"{_M8_L4_TDD_DTS}:29 the TDD core runs on channel 6 too",
+        *_M8_L4_BUILD,
+    ),
+)
+
+_M8_L4_BUILT_FOR = (
+    f"{_M8_L4_PARAMS} RX_LANE_RATE=10",
+    f"{_M8_L4_PARAMS} TX_LANE_RATE=10",
+)
+
+
+def _m8_l4_qpllrx_reference() -> Reference:
+    """Reference of the tree that runs the m8_l4 bitstream at 11.5 Gbps.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4-qpllrx.dts"
+    lanes, conflicts = _another_lane_rate(11.5e9, 10e9, _M8_L4_BUILT_FOR)
+    links = (
+        _link(
+            "rx",
+            dts,
+            429,
+            (8, 4, 4, 16),
+            (287.5e6, "57,343,352,387 (ADC rate over both decimations)"),
+            (2.3e9, "57,343"),
+            lanes[0],
+            Val("XCVR_QPLL", "dt", cite=f"{dts}:79"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:80"),
+            HD=0,
+        ),
+        _link(
+            "tx",
+            dts,
+            320,
+            (8, 4, 4, 16),
+            (287.5e6, "56,248,254,281 (DAC rate over both interpolations)"),
+            (6.9e9, "56,248"),
+            lanes[1],
+            Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
+            HD=0,
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("DEV_REFCLK", 2, _DEVICE, 10, 165),
+            _Out("DEV_SYSREF", 3, _SYSREF, 1280, 171, 2560),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 10, 179),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 10, 192),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 5, 199),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1280, 205, 2560),
+        ),
+        (2_875_000_000, "55,135"),
+        Val(100e6, "dt", cite=f"{dts}:53,133"),
+        (
+            *conflicts,
+            _shared_device_clock(f"{_DEFAULT}:92", *_M8_L4_SHARED_CLOCK),
+        ),
+        (
+            f"{dts}:222 the converter clock is channel 2. The direct clock"
+            " and the ADF4372 (:87-109) are commented out as its source"
+            " (:224-228)",
+            f"{dts}:123 SYSREF is at most 2 MHz; :154-159,182-187 channels 0"
+            " and 8 are commented out",
+            f"{dts}:352-373,387-408 decimation 2 in all four main data paths"
+            " and 4 in channelizers 0, 1, 4 and 5; :254,281 interpolation 4"
+            " and 6",
+            f"{_DEFAULT}:126,147 both transceivers take channel 12;"
+            " :92,109 the device clocks are channels 10 and 6",
+            *_M8_L4_BUILD,
+        ),
+    )
+
+
+def _m8_l4_overlay_reference() -> Reference:
+    """Reference of the overlay that runs the m8_l4 bitstream at 5.76 Gbps.
+
+    The overlay states every node it needs, so all lines are its own.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4-overlay.dts"
+    lanes, conflicts = _another_lane_rate(5.76e9, 10e9, _M8_L4_BUILT_FOR)
+    links = (
+        _link(
+            "rx",
+            dts,
+            377,
+            (8, 4, 4, 16),
+            (144e6, "291,300,335 (ADC rate over both decimations)"),
+            (3.456e9, 291),
+            lanes[0],
+            Val("XCVR_QPLL", "dt", cite=f"{dts}:445"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:446"),
+            HD=0,
+        ),
+        _link(
+            "tx",
+            dts,
+            268,
+            (8, 4, 4, 16),
+            (144e6, "196,202,229 (DAC rate over both interpolations)"),
+            (6.912e9, 196),
+            lanes[1],
+            Val("XCVR_QPLL", "dt", cite=f"{dts}:466"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:467"),
+            HD=0,
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 20, 98),
+            _Out("DEV_REFCLK", 2, _DEVICE, 10, 105),
+            _Out("DEV_SYSREF", 3, _SYSREF, 1536, 111, 2560),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 20, 119),
+            _Out("FPGA_REFCLK1", 8, (), 10, 126),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 20, 132),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 10, 139),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 145, 2560),
+        ),
+        (2_880_000_000, 76),
+        Val(100e6, "dt", cite=f"{dts}:70"),
+        (
+            *conflicts,
+            _shared_device_clock(f"{dts}:482", *_M8_L4_SHARED_CLOCK),
+        ),
+        (
+            f"{dts}:169 the converter clock is channel 2; :55 SYSREF is at"
+            " most 2 MHz",
+            f"{dts}:300-321,335-356 decimation 3 in all four main data paths"
+            " and 8 in channelizers 0, 1, 4 and 5; :202,229 interpolation 8"
+            " and 6",
+            f"{dts}:439,460 both transceivers take channel 12; :482,499 the"
+            " device clocks are channels 10 and 6",
+            *_M8_L4_BUILD,
+        ),
+    )
+
 
 _GAPS: dict[str, str] = {
     "conv-ad9081-204c-min-lane": (
@@ -575,6 +778,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_vcxo122p88",
         "ad9081_fmca_ebz",
         "m8_l4_vcxo122p88",
+        reference=_M8_L4_VCXO122P88,
     ),
     _entry(
         "zynqmp",
@@ -583,6 +787,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd",
         "ad9081_fmca_ebz",
         "m8_l4_tdd",
+        reference=_M8_L4_TDD,
     ),
     _entry(
         "zynqmp",
@@ -591,6 +796,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx",
         "ad9081_fmca_ebz",
         "m8_l4_qpllrx",
+        reference=_m8_l4_qpllrx_reference(),
     ),
     _entry(
         "zynqmp",
@@ -599,6 +805,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay",
         "ad9081_fmca_ebz",
         "m8_l4_overlay",
+        reference=_m8_l4_overlay_reference(),
     ),
     _entry(
         "zynqmp",
