@@ -96,9 +96,9 @@ class _Out(NamedTuple):
     enabled: bool = True
     """False for a channel with ``adi,disable``."""
 
-    built: tuple[float, str] | None = None
-    """Rate the HDL project expects of the channel and where it states it,
-    when no driver reconciles it with the device tree."""
+    built: tuple[float, str, str] | None = None
+    """Rate the HDL project expects of the channel, where it states it and
+    what follows, when no driver reconciles it with the device tree."""
 
 
 def _divided(parent_hz: int, divider: int) -> float | Fraction:
@@ -179,7 +179,7 @@ def _output(
         }
         conflicts = ()
         if out.built:
-            rate, built = out.built
+            rate, built, follows = out.built
             values["rate_hz"] = Val(
                 in_tree["rate_hz"], "dt", {"hdl": rate}, cites["rate_hz"]
             )
@@ -195,8 +195,8 @@ def _output(
                     " has no transceiver driver, and the lane clock of the"
                     " device tree is a fixed clock at the lane rate, so the"
                     " drivers of the link cores leave the reference alone"
-                    f" ({_JESD_RX}:872-876, {_JESD_TX}:633-637). Not"
-                    " observed on hardware.",
+                    f" ({_JESD_RX}:872-876, {_JESD_TX}:633-637). {follows}"
+                    " Not observed on hardware.",
                 ),
             )
     else:
@@ -1749,7 +1749,11 @@ _LCPLL_VCO = {
 }
 
 
-def _lcpll(lane_rate: Val, reference: tuple[float, int]) -> dict[str, Val]:
+def _lcpll(
+    lane_rate: Val,
+    reference: tuple[float, int],
+    built: tuple[float, int] | None = None,
+) -> dict[str, Val]:
     """What follows for the LCPLL of a link from its rates.
 
     The dividers are not stated by any source: the transceiver wizard of
@@ -1759,6 +1763,8 @@ def _lcpll(lane_rate: Val, reference: tuple[float, int]) -> dict[str, Val]:
         lane_rate: Lane rate.
         reference: Transceiver reference in hertz, and the whole number it
             takes to make the VCO.
+        built: The same of the bitstream, where it is built for another
+            reference.
 
     Returns:
         dict[str, Val]: VCO, and that the feedback divider has no fraction.
@@ -1767,12 +1773,17 @@ def _lcpll(lane_rate: Val, reference: tuple[float, int]) -> dict[str, Val]:
         ValueError: The whole number is not the one.
     """
     vco, how = _LCPLL_VCO[lane_rate.value]
-    ref, n = reference
-    if ref * n != vco:
-        raise ValueError(f"{ref} Hz * {n} is not the VCO of {vco} Hz")
+    made = []
+    for ref, n in (reference, built) if built else (reference,):
+        if ref * n != vco:
+            raise ValueError(f"{ref} Hz * {n} is not the VCO of {vco} Hz")
+        made.append(f"{ref / 1e6:g} MHz * {n}")
+    cite = made[0]
+    if built:
+        cite += f" with the device tree, {made[1]} as built"
     return {
         "vco": Val(vco, "derived", cite=how),
-        "sdm_data": Val(0, "derived", cite=f"{ref / 1e6:g} MHz * {n}"),
+        "sdm_data": Val(0, "derived", cite=cite),
     }
 
 
@@ -1788,6 +1799,7 @@ def _versal_link(
     HD: int,
     lines_apart: Mapping[str, int] = MappingProxyType(_COMPACT),
     reference: tuple[float, int] = (375e6, 33),
+    built: tuple[float, int] | None = None,
 ) -> RefLink:
     """Reference of one link on a Versal carrier.
 
@@ -1805,6 +1817,7 @@ def _versal_link(
         lines_apart: ``_SPACED`` or ``_COMPACT``.
         reference: Transceiver reference and the feedback divider that makes
             the VCO of it, see ``_lcpll``.
+        built: The same of the bitstream, where it differs.
 
     Returns:
         RefLink: Expected values of the link.
@@ -1823,7 +1836,7 @@ def _versal_link(
         HD,
         jesd204c,
         lines_apart,
-        _lcpll(lane_rate, reference),
+        _lcpll(lane_rate, reference, built),
     )
 
 
@@ -2203,6 +2216,7 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
             HD=0,
             lines_apart=_SPACED,
             reference=(360e6, 33),
+            built=(180e6, 66),
         ),
         _versal_link(
             "tx",
@@ -2222,6 +2236,7 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
             HD=0,
             lines_apart=_SPACED,
             reference=(360e6, 33),
+            built=(180e6, 66),
         ),
     )
     reference = _reference(
@@ -2241,7 +2256,17 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
                 _FPGA_REF,
                 8,
                 168,
-                built=(180e6, f"{params} REF_CLK_RATE=180"),
+                built=(
+                    180e6,
+                    f"{params} REF_CLK_RATE=180",
+                    "The PLL of the bitstream makes 66 times its reference:"
+                    " 180 MHz * 66 = 11.88 GHz, the VCO for 11.88 Gbps. From"
+                    " the 360 MHz of the device tree that is 23.76 GHz, above"
+                    " the 16.375 GHz of the LCPLL. So the two do not run"
+                    " together as shipped. The feedback divider of the preset"
+                    " is the one for 360 MHz, 33, which another build of the"
+                    " project (REF_CLK_RATE=360) would have.",
+                ),
             ),
             _Out("FPGA_SYSREF", 13, (), 768, 175, enabled=False),
         ),

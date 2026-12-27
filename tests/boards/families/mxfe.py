@@ -1106,6 +1106,42 @@ def check_the_clocks_of_the_204c_entries():
         assert sysref == (dividers is not subclass0)
 
 
+def check_a_reference_the_bitstream_cannot_use_says_so():
+    # The bitstream of txmode22-rxmode23 has N / M = 66: 180 MHz * 66 is the
+    # VCO for 11.88 Gbps. 360 MHz * 66 is 23.76 GHz, and the LCPLL ends at
+    # 16.375 GHz
+    for part in ("ad9081", "ad9082"):
+        solution = boards.solve(
+            f"{part}_fmca_ebz", "vck190", "204c_txmode22_rxmode23"
+        )
+        path = "outputs.FPGA_REFCLK2.rate_hz"
+        (note,) = (
+            item.note for item in solution.report.conflicts if item.path == path
+        )
+        for number in ("180 MHz * 66", "23.76 GHz", "16.375 GHz"):
+            assert number in note
+        assert "do not run together" in note
+        lines = str(solution.report).splitlines()
+        assert f"conflict     {path}: dt 360000000.0, hdl 180000000.0" in [
+            line.partition(". Used")[0] for line in lines
+        ]
+        # What the solve does with the 360 MHz of the tree
+        for link in solution.system.board.preset.reference.links:
+            cite = link.fpga["sdm_data"].cite
+            assert "360 MHz * 33" in cite and "180 MHz * 66" in cite
+
+
+def check_a_lane_rate_below_the_data_sheet_is_in_the_report():
+    # 5.98125 Gbps, and the AD9081 has 6 Gbps as lowest rate of JESD204C
+    for pin in ("reference", "topology"):
+        report = boards.solve(
+            "ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", pin=pin
+        ).report
+        reasons = {item.key: item for item in report.deviations}
+        assert reasons["rx.bit_clock_min"].value == 5.98125e9
+        assert "deviation    rx.bit_clock_min = 5981250000: " in str(report)
+
+
 def check_what_a_bitstream_states_differently():
     # make_parameters.txt, or the defaults of the project without one
     for boot_dir, expected in (
