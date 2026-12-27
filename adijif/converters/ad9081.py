@@ -805,7 +805,11 @@ class ad9082_rx(ad9081_rx):
     """AD9082 MxFE RX Clocking Model."""
 
     name = "AD9082_RX"
+    # AD9082 data sheet, Rev. C, table 8, and a receive path without
+    # decimation has the rate of the ADC. The Linux driver warns only above
+    # 6.3 GHz (AD9082_ADC_CLK_FREQ_HZ_MAX, adi_ad9081.h:283 at 4b2e305bc496)
     converter_clock_max = 6e9
+    sample_clock_max = 6e9
 
 
 class ad9082_tx(ad9081_tx):

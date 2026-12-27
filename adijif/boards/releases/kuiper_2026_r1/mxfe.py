@@ -2243,8 +2243,6 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
 def _versal_m1_l8_reference() -> Reference:
     """Reference of one real converter at 5.76 GSPS on vpk180.
 
-    The TX link states no HD, see ``_GAPS``.
-
     Returns:
         Reference: Expected values with sources.
     """
@@ -2512,10 +2510,6 @@ _GAPS: dict[str, str] = {
         "The receive link runs at 5.98125 Gbps, and the AD9081 model of"
         " adijif takes no JESD204C lane rate below 6 Gbps"
     ),
-    "conv-ad9082-limits": (
-        "The receive link runs at 5.76 GSPS, and the AD9082 model of adijif"
-        " takes no sample rate above 4 GSPS, the limit of the AD9081"
-    ),
 }
 
 
@@ -2748,7 +2742,6 @@ ENTRIES = (
         "versal-vpk180-reva-ad9082/m1_l8",
         "ad9082_fmca_ebz",
         "m1_l8",
-        "conv-ad9082-limits",
         reference=_versal_m1_l8_reference(),
     ),
     _entry(

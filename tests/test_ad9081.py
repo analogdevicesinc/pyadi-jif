@@ -532,3 +532,35 @@ def test_another_hd_keeps_the_mode():
     assert (link.F, link.HD) == (1, 1)
     link.HD = 0
     assert link._check_valid_jesd_mode() == "17"
+
+
+@pytest.mark.parametrize(
+    "part, rate, refused",
+    [
+        ("ad9081_rx", 4e9, False),
+        ("ad9081_rx", 4.1e9, True),
+        ("ad9082_rx", 5.76e9, False),
+        ("ad9082_rx", 6e9, False),
+        ("ad9082_rx", 6.1e9, True),
+    ],
+)
+def test_a_receiver_without_decimation_runs_at_its_adc_rate(
+    part, rate, refused
+):
+    """Data sheets, table 8: ADCs up to 4 GSPS (AD9081) and 6 (AD9082)."""
+    link = getattr(adijif, part)()
+    link.set_quick_configuration_mode("19.01", "jesd204c")
+    link.datapath.cddc_decimations = [1] * 4
+    link.datapath.fddc_decimations = [1] * 8
+    link.sample_clock = rate
+    if refused:
+        with pytest.raises(AssertionError, match="sample clock too fast"):
+            link.validate_config()
+    else:
+        link.validate_config()
+
+
+def test_the_adc_of_a_combined_ad9082_has_the_same_limit():
+    """The limit is that of its receive part."""
+    assert adijif.ad9082().adc.sample_clock_max == 6e9
+    assert adijif.ad9081().adc.sample_clock_max == 4e9

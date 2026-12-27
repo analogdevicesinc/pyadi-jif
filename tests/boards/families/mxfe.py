@@ -485,6 +485,16 @@ _VCK190_AD9082 = {
 }
 
 
+_VERSAL_PLL2_2P88 = {
+    "clock.vcxo": 100e6,
+    "clock.vco": 2.88e9,
+    "clock.vcxo_doubler": 2,
+    # 2880 / 200 is 72 / 5
+    "clock.n2": 72,
+    "clock.r2": 5,
+}
+
+
 def _txmode22_rxmode23():
     """versal-vck190-reva-ad9081-204c-txmode22-rxmode23.dts.
 
@@ -502,12 +512,7 @@ def _txmode22_rxmode23():
         "vck190_dac_device_clk": (120e6, 24),
     }
     return {
-        "clock.vcxo": 100e6,
-        "clock.vco": 2.88e9,
-        "clock.vcxo_doubler": 2,
-        # 2880 / 200 is 72 / 5
-        "clock.n2": 72,
-        "clock.r2": 5,
+        **_VERSAL_PLL2_2P88,
         **_outputs(**outputs),
         "jesd_adc.converter_clock": 3.84e9,
         "jesd_dac.converter_clock": 11.52e9,
@@ -522,6 +527,62 @@ def _txmode22_rxmode23():
         # 360 MHz * 33
         **_versal_links(11.88e9),
     }
+
+
+# versal-vpk180-reva-ad9082-m1-l8.dts: PLL2 is 2.88 GHz and both converters
+# run at 5.76 GHz without decimation or interpolation, in modes 19 and 21.
+# The tree has 3.75 MHz on the SYSREF channels. The LEMC is 5.625 MHz, which
+# the driver halves twice to get below 2 MHz
+_M1_L8 = {
+    **_VERSAL_PLL2_2P88,
+    **_outputs(
+        # Channel 2, DEV_REFCLK
+        AD9081_ref_clk=(180e6, 16),
+        # Channel 3, DEV_SYSREF
+        adc_sysref=(1.40625e6, 2048),
+        dac_sysref=(1.40625e6, 2048),
+        # Channel 12, FPGA_REFCLK
+        vpk180_adc_ref_clk=(180e6, 16),
+        vpk180_dac_ref_clk=(180e6, 16),
+        # Channels 10 and 6: 11.88 Gbps / 66
+        vpk180_adc_device_clk=(180e6, 16),
+        vpk180_dac_device_clk=(180e6, 16),
+    ),
+    "jesd_adc.converter_clock": 5.76e9,
+    "jesd_dac.converter_clock": 5.76e9,
+    "datapath_adc.cddc.enabled": [True, False, False, False],
+    "datapath_adc.cddc.decimations": [1] * 4,
+    "datapath_adc.fddc.decimations": [1] * 8,
+    "datapath_dac.cduc.interpolation": 1,
+    "datapath_dac.fduc.interpolation": 1,
+    "datapath_dac.cduc.sources": [[1], [], [], []],
+    # adi_ad9081_device.c:422-462 takes the first set that fits: a VCO of
+    # 5.76 GHz * 2, since one ends at 5.8 GHz, and 11.52 GHz / 180 MHz = 64,
+    # which 5 and 7 do not divide
+    "converter.pll_config.m_vco": 8,
+    "converter.pll_config.n_vco": 8,
+    "converter.pll_config.r": 1,
+    "converter.pll_config.d": 2,
+    # 5.76 GSPS * 16 bits * 66 / 64 / 8 lanes, one octet per frame
+    **{
+        f"jesd_{side}.{key}": value
+        for side in ("adc", "dac")
+        for key, value in {
+            "M": 1,
+            "L": 8,
+            "F": 1,
+            "S": 4,
+            "K": 256,
+            "Np": 16,
+            "HD": 1,
+            "sample_clock": 5.76e9,
+            "bit_clock": 11.88e9,
+            "multiframe_clock": 5.625e6,  # 180 MHz / 32 blocks
+        }.items()
+    },
+    # 180 MHz * 66
+    **_versal_links(11.88e9),
+}
 
 
 SPOT_CHECKS = {
@@ -559,6 +620,7 @@ SPOT_CHECKS = {
     # versal-vck190-reva-ad9082-204c-txmode22-rxmode23.dts changes the part
     # only
     "versal-vck190-reva-ad9082-204c-txmode22-rxmode23": _txmode22_rxmode23(),
+    "versal-vpk180-reva-ad9082/m1_l8": _M1_L8,
 }
 
 
@@ -652,7 +714,7 @@ def check_hd_is_what_the_trees_set():
         ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", 1, 0, False),
         ("ad9081_fmca_ebz", "zc706", "np12", 1, 0, True),
         ("ad9082_fmca_ebz", "zcu102", "m4_l8", 1, 1, True),
-        ("ad9082_fmca_ebz", "vpk180", "m1_l8", 1, 1, False),
+        ("ad9082_fmca_ebz", "vpk180", "m1_l8", 1, 1, True),
         ("ad9081_fmca_ebz", "zcu102", "m8_l4", 0, 0, True),
     ):
         preset = boards.get_preset(board, carrier, variant)
