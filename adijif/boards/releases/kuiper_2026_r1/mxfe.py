@@ -29,7 +29,8 @@ The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. Those about HD follow from the mode tables.
+registry cannot find by itself. Those about HD follow from the mode tables,
+and the one about the PLL of vpk180 from the names ``sys_clk_select`` takes.
 The others were seen in a solve of the entry with its blockers taken away;
 vck190 with GTYP transceivers stood in for vpk180, and the receive side of
 the AD9081 for the AD9209. When the model changes, test them again and
@@ -1611,6 +1612,7 @@ _JESD_EVIDENCE_204C = (
 )
 
 _XCVR = "library/xilinx/scripts/versal_xcvr_subsystem.tcl"
+_TPL_ADC = "library/jesd204/ad_ip_jesd204_tpl_adc/ad_ip_jesd204_tpl_adc.v"
 
 _VERSAL_EVIDENCE = (
     f"{_XCVR}:73-81,90-97 the transceiver settings of both directions: the"
@@ -2044,7 +2046,8 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
 
     Args:
         part: ``"ad9081"`` or ``"ad9082"``. The tree of the second changes
-            the part only. The two bitstreams differ in S of the RX link.
+            the part only. The two bitstreams differ in S of the RX link,
+            and so in F.
 
     Returns:
         Reference: Expected values with sources.
@@ -2143,7 +2146,16 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
     )
     if part == "ad9081":
         reference = _built_with(
-            reference, {"rx.S": (2, f"{params} RX_JESD_S=2")}
+            reference,
+            {
+                # The core works F out: 2 * 12 * 2 / (8 * 2)
+                "rx.F": (
+                    3,
+                    f"{_TPL_ADC}:116,192 with {params} RX_JESD_M=2,"
+                    " RX_JESD_L=2, RX_JESD_S=2, RX_JESD_NP=12",
+                ),
+                "rx.S": (2, f"{params} RX_JESD_S=2"),
+            },
         )
     return reference
 
@@ -2447,6 +2459,19 @@ _GAPS: dict[str, str] = {
         " one plus a fraction of 65536 / 65536, and the fraction has to be"
         " below 1"
     ),
+    # For vpk180 only. The registry finds it on a carrier adijif has, so it
+    # goes when the carrier is added.
+    "fpga-vpk180-lcpll-pin": (
+        "Both links run on the LCPLL of the Versal transceivers, and no"
+        " Xilinx FPGA model of adijif can be pinned to it (sys_clk_select"
+        " takes XCVR_CPLL, XCVR_QPLL0 and XCVR_QPLL1)"
+    ),
+    "clk-fixed-converter-clock": (
+        "The converter runs directly on a fixed clock of 12 GHz that the"
+        " clock chip does not make. adijif has no fixed source for a"
+        " converter clock. Without one it asks the clock chip for the 12 GHz"
+        " and finds no solution, also with this output in not_modelled"
+    ),
     "conv-ad9082-limits": (
         "The receive link runs at 5.76 GSPS, and the AD9082 model of adijif"
         " takes no sample rate above 4 GSPS, the limit of the AD9081"
@@ -2634,6 +2659,7 @@ ENTRIES = (
         "versal-vpk180-reva-ad9081",
         "ad9081_fmca_ebz",
         "default",
+        "fpga-vpk180-lcpll-pin",
         "bug-versal-lcpll-frac-one",
         reference=_versal_ad9081_reference("vpk180"),
     ),
@@ -2690,6 +2716,7 @@ ENTRIES = (
         "versal-vpk180-reva-ad9082",
         "ad9082_fmca_ebz",
         "default",
+        "fpga-vpk180-lcpll-pin",
         "bug-versal-lcpll-frac-one",
         reference=_versal_ad9082_vpk180_reference(),
     ),
@@ -2702,6 +2729,7 @@ ENTRIES = (
         "m1_l8",
         "conv-ad9082-limits",
         "conv-ad9082-hd-m1-l8",
+        "fpga-vpk180-lcpll-pin",
         "bug-versal-lcpll-frac-one",
         reference=_versal_m1_l8_reference(),
     ),
@@ -2740,6 +2768,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/direct-clk",
         "stingray",
         "direct_clk",
+        "clk-fixed-converter-clock",
         reference=_STINGRAY_DIRECT,
     ),
     _entry(
@@ -2749,6 +2778,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk",
         "stingray",
         "vcxo100_direct_clk",
+        "clk-fixed-converter-clock",
         reference=_STINGRAY_VCXO100_DIRECT,
     ),
 )

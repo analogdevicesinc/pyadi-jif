@@ -490,6 +490,7 @@ def check_what_a_bitstream_states_differently():
         (
             "versal-vck190-reva-ad9081-204c-txmode22-rxmode23",
             {
+                "rx.jesd.F": (6, 3),
                 "rx.jesd.S": (4, 2),
                 "outputs.FPGA_REFCLK2.rate_hz": (360e6, 180e6),
             },
@@ -521,6 +522,29 @@ def check_what_a_bitstream_states_differently():
             if item.chosen == "dt"
         }
         assert found == expected, boot_dir
+
+
+def check_a_versal_entry_says_the_lcpll_cannot_be_pinned():
+    # The links of every Versal tree run on the LCPLL. The registry finds
+    # nothing about it on a carrier adijif does not have, so there the entry
+    # says it.
+    found = {"vck190": 0, "vpk180": 0}
+    for entry in boards.kuiper_entries():
+        if entry.arch != "versal" or entry.board not in (
+            "ad9081_fmca_ebz",
+            "ad9082_fmca_ebz",
+            "ad9209_fmca_ebz",
+        ):
+            continue
+        preset = boards.from_kuiper(entry.boot_dir)
+        for link in preset.reference.links:
+            assert link.xcvr_pll.value == "XCVR_LCPLL", entry.boot_dir
+        assert any(
+            "LCPLL" in text and "sys_clk_select" in text
+            for text in preset.blockers
+        ), entry.boot_dir
+        found[entry.carrier] += 1
+    assert found == {"vck190": 6, "vpk180": 3}
 
 
 def check_every_blocked_entry_has_a_design_and_a_reference():
@@ -579,6 +603,10 @@ def check_stingray_with_an_external_converter_clock_is_blocked():
         (slot,) = preset.converters
         assert slot.attrs["clocking_option"] == "direct"
         assert any("DIRECT_CLK_12000M" in text for text in preset.blockers)
+        # Taking that output out of the comparison does not make the entry
+        # solve, so the entry names what is missing
+        (declared,) = preset.entry.blockers
+        assert "no fixed source for a converter clock" in declared
     # The other two take the clock from the HMC7044
     for variant in ("default", "vcxo100"):
         preset = boards.get_preset("stingray", "zcu102", variant)
