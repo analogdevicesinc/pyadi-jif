@@ -48,6 +48,9 @@ observed on hardware.
     or halves the result while it is above
     ``adi,jesd204-max-sysref-frequency-hz``, and writes
     ``K = sysref_src_pll2 / result``, rounded and limited to 1..65535.
+    A link of subclass 0 whose rate does not validate is no error (line
+    1327): the result stays as it was. The other drivers have no such
+    exception.
 
 ``adf4030``
     ``drivers/iio/frequency/adf4030.c``: ``adf4030_jesd204_link_supported``
@@ -475,6 +478,7 @@ def ad9528_sysref(
     doubler: bool = False,
     max_sysref_hz: int | None = None,
     desired_sysref_hz: int = 0,
+    subclasses: Sequence[int] | None = None,
 ) -> Ad9528Sysref:
     """SYSREF rate the AD9528 driver sets when the links start.
 
@@ -490,22 +494,36 @@ def ad9528_sysref(
         max_sysref_hz: ``adi,jesd204-max-sysref-frequency-hz``. Without the
             property the driver uses ``INT_MAX``.
         desired_sysref_hz: ``adi,jesd204-desired-sysref-frequency-hz``.
+        subclasses: JESD204 subclass of each link, in the order of the
+            rates. A subclass 0 link the driver cannot validate does not
+            count, one it can takes part like any other. Every link is
+            subclass 1 when omitted.
 
     Returns:
         Ad9528Sysref: Rate, K and the rate into the K divider.
 
     Raises:
-        ValueError: No link is given, or the driver rejects a link.
+        ValueError: No link is given, the driver rejects a link, or every
+            link is one it leaves out.
     """
     if not link_rates_hz:
         raise ValueError("At least one link rate is needed")
     ndiv = m1 * n2
     vco = vcxo_hz * (2 if doubler else 1) * ndiv // r1  # ad9528.c:1051-1053
     source = vco // (ndiv * 2)  # ad9528.c:1077
+    if subclasses is None:
+        subclasses = (1,) * len(link_rates_hz)
     result = 0
-    for index, rate in enumerate(link_rates_hz):
+    links = zip(link_rates_hz, subclasses, strict=True)
+    for index, (rate, subclass) in enumerate(links):
+        # The first link is held against the generator input, the others
+        # against the result, also when that is still 0
         dividend = result if index else source
-        result = _ad9528_validate(result, source, dividend, rate)
+        try:
+            result = _ad9528_validate(result, source, dividend, rate)
+        except ValueError:
+            if subclass != 0:  # ad9528.c:1327
+                raise
 
     ceiling = _INT_MAX if max_sysref_hz is None else max_sysref_hz
     if desired_sysref_hz and result % desired_sysref_hz == 0:
@@ -513,6 +531,8 @@ def ad9528_sysref(
     else:
         while result > ceiling and _rem(result, result >> 1) == 0:
             result >>= 1
+    if not result:
+        raise ValueError("The AD9528 driver: no link leaves a SYSREF rate")
     k_divider = _div_round_closest(source, result)
     k_divider = max(1, min(AD9528_K_DIV_MAX, k_divider))
     exact = Fraction(vcxo_hz * (2 if doubler else 1), r1 * 2)
@@ -592,18 +612,18 @@ def _rule_dt_divider(
     return dt_divider(params["parent_hz"], params["divider"])
 
 
-def _link_rates_uhz(
+def _in_start_order(
     params: Mapping[str, Any], links: Sequence[LinkSetup]
-) -> list[int]:
-    """LMFC or LEMC rate of the links of a variant, in start order.
+) -> list[LinkSetup]:
+    """Links of a variant in the order the drivers start them.
 
     Args:
         params: Optionally ``links`` (names in start order, default the
-            variant's order) and ``multiblocks_in_emb`` (E by link name).
+            variant's order).
         links: Links of the variant.
 
     Returns:
-        list[int]: Rates in micro-hertz.
+        list[LinkSetup]: The links.
 
     Raises:
         ValueError: ``links`` names a link the variant does not have.
@@ -615,19 +635,35 @@ def _link_rates_uhz(
         raise ValueError(
             f"Unknown link {unknown[0]!r}. Choices: {', '.join(by_name)}"
         )
+    return [by_name[name] for name in order]
+
+
+def _link_rates_uhz(
+    params: Mapping[str, Any], links: Sequence[LinkSetup]
+) -> list[int]:
+    """LMFC or LEMC rate of the links of a variant, in start order.
+
+    Args:
+        params: Optionally ``links``, see :func:`_in_start_order`, and
+            ``multiblocks_in_emb`` (E by link name).
+        links: Links of the variant.
+
+    Returns:
+        list[int]: Rates in micro-hertz.
+    """
     emb = params.get("multiblocks_in_emb", {})
     return [
         link_lmfc_lemc_uhz(
-            by_name[name].sample_rate_hz,
-            by_name[name].M,
-            by_name[name].L,
-            by_name[name].Np,
-            by_name[name].F,
-            by_name[name].K,
-            by_name[name].jesd_class,
-            emb.get(name, 0),
+            link.sample_rate_hz,
+            link.M,
+            link.L,
+            link.Np,
+            link.F,
+            link.K,
+            link.jesd_class,
+            emb.get(link.name, 0),
         )
-        for name in order
+        for link in _in_start_order(params, links)
     ]
 
 
@@ -676,6 +712,7 @@ def _rule_ad9528(
         doubler=params.get("doubler", False),
         max_sysref_hz=params.get("max_sysref_hz"),
         desired_sysref_hz=params.get("desired_sysref_hz", 0),
+        subclasses=[link.subclass for link in _in_start_order(params, links)],
     ).rate_hz
 
 

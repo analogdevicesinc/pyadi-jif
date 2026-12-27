@@ -242,6 +242,27 @@ def test_ad9528_rejects_what_the_driver_rejects():
         ad9528_sysref(122_880_000, [7], m1=3, n2=10)
 
 
+def test_ad9528_forgives_a_subclass_0_link():
+    # ad9528.c:1327 returns the error of a link unless it is subclass 0.
+    # The link then leaves the common rate as it was; one that validates
+    # still takes part in it.
+    def found(rates, subclasses):
+        return ad9528_sysref(
+            122_880_000, rates, m1=3, n2=10, subclasses=subclasses
+        ).rate_hz
+
+    # 7 Hz is a rate the driver rejects
+    assert found([3_840_000, 7], (1, 0)) == 3_840_000
+    # First in line: the driver goes on from a common rate of 0
+    assert found([7, 3_840_000], (0, 1)) == 3_840_000
+    assert found([7_680_000, 3_840_000], (1, 0)) == 3_840_000
+    for subclasses in ((1, 1), (0, 1), None):
+        with pytest.raises(ValueError, match="AD9528 driver rejects"):
+            found([3_840_000, 7], subclasses)
+    with pytest.raises(ValueError, match="no link leaves a SYSREF rate"):
+        found([7, 7], (0, 0))
+
+
 def test_rational_best_approximation_is_the_kernel_one():
     # lib/math/rational.c: the examples of its header comment, and the
     # reduction the AD9528 driver asks for
@@ -281,6 +302,15 @@ def test_ad9528_rule_from_a_variant():
     assert sysref_policy.evaluate(SysrefPolicy("ad9528", params), links) == (
         3_840_000
     )
+    # The rule hands the subclass of each link on: this one has an LMFC of
+    # 7 Hz, which the driver rejects
+    slow = {**link, "sample_rate_hz": 122.88e6 / 2**19}
+    policy = SysrefPolicy("ad9528", params)
+    off = LinkSetup("tx", path="dac", **slow, subclass=0)
+    assert sysref_policy.evaluate(policy, (links[0], off)) == 3_840_000
+    on = LinkSetup("tx", path="dac", **slow)
+    with pytest.raises(ValueError, match="AD9528 driver rejects"):
+        sysref_policy.evaluate(policy, (links[0], on))
     with pytest.raises(ValueError, match="needs 'vcxo_hz', 'm1' and 'n2'"):
         sysref_policy.evaluate(SysrefPolicy("ad9528", {"m1": 3}), links)
 
