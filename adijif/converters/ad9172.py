@@ -328,16 +328,24 @@ class ad9172(ad9172_draw, clock_tree, dac):
             float("inf"),
         )
 
+    def _interpolation_pairs(self) -> Tuple[Tuple[int, int], ...]:
+        """Get the interpolations the mode allows.
+
+        Returns:
+            Tuple[Tuple[int, int], ...]: Channel and main interpolation.
+        """
+        return _INTERPOLATIONS[self._mode_of_the_framing()]
+
     def _check_interpolation(self) -> None:
         """Check the pair of interpolation factors against the mode.
 
         Raises:
             ValueError: The data sheet does not list the pair.
         """
-        mode = self._mode_of_the_framing()
         pair = self.channel_interpolation, self.main_interpolation
-        allowed = _INTERPOLATIONS[mode]
+        allowed = self._interpolation_pairs()
         if pair not in allowed:
+            mode = self._mode_of_the_framing()
             listed = ", ".join(f"{one} * {two}" for one, two in allowed)
             raise ValueError(
                 f"{self.name} has no channel interpolation of {pair[0]} with"

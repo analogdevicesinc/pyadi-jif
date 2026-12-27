@@ -237,6 +237,7 @@ def test_tiny_time_limit_is_not_infeasible():
         ("AD9680", "rx"),
         ("AD9144", "tx"),
         ("AD9152", "tx"),
+        ("AD9172", "tx"),
         ("AD9371", "rx"),
         ("AD9371", "tx"),
         ("AD9371_OBS", "rx"),
@@ -484,3 +485,69 @@ def test_independent_spectrum_validation_rejects_actual_rx_collision():
         _validate_candidate(
             request, rx, None, {"rx": (fit.jesd_class, fit.mode)}
         )
+
+
+@pytest.mark.parametrize(
+    "channels, rate, pairs",
+    [
+        # M 4 at 11.79648 GHz. A main interpolation of 6 ends at 9.45 GHz.
+        # 2 * 8 in mode 4, 4 * 8 in mode 1, 3 * 8 in mode 6 and 8 * 8 in
+        # mode 7 are 14.7 Gbps, too fast for more than 11.79 GHz. Mode 4 has
+        # 3 * 8 (9.8 Gbps) and 4 * 8 left, and mode 1 has 6 * 8 (9.8 Gbps)
+        ((0, 2), 11.79648e9, {(3, 8), (4, 8), (6, 8)}),
+        # Mode 2 (M 6) has no channel interpolation of 2 or 3
+        ((0, 1, 2), 9e9, {(4, 6), (4, 8), (6, 6), (6, 8)}),
+    ],
+)
+def test_the_interpolation_of_an_ad9172_is_a_pair_of_its_mode(
+    channels, rate, pairs
+):
+    from adijif.freqplan import Signal
+
+    _, Target, Request, _, solve = _api()
+    tx = default_tx_plan("AD9172")
+    tx.dac_rate_hz = rate
+    tx.datapath.fduc_enabled = [i in channels for i in range(3)]
+    tx.datapath.fduc_nco_frequencies = [-300e6, 0, 300e6]
+    tx.signals = [Signal(f"S{i}", 0, 10e6, i) for i in channels]
+    # Start with a pair that no mode has
+    tx.datapath.fduc_interpolation = 8
+    tx.datapath.cduc_interpolation = 12
+    result = solve(
+        Request(
+            tx=tx,
+            targets=[
+                Target("tx", f"S{i}", "dac0", 1.5e9 + (i - 1) * 300e6)
+                for i in channels
+            ],
+            automatic={"tx.cduc.interpolation", "tx.fduc.interpolation"},
+            tolerance_hz=5,
+            timeout_s=10,
+        )
+    )
+    assert result.status == "optimal", result.message
+    found = result.tx.datapath
+    pair = found.fduc_interpolation, found.cduc_interpolation
+    assert pair in pairs
+    # The narrowest link that carries the signals: the highest product
+    assert pair[0] * pair[1] == max(one * two for one, two in pairs)
+
+
+def test_a_pair_no_mode_of_an_ad9172_has_is_infeasible():
+    _, Target, Request, _, solve = _api()
+    tx = default_tx_plan("AD9172")
+    tx.dac_rate_hz = 9e9
+    # 4 * 6 is a pair of modes 0, 1 and 2, and not of mode 4
+    tx.datapath.cduc_interpolation = 6
+    result = solve(
+        Request(
+            tx=tx,
+            targets=[
+                Target("tx", "S1", "dac0", 1.2e9),
+                Target("tx", "S2", "dac0", 1.8e9),
+            ],
+            tolerance_hz=5,
+            jesd_modes={"tx": ("jesd204b", "4")},
+        )
+    )
+    assert result.status == "infeasible"

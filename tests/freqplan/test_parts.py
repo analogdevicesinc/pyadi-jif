@@ -25,6 +25,7 @@ PARTS = [
     "AD9680",
     "AD9144",
     "AD9152",
+    "AD9172",
     "AD9371",
     "AD9371_OBS",
     "ADRV9371",
@@ -222,3 +223,48 @@ def test_ad9371_observation_link_carries_one_channel():
     sol = solve_link(rx, req)
     assert sol.message is None
     assert sol.fits, sol.modes
+
+
+def test_ad9172_one_link_feeds_three_channels_of_one_dac():
+    tx = default_tx_plan("AD9172")
+    assert len(tx.datapath.fduc_enabled) == 3
+    assert len(tx.datapath.cduc_enabled) == 1
+    result = compute_tx(tx)
+    assert [n for n, s in result.stages.items() if s.kind == "dac"] == ["dac0"]
+    assert not result.warnings
+    req = tx_link(tx, result)
+    # 11.79648 GHz / 32 with two complex channels
+    assert (req.M, req.sample_rate_hz) == (4, 368.64e6)
+    # Mode 4 at 7.3728 Gbps. The others with M 4 are 1, 6 and 7
+    solution = solve_link(tx, req)
+    assert [mode.mode for mode in solution.fits] == ["4"]
+    # A pair of mode 1 alone: 9 GHz / 24 * 40 bits is 15 Gbps
+    tx.dac_rate_hz = 9e9
+    tx.datapath.cduc_interpolation = 6
+    solution = solve_link(tx, tx_link(tx, compute_tx(tx)))
+    assert [mode.mode for mode in solution.fits] == ["1"]
+    (four,) = (mode for mode in solution.modes if mode.mode == "4")
+    assert "no channel interpolation of 4" in four.converter_reason
+
+
+def test_ad9172_without_channels_uses_the_wideband_modes():
+    tx = default_tx_plan("AD9172")
+    tx.signals = []
+    tx.datapath.fduc_enabled = [False] * 3
+    tx.datapath.cduc_interpolation = 1
+    tx.dac_rate_hz = 3e9
+    req = tx_link(tx, compute_tx(tx))
+    assert (req.M, req.sample_rate_hz) == (2, 3e9)
+    # Two converters at 3 GSPS: 15 Gbps on 8 lanes, 11.25 with 12 bits
+    fits = [mode.mode for mode in solve_link(tx, req).fits]
+    assert fits == ["10", "11", "12"]
+
+
+def test_ad9172_channels_end_at_the_summing_node():
+    tx = default_tx_plan("AD9172")
+    tx.dac_rate_hz = 9.6e9
+    tx.datapath.cduc_interpolation = 6
+    tx.datapath.fduc_interpolation = 3
+    solution = solve_link(tx, tx_link(tx, compute_tx(tx)))
+    assert not solution.fits
+    assert "1.575 GHz" in solution.modes[0].converter_reason

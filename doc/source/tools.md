@@ -452,7 +452,7 @@ page centres on a clickable block diagram of the datapath, in the style of the
 datasheet. Click a block to edit it in the settings panel beside the diagram,
 then pick an output path to see the spectrum after each stage on that path,
 with a quick verdict underneath. It supports **AD9081, AD9082, AD9084,
-AD9088, AD9680, AD9144, AD9152, AD9371, ADRV9371, and ADRV9009**.
+AD9088, AD9680, AD9144, AD9152, AD9172, AD9371, ADRV9371, and ADRV9009**.
 **AD9371_OBS** selects the observation receiver. Available directions and
 controls follow each part's topology: standalone ADCs and DACs have only
 their applicable direction, and transceivers include analog LO translation.
@@ -465,11 +465,14 @@ IBM CP Optimizer).
 | AD9081, AD9082, AD9084, AD9088 | Coarse/fine Rx and Tx chains | Sample rates, stage factors, coarse/fine NCOs |
 | AD9680 | Real bypass or one DDC per ADC | ADC rate, decimation, 12-bit NCOs |
 | AD9144, AD9152 | Real interpolation | DAC rate and interpolation |
+| AD9172 | Three channels (FDUC) and the main datapath (CDUC) of DAC0 | DAC rate, both interpolations, both NCO stages |
 | AD9371, ADRV9371, ADRV9009 | Complex Rx and Tx filter chains | Sample rates, aggregate factors, shared LO per direction |
 | AD9371_OBS | Observation receiver | Sample rate, aggregate decimation, observation LO |
 
 AD9088 exposes eight ADCs and eight DACs. Apollo coarse NCOs use 32-bit
 tuning words and fine NCOs use 48 bits; AD9081/AD9082 NCOs use 48 bits.
+The AD9172 plan is one JESD204B link and the DAC it feeds, with 48-bit NCOs.
+A second DAC takes the dual-link modes, which are not modeled.
 Capability references include the DSP sections of the
 [AD9088 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ad9088.pdf),
 [AD9084 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ad9084.pdf),
