@@ -51,9 +51,10 @@ def _fraction_noise(*rates: Any) -> float:  # noqa: ANN401
     Returns:
         float: Offset of VCO times M in hertz. It is float arithmetic, four
         steps at 64 GHz, unless a given rate is not a whole number of hertz.
-        That one can be typed to a millionth of a hertz. A sample rate that
-        is typed so can be too far off: the lane rate has many times its
-        rounding.
+        That one can be a reference rounded to a millionth of a hertz: half
+        of that times N, at most 160 and a fraction, is 8e-5 Hz. One that is
+        cut there can be 1.6e-4 Hz off, which is too far. So can a rounded
+        sample rate: the lane rate has many times its rounding.
     """
     typed = any(_is_known(rate) and rate % 1 for rate in rates)
     return 1e-4 if typed else 3e-5
