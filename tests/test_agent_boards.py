@@ -70,6 +70,19 @@ def _single_link_preset(entry=True, **board_fields):
     return registry.make_preset(spec, "zcu102", "default", found)
 
 
+def _daq2_reference_gap():
+    """Daq2 on zcu102 with one value declared as not modelled."""
+    preset = boards.get_preset("daq2", "zcu102")
+    reference = dataclasses.replace(
+        preset.reference,
+        not_modelled={"clock.vcxo": "a made up reason for a test"},
+    )
+    entry = dataclasses.replace(preset.entry, reference=reference)
+    return registry.make_preset(
+        preset.board, preset.carrier, preset.variant, entry
+    )
+
+
 @pytest.fixture
 def use_preset(monkeypatch):
     """Make the operations resolve every name to one given preset."""
@@ -170,6 +183,18 @@ def test_get_board_describes_a_blocked_preset(use_preset):
     assert "error" not in result
     assert result["status"] == "blocked"
     assert any("AD0000" in blocker for blocker in result["blockers"])
+
+
+def test_get_board_keeps_the_reasons_of_a_partial_preset(use_preset):
+    preset = _daq2_reference_gap()
+    use_preset(preset)
+
+    result = json.loads(json.dumps(agent_api.get_board("bench")))
+
+    assert result["status"] == "partial"
+    assert result["reference"]["not_modelled"] == {
+        "clock.vcxo": "a made up reason for a test"
+    }
 
 
 def test_every_boot_directory_is_a_board_name():

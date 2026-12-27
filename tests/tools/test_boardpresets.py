@@ -20,6 +20,7 @@ from adijif.tools.explorer.src.pages.helpers.boards import (
     escape_markdown,
     path_reasons,
     report_table,
+    undeclared_gaps,
     verdict_summary,
 )
 
@@ -268,6 +269,44 @@ def test_partial_preset_lists_its_gaps(monkeypatch) -> None:
     assert "Not modelled" in _subheaders(at)
     assert "made up" in _text(at)
     assert f"- {link}.jesd.K" in _text(at)
+
+
+def test_undeclared_gap_is_listed_and_fits_the_table(monkeypatch) -> None:
+    preset = synthetic.bench_mxfe(reference=True)
+    reference = preset.reference
+    link = reference.links[0]
+    path = f"{link.name}.lane_rate_hz"
+    derived = boards.Val(link.lane_rate_hz.value, "derived")
+    links = (
+        dataclasses.replace(link, lane_rate_hz=derived),
+        *reference.links[1:],
+    )
+    entry = dataclasses.replace(
+        preset.entry, reference=dataclasses.replace(reference, links=links)
+    )
+    preset = registry.make_preset(
+        preset.board, preset.carrier, preset.variant, entry
+    )
+    assert preset.status == "partial"
+    reason = undeclared_gaps(preset)[path]
+    row = ReportRow(path, reason, None, "", "not_compared")
+
+    def solved(preset):
+        raise boards.ReferenceMismatch(preset.name, ReferenceReport((row,)))
+
+    _show(monkeypatch, preset)
+    monkeypatch.setattr(boards, "solve_preset", solved)
+    at = _open(preset)
+    assert not at.exception
+    assert "Not compared" in _subheaders(at)
+    assert f"- {escape_markdown(f'{path}: {reason}')}" in _text(at)
+    assert at.dataframe[0].value["Reference"].tolist() == [reason]
+
+    declared = dataclasses.replace(
+        preset.reference, not_modelled={path: "nobody has read this value"}
+    )
+    entry = dataclasses.replace(entry, reference=declared)
+    assert not undeclared_gaps(dataclasses.replace(preset, entry=entry))
 
 
 def test_path_reasons_shows_the_reason_when_there_is_one() -> None:

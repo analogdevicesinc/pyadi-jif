@@ -12,6 +12,7 @@ from .helpers.boards import (
     escape_markdown,
     path_reasons,
     report_table,
+    undeclared_gaps,
     verdict_summary,
 )
 
@@ -214,7 +215,7 @@ class BoardPresets(Page):
                     " nothing to compare it with."
                 )
             else:
-                self._compare(preset.reference, report)
+                self._compare(preset, report)
         if solution is None:
             return
         self.section("Diagram")
@@ -227,18 +228,20 @@ class BoardPresets(Page):
                 " support its system yet. The table above is not affected."
             )
 
-    def _compare(self, reference: Any, report: Any) -> None:
+    def _compare(self, preset: Any, report: Any) -> None:
         """Render the reference next to the solution.
 
         Args:
-            reference: Expected values of the preset.
+            preset: The solved preset, which has a reference.
             report: Report of the solved preset.
         """
+        reference = preset.reference
         self.section("Reference and solution")
         st.caption(
             f"{verdict_summary(report)}. Solved with the transceiver, clock"
             " chip and clock rate settings of the release pinned. A reported"
-            " value is shown and not compared."
+            " value is shown and not compared. A design value is one the"
+            " model repeats from the preset and does not work out."
         )
         st.dataframe(
             report_table(report, reference),
@@ -253,6 +256,10 @@ class BoardPresets(Page):
         if reference.not_modelled:
             self.section("Not modelled")
             st.markdown(_bullets(path_reasons(reference.not_modelled)))
+        missing = undeclared_gaps(preset)
+        if missing:
+            self.section("Not compared")
+            st.markdown(_bullets(path_reasons(missing)))
         if reference.conflicts:
             with st.expander("Where the sources disagree"):
                 st.markdown(

@@ -8,7 +8,7 @@ from typing import Any, Iterable, Mapping, Optional, Union
 
 import pandas as pd
 
-from adijif.boards.reference import iter_values
+from adijif.boards.reference import gaps, is_not_modelled, iter_values
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,23 @@ def path_reasons(items: Union[Mapping[str, str], Iterable[str]]) -> list[str]:
     if isinstance(items, Mapping):
         return [f"{path}: {reason}" for path, reason in items.items()]
     return list(items)
+
+
+def undeclared_gaps(preset: Any) -> dict[str, str]:
+    """Find what the reference of a preset leaves uncompared without saying so.
+
+    Args:
+        preset: A preset with a reference.
+
+    Returns:
+        dict[str, str]: Reason by path. What the reference lists in
+        ``not_modelled`` is left out.
+    """
+    return {
+        path: reason
+        for path, reason in gaps(preset).items()
+        if not is_not_modelled(preset.reference, path)
+    }
 
 
 def _format(value: Any, rate: bool) -> str:
