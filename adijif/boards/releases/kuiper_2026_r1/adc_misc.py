@@ -60,9 +60,10 @@ _GAPS: dict[str, str] = {
     # output is compared with it when it has a SYSREF role.
     "data-ad9083-sysref-not-compared": (
         "Nothing compares the four SYSREF values of this board, the rate and"
-        " the K divider of DEV_SYSREF and of FMC_SYSREF: its link is subclass"
-        " 0, so adijif has no clock for these outputs, and the design states"
-        " no rule for their rate"
+        " the K divider of DEV_SYSREF and of FMC_SYSREF. Its link is subclass"
+        " 0, and a design with such links only states no rule for the rate and"
+        " its reference no SYSREF role, although the clock chip makes both and"
+        " the FPGA takes FMC_SYSREF"
     ),
     "bug-jesd204b-12g5-ceiling": (
         "The link runs at 13 Gbps, and adijif refuses a JESD204B link above"
@@ -168,8 +169,10 @@ def _ad9083_sysref(label: str, channel: int, line: int) -> RefOut:
         line: Line of the signal source of the channel.
 
     Returns:
-        RefOut: The output. It serves no link: the link is subclass 0. The
-        channel divider of the device tree (5) does not divide it.
+        RefOut: The output. It has no role, as the link is subclass 0,
+        although the FPGA takes FMC_SYSREF (projects/ad9083_evb/zcu102/
+        system_top.v:138-141,167 at HDL 4840c81f2). The channel divider of
+        the device tree (5) does not divide it.
     """
     cite = f"{_AD9083_K}; {_AD9083_DTSI}:{line} selects the generator"
     values = {

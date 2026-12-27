@@ -846,7 +846,8 @@ def bench_trx_60khz(**reference):
 
 SYSREF_60KHZ = {
     "outputs.DEV_SYSREF.rate_hz": (
-        "the model has no SYSREF generator and its channel dividers end at 256"
+        "a system does not use the SYSREF generator, and the channel dividers"
+        " end at 256"
     )
 }
 

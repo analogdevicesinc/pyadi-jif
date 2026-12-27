@@ -1091,6 +1091,9 @@ class BoardContext:
     PLLs and output clocks, attributes of the variant, and the rates of
     the reference. Empty under ``pin="topology"``."""
 
+    reframed: tuple[str, ...] = ()
+    """Links that an override gave another framing than the design."""
+
     __hash__ = None  # type: ignore[assignment]
 
 

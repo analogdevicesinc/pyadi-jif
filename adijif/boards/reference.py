@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import functools
 from fractions import Fraction
-from typing import Any, Iterator, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 from adijif.boards import roles, sysref_policy
 from adijif.boards.types import (
@@ -634,11 +634,14 @@ def is_waived(reference: Reference, *paths: str) -> bool:
     return any(path in reference.waived for path in paths)
 
 
-def overridden_paths(overrides: Mapping[str, Any]) -> set[str]:
+def overridden_paths(
+    overrides: Mapping[str, Any], reframed: Iterable[str] = ()
+) -> set[str]:
     """Row paths whose design input a set of overrides replaces.
 
     Args:
         overrides: Override values by key, as given to ``build``.
+        reframed: Links that have another framing than the design.
 
     Returns:
         set[str]: ``<link>.sample_rate_hz`` and ``<link>.lane_rate_hz`` for
@@ -658,7 +661,7 @@ def overridden_paths(overrides: Mapping[str, Any]) -> set[str]:
             names = set(value)
             if names & {"F", "K"}:
                 names.add("E")
-            if names & {"M", "L", "F", "S", "Np", "jesd_class"}:
+            if link in set(reframed):
                 # The mode table has another one for another framing
                 names.add("HD")
             for name in names:
@@ -1308,7 +1311,12 @@ def check(
         reference,
         board.preset,
         free=board.pin == "topology",
-        overridden=overridden_paths(board.overrides),
+        # An override only restates a pin under pin="reference"
+        overridden=(
+            overridden_paths(board.overrides, board.reframed)
+            if board.pin == "topology"
+            else set()
+        ),
     )
     _link_rows(rows, system, config)
     _chip_rows(rows, system, config, upstream)

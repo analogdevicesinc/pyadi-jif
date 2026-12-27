@@ -33,7 +33,7 @@ from typing import Any, Iterator, Mapping
 import numpy as np
 
 from adijif.boards import roles
-from adijif.boards.jesd_modes import JESD_KEYS, resolve_mode
+from adijif.boards.jesd_modes import JESD_KEYS, matching_modes, resolve_mode
 from adijif.boards.reference import TOLERANCE_HZ, is_not_modelled, is_waived
 from adijif.boards.types import (
     PINS,
@@ -388,10 +388,18 @@ def _link_override(
             )
         _check_jesd(key, value)
         applied = dict(value)
+        wiring = {item.key for item in preset.design.deviations}
         if strict:
             for name, item in value.items():
                 pinned = getattr(link, name)
-                if pinned is None:
+                if (
+                    pinned is None
+                    and item is None
+                    and f"{key}.{name}" not in wiring
+                ):
+                    # It restates the design
+                    del applied[name]
+                elif pinned is None:
                     # The design leaves it to the mode table of the part:
                     # the pin is what the table gives, known once the
                     # link is configured
@@ -610,9 +618,8 @@ def _same_framing(obj: Any, link: LinkSetup, designed: LinkSetup) -> bool:
 
 
 def _settle_hd(
-    obj: Any,
     link: LinkSetup,
-    designed: LinkSetup,
+    same_framing: bool,
     deviation: Any,
     stated: Mapping[str, Any],
 ) -> tuple[LinkSetup, Any]:
@@ -623,9 +630,8 @@ def _settle_hd(
     unless an override states HD.
 
     Args:
-        obj: Converter object of the link.
         link: Effective settings of the link.
-        designed: Settings of the link in the design.
+        same_framing: Whether the link has the framing of the design.
         deviation: HD the release sets other than the mode table, if any.
         stated: JESD values an override replaces.
 
@@ -633,7 +639,7 @@ def _settle_hd(
         tuple[LinkSetup, Any]: The settings to look the mode up with, and
         the HD to set over the one of the mode, or ``None``.
     """
-    if not _same_framing(obj, link, designed):
+    if not same_framing:
         if "HD" not in stated:
             link = dataclasses.replace(link, HD=None)
         return link, None
@@ -642,13 +648,52 @@ def _settle_hd(
     return link, None
 
 
+def _find_mode(obj: Any, link: LinkSetup, stated: Mapping[str, Any]) -> str:
+    """Look up the mode of a link.
+
+    Args:
+        obj: Converter object of the link.
+        link: Effective settings of the link.
+        stated: JESD values an override replaces.
+
+    Returns:
+        str: Mode key.
+
+    Raises:
+        ValueError: No mode or several modes match. With an override the
+            message says what it can do about it.
+    """
+    lookup = (obj, link.jesd_class, link.jesd, link.mode_hint)
+    try:
+        return resolve_mode(*lookup)
+    except ValueError as exc:
+        if not stated:
+            raise
+        key = f"Override {link.name}.jesd"
+        found = matching_modes(*lookup)
+        if found:
+            raise ValueError(
+                f"{key}: modes {', '.join(found)} of {obj.name} have this"
+                " framing, and an override cannot choose between them"
+            ) from exc
+        kept = [
+            f"{name}={getattr(link, name)}"
+            for name in JESD_KEYS
+            if name not in stated and getattr(link, name) is not None
+        ]
+        raise ValueError(
+            f"{key}: {exc}. The override leaves {', '.join(kept)} as in the"
+            " design. Another framing can need another value of these"
+        ) from exc
+
+
 def _configure_link(
     binding: roles.LinkBinding,
     link: LinkSetup,
     designed: LinkSetup,
     deviation: Any = None,
     stated: Mapping[str, Any] | None = None,
-) -> None:
+) -> bool:
     """Apply the datapath, rate and framing of a link to its object.
 
     Args:
@@ -658,25 +703,44 @@ def _configure_link(
         deviation: HD the release sets other than the mode table, if any.
         stated: JESD values an override replaces.
 
+    Returns:
+        bool: Whether the link has the framing of the design.
+
     Raises:
         BoardNotBuildable: The link is subclass 0 and the model cannot turn
             its SYSREF request off.
-        ValueError: ``deviation`` is what the mode table has.
+        ValueError: ``deviation`` is what the mode table has, N and CS do
+            not fit in Np, or an override leaves a value to the mode table
+            that the table does not have.
     """
     obj = binding.link
+    stated = stated or {}
     for attr, value in link.datapath.items():
         datapath = getattr(obj, "datapath", None)
         on_datapath = datapath is not None and hasattr(datapath, attr)
         target = datapath if on_datapath else obj
         _set(target, attr, value, f"{link.name}.datapath")
     obj.sample_clock = _number(link.sample_rate_hz)
-    link, hd = _settle_hd(obj, link, designed, deviation, stated or {})
-    mode = resolve_mode(obj, link.jesd_class, link.jesd, link.mode_hint)
+    same_framing = _same_framing(obj, link, designed)
+    link, hd = _settle_hd(link, same_framing, deviation, stated)
+    mode = _find_mode(obj, link, stated)
     obj.set_quick_configuration_mode(mode, link.jesd_class)
+    row = next(iter(obj.quick_configuration_modes[link.jesd_class].values()))
+    for name, value in stated.items():
+        if value is None and name not in row:
+            raise ValueError(
+                f"Override {link.name}.jesd.{name}=None leaves {name} to the"
+                f" mode table, and that of {obj.name} has none. Give a number"
+            )
     for name in ("K", "N", "CS", "HD"):
         value = getattr(link, name)
         if value is not None and getattr(obj, name) != value:
             _assign(obj, name, value, f"{link.name}.jesd.{name}")
+    if None not in (obj.N, obj.CS, obj.Np) and obj.N + obj.CS > obj.Np:
+        raise ValueError(
+            f"{link.name}.jesd: N={obj.N} and CS={obj.CS} do not fit in"
+            f" Np={obj.Np}. An override of Np has to state N as well"
+        )
     if hd is not None:
         if obj.HD == hd:
             raise ValueError(
@@ -691,6 +755,7 @@ def _configure_link(
                 ("subclass 0 needs a way to turn the SYSREF request off",),
             )
         obj.sysref_source = "none"
+    return same_framing
 
 
 def _reference_value(value: Any, vcxo: Any, clock: Any) -> Any:
@@ -1097,16 +1162,19 @@ def build_preset(
             _set(converter, attr, value, f"slot {slot.slot}")
     bindings = roles.bind_links(system, preset)
     deviating = _hd_deviations(design)
+    reframed = []
     for link, designed in zip(plan.links, design.links, strict=True):
         unset = plan.unset.get(link.name, {})
         stated = (overrides or {}).get(f"{link.name}.jesd", {})
-        _configure_link(
+        same_framing = _configure_link(
             bindings[link.name],
             link,
             designed,
             deviating.get(link.name),
             {key: item for key, item in stated.items() if key not in unset},
         )
+        if not same_framing:
+            reframed.append(link.name)
         for name, value in unset.items():
             in_effect = getattr(bindings[link.name].link, name)
             _contradicts(preset, f"{link.name}.jesd.{name}", value, in_effect)
@@ -1160,6 +1228,7 @@ def build_preset(
         plls=plls,
         overrides=dict(overrides or {}),
         clocks=clocks,
+        reframed=tuple(reframed),
     )
     pins += _constrain_clocks(system, preset, pin)
     system.board = dataclasses.replace(system.board, pins=tuple(pins))

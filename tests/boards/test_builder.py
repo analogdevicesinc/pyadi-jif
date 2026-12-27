@@ -767,7 +767,49 @@ def test_an_hd_deviation_belongs_to_the_framing_of_the_design():
     # The value of the release can be stated, and N and CS are no framing
     assert hd("topology", {"HD": 1}) == 1
     assert hd("topology", {"CS": None}) == 1
-    assert hd("topology", {"N": None}) == 1
+    assert hd("topology", {"N": 12}) == 1
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        ({"N": None}, "that of AD9081_RX has none. Give a number"),
+        ({"L": 2, "F": 6, "Np": 12}, "An override of Np has to state N"),
+        ({"jesd_class": "jesd204c"}, "leaves .*K=32.* as in the design"),
+        (
+            {"M": 6, "L": 6, "F": 4, "S": 2},
+            "modes 15.11, 15.0 of AD9081_RX .* cannot choose",
+        ),
+    ],
+)
+def test_a_framing_override_that_cannot_be_applied(value, message):
+    preset = boards.from_kuiper(ZCU102 + "m8_l4")
+    with pytest.raises(ValueError, match=message):
+        boards.build_preset(
+            preset, pin="topology", overrides={"rx.jesd": value}
+        )
+
+
+def test_none_can_restate_what_the_design_leaves_to_the_mode_table():
+    preset = boards.from_kuiper("zynqmp-zcu102-rev10-fmcdaq2")
+    system = boards.build_preset(preset, overrides={"tx.jesd": {"CS": None}})
+    assert system.board.links["tx"].link.CS == 0
+    # With a deviation None asks for the mode table, and that is no pin
+    with pytest.raises(ValueError, match="contradicts the pin"):
+        boards.build_preset(
+            _mxfe_with_hd(1), overrides={"rx.jesd": {"HD": None}}
+        )
+
+
+@pytest.mark.parametrize("pin", ["reference", "topology"])
+def test_restating_the_framing_does_not_hide_another_hd(pin):
+    preset = boards.from_kuiper(ZCU102 + "m8_l4")
+    system = boards.build_preset(
+        preset, pin=pin, overrides={"rx.jesd": {"M": 8}}
+    )
+    system.converter.adc.HD = 1
+    row = boards.check(system, system.solve()).row("rx.jesd.HD")
+    assert (row.expected, row.actual, row.verdict) == (0, 1, "mismatch")
 
 
 ZCU102 = "zynqmp-zcu102-rev10-ad9081/"
