@@ -347,7 +347,7 @@ Two ADCs up to 1.4 GSPS with the clock tree of an AD9680, and up to four lanes o
 
 The part has no register that selects a numbered mode, so the names of its modes state the framing: `M2L4Np16S1` has two converters, four lanes, 16-bit samples, and one sample per frame. The model has the 21 output configurations of the data sheet with N' = 16. It doesn't have those with N' = 12 and N' = 8.
 
-The data sheet lists which decimation ratios go with M, L, and the lane rate. The model refuses any other when it checks the configuration.
+The data sheet lists which decimation ratios go with M, L, and the lane rate. The model refuses any other when it checks the configuration. `get_max_sample_rates` and `find_extreme_rate` keep the decimation that is set and don't check it. Call `validate_config` for the rate that they return.
 
 ### AD9695 diagram
 

@@ -260,6 +260,20 @@ def check_daq2_m4_l4_is_ready():
     assert not preset.reference.not_modelled
 
 
+def check_daq2_m4_l4_solves_with_only_the_topology():
+    # The VCXO and the framing are given: 20 bits on each lane per sample of
+    # 250 MSPS and of 500 MSPS, and an ADC and a DAC clock of 1 GHz
+    preset = boards.get_preset("daq2", "zcu102", "m4_l4")
+    config = boards.solve_preset(preset, pin="topology").config
+    outputs = config["clock"]["output_clocks"]
+    for part, rate in (("AD9680", 5e9), ("AD9144", 10e9)):
+        assert outputs[f"{part}_ref_clk"]["rate"] == 1e9
+        assert config[f"jesd_{part}"]["bit_clock"] == rate
+        # The link clock, lane rate / 40
+        link_clock = outputs[f"zcu102_{part}_device_clk"]["rate"]
+        assert link_clock == rate / 40
+
+
 def _outputs(reference):
     """Channel, rate and divider of every output, by its name."""
     return {

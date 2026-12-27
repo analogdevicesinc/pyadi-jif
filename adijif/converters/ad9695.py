@@ -50,7 +50,9 @@ quick_configuration_modes = {
 }
 
 # The chip decimation ratios Table 35 lists for M and L, by lane rate: below
-# 3.375 Gbps, below 6.75 Gbps, up to 13.5 Gbps, and above
+# 3.375 Gbps, below 6.75 Gbps, up to 13.5 Gbps, and above. Each of them keeps
+# to the two rules of the footnote: lane rate / 40 is not above the ADC clock,
+# and lcm(20 * decimation * sample rate / lane rate, decimation) is at most 64
 _DECIMATIONS: Dict[Tuple[int, int], Tuple[Tuple[int, ...], ...]] = {
     (1, 1): (
         (2, 4, 5, 6, 8, 10, 12),
