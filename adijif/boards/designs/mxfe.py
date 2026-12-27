@@ -541,6 +541,12 @@ _ZC706_NP12 = _variant(
 # unless a variant says otherwise.
 _VERSAL = ("XCVR_LCPLL", "XCVR_PROGDIV_CLK")
 
+# Lane n of the receive and of the transmit link are in one channel, and both
+# protocols of a quad run from its LCPLLs and one reference: :160-171,186-198,
+# 450-455 of the same file. An LCPLL then has one M, N and output rate for
+# the two links.
+_ONE_QUAD = (("rx", "tx"),)
+
 
 def _versal_default(name: str = "default") -> Variant:
     """M = 8, L = 8 at 2 GSPS: mode 26 for receive and 24 for transmit.
@@ -557,6 +563,7 @@ def _versal_default(name: str = "default") -> Variant:
         _rx(1, 1, *_VERSAL, **framing),
         _tx(2, 1, *_VERSAL, **framing),
         3_000_000_000,
+        shared_quads=_ONE_QUAD,
     )
 
 
@@ -578,6 +585,7 @@ _204C_TXMODE22_RXMODE23 = _variant(
     ),
     2_880_000_000,
     shared=(("rx.fpga-ref", "tx.fpga-ref"),),
+    shared_quads=_ONE_QUAD,
     sysref=None,
     deviations=(
         Deviation(
@@ -597,6 +605,7 @@ _204C_TXMODE23_RXMODE25 = _variant(
     _rx(2, 1, *_VERSAL, **_framing_c(4, 4, 3, 2, 256, 2e9, HD=0)),
     _tx(6, 1, *_VERSAL, **_framing_c(4, 4, 3, 2, 256, 2e9, HD=0)),
     3_000_000_000,
+    shared_quads=_ONE_QUAD,
 )
 
 # M = 4, L = 8 at 4 GSPS: mode 27 for receive and 35 for transmit
@@ -673,6 +682,7 @@ register(
                     _rx(1, 1, *_VERSAL, nodes=8, **_M4_L8_4GSPS),
                     _tx(1, 1, *_VERSAL, nodes=8, **_M4_L8_4GSPS),
                     3_000_000_000,
+                    shared_quads=_ONE_QUAD,
                 ),
                 _204C_TXMODE22_RXMODE23,
             ),
@@ -695,6 +705,7 @@ register(
                         **_framing_c(1, 8, 1, 4, 256, 5.76e9, Np=16, HD=1),
                     ),
                     2_880_000_000,
+                    shared_quads=_ONE_QUAD,
                 ),
             ),
         },

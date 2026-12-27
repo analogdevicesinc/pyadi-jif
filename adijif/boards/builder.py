@@ -1239,6 +1239,12 @@ def build_preset(
         _select_per_link(
             system, bindings, "sysref_period", "sysref_period", periods
         )
+    if design.shared_quads:
+        groups = [
+            [bindings[name].link for name in group]
+            for group in design.shared_quads
+        ]
+        _set(system.fpga, "shared_quads", groups, "fpga")
     for deviation in design.deviations:
         if _is_jesd_key(deviation.key):
             continue

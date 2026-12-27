@@ -121,6 +121,12 @@ def _variant(
         # One ADF4030 output is SYSREF of the converter, and one HMC7044
         # output the transceiver reference of both links
         shared=(("rx.sysref", "tx.sysref"), ("rx.fpga-ref", "tx.fpga-ref")),
+        # The receive and the transmit lanes of a side are in the same quads,
+        # and an LCPLL of a quad has one M, N and output rate for both:
+        # projects/ad9084_ebz/common/ad9084_ebz_bd.tcl:383,436 and
+        # library/xilinx/scripts/versal_xcvr_subsystem.tcl:160-171,186-198,
+        # 434-455
+        shared_quads=(("rx", "tx"),),
         sysref=SysrefPolicy(
             "adf4030",
             {

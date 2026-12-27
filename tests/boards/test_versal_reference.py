@@ -6,8 +6,11 @@ are stated and compared, the VCO and the whole feedback divider are derived
 and compared, and the split into M, N, D and CLKOUT_RATE is only shown.
 """
 
+import dataclasses
+
 import pytest
 
+from adijif import boards
 from adijif.boards.reference import compared_derivations, gaps
 from adijif.boards.types import Val
 
@@ -82,3 +85,65 @@ def test_a_vco_that_does_not_follow_is_a_gap():
     stated = {**_derived(), "vco": Val(8.1e9, "hdl", cite="x")}
     preset = synthetic.bench_versal(None, fpga=stated, lane_rate_hz=lane)
     assert gaps(preset) == {}
+
+
+# --- the links of a quad ---------------------------------------------------
+
+# The entries whose HDL project has a receive and a transmit protocol. Every
+# one has as many receive as transmit lanes, both from lane 0 of the same
+# quads, so each LCPLL that is on drives both links.
+TWO_WAY = (
+    "versal-vck190-reva-ad9081",
+    "versal-vck190-reva-ad9081-204c-txmode22-rxmode23",
+    "versal-vck190-reva-ad9081-204c-txmode23-rxmode25",
+    "versal-vck190-reva-ad9082",
+    "versal-vck190-reva-ad9082-204c-txmode22-rxmode23",
+    "versal-vpk180-reva-ad9081",
+    "versal-vpk180-reva-ad9082",
+    "versal-vpk180-reva-ad9082/m1_l8",
+    "versal_apollo/versal-vck190-reva-ad9084",
+    "versal_apollo/versal-vpk180-reva-ad9084",
+    "versal_apollo/versal-vpk180-reva-ad9084/m4_l1",
+)
+
+
+def test_the_links_of_a_versal_entry_share_their_lcplls():
+    found = {
+        entry.boot_dir: boards.from_kuiper(entry.boot_dir)
+        for entry in boards.kuiper_entries()
+        if entry.arch == "versal"
+    }
+    assert set(found) == {*TWO_WAY, "versal-vck190-reva-ad9209"}
+    for boot_dir, preset in found.items():
+        # INTF_CFG is RX in the project of the AD9209
+        groups = (("rx", "tx"),) if boot_dir in TWO_WAY else ()
+        assert preset.design.shared_quads == groups, boot_dir
+        lanes = {link.L for link in preset.design.links}
+        assert len(lanes) == 1, boot_dir
+
+
+@pytest.mark.parametrize("pin", ["reference", "topology"])
+def test_a_shared_quad_reaches_the_fpga_at_both_pin_levels(pin):
+    spec = synthetic.BENCH_MXFE
+    (variant,) = spec.carriers["zcu102"]
+    # The bench has one link on each QPLL, which one quad cannot run
+    links = [dataclasses.replace(x, xcvr_pll="QPLL0") for x in variant.links]
+    variant = dataclasses.replace(
+        variant, links=links, shared_quads=[["rx", "tx"]]
+    )
+    assert variant.shared_quads == (("rx", "tx"),)
+    carriers = {"zcu102": (variant,)}
+    preset = synthetic.preset(
+        dataclasses.replace(spec, carriers=carriers), "zcu102"
+    )
+
+    system = boards.build_preset(preset, pin=pin)
+
+    converter = system.converter
+    assert system.fpga.shared_quads == ((converter.adc, converter.dac),)
+
+
+def test_a_shared_quad_names_links_of_the_variant():
+    (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]
+    with pytest.raises(ValueError, match="names 'orx'.*Choices: rx, tx"):
+        dataclasses.replace(variant, shared_quads=(("rx", "orx"),))

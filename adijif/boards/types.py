@@ -548,6 +548,14 @@ class Variant:
     """Groups of roles that one physical clock output serves. Wiring: it
     holds at both pin levels."""
 
+    shared_quads: tuple[tuple[str, ...], ...] = ()
+    """Groups of links whose lanes are in one transceiver quad, by name:
+    ``fpga.shared_quads``. Those on one kind of quad PLL have one setting
+    for it. State it where the HDL project has two links in a quad and more
+    than one set of dividers makes their VCO, as on a Versal carrier, whose
+    dividers no source states. Wiring: it holds at both pin levels. Ex:
+    ``(("rx", "tx"),)``."""
+
     sysref: SysrefPolicy | None = None
     """How the SYSREF rate is decided at run time. Stated when a clock chip
     or a PLL of the board makes SYSREF, whatever the subclass of the links,
@@ -584,12 +592,19 @@ class Variant:
         """Freeze the fields and check the link names.
 
         Raises:
-            ValueError: Two links share a name.
+            ValueError: Two links share a name, or a group of
+                ``shared_quads`` names a link the variant does not have.
         """
         _freeze_fields(self)
         names = [link.name for link in self.links]
         if len(set(names)) != len(names):
             raise ValueError(f"Variant {self.name!r} repeats a link name")
+        for name in (name for group in self.shared_quads for name in group):
+            if name not in names:
+                raise ValueError(
+                    f"Variant {self.name!r}: shared_quads names {name!r},"
+                    f" which is no link. Choices: {', '.join(names)}"
+                )
 
 
 @dataclass(frozen=True)
