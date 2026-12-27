@@ -306,7 +306,7 @@ class ad9528(ad9528_bf):
         The generator takes the highest rate that divides the multiframe
         clock of every link, unless :attr:`sysref` or a clock constraint
         asks for another one. It is a whole number of hertz whenever one
-        such rate is.
+        such rate is. With GEKKO it is any rate that fits.
 
         A clock requested by name in ``set_requested_clocks`` is always a
         channel divider output.

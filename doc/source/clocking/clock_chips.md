@@ -109,12 +109,15 @@ multiframe clock of every link, by any whole number up to 1024. The solver takes
 the highest such rate, which is the greatest common divisor of the multiframe
 clocks and VCXO / R1 / 2. It is a whole number of hertz whenever one of the
 possible rates is. A 100 MHz VCXO and a multiframe clock of 31.25 MHz give
-6.25 MHz, for example.
+6.25 MHz, for example. GEKKO has no room for this objective and returns any rate
+that fits.
 
 ```{note}
 Earlier versions made SYSREF with the channel dividers of the AD9528, so the
 SYSREF a system picks by default is another one now. It is often lower. Set
-`sysref_from` as shown below to get the old rate back.
+`sysref_from` as shown below to get the old rate back. The search for the
+highest rate can also end at another transceiver reference or transceiver PLL,
+if your settings leave more than one open. Constrain the reference to keep it.
 ```
 
 The driver also halves the rate until it is within the limit in the device tree

@@ -172,6 +172,11 @@ def check_the_part_and_the_blockers():
         assert not any("60 kHz" in text for text in preset.blockers)
         missing = f"adijif has no converter model '{part}'"
         assert (missing in preset.blockers) == (part == "ad9375")
+        # The model leaves the limit out, and the AD9528 makes the highest
+        # rate the links have in common, 122.88 MHz / 2 / 16
+        limit = [text for text in preset.blockers if "78125 Hz" in text]
+        assert len(limit) == (part == "ad9371")
+        assert all("takes the 3.84 MHz" in text for text in limit)
         # What the AD9371 model lacks is no reason on a board without one
         about = any("AD9371 model" in text for text in preset.blockers)
         assert about == (part == "ad9371")

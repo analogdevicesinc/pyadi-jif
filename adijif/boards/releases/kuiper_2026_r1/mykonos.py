@@ -590,8 +590,8 @@ _GAPS: dict[str, str] = {
     ),
     "conv-ad9371-max-sysref": (
         "The AD9371 model reports the SYSREF limit of 78125 Hz but does not"
-        " apply it: without the pins of the reference the solver may pick a"
-        " higher rate, up to the 3.84 MHz the links have in common"
+        " apply it: without the pins of the reference the solver takes the"
+        " 3.84 MHz the links have in common"
     ),
 }
 
