@@ -96,9 +96,12 @@ class ad9081_core(converter, metaclass=ABCMeta):
 
     config = {}  # type: ignore
 
-    # Limits of the DAC clock, which is the device clock without the PLL
-    device_clock_min = 2.9e9
-    device_clock_max = 12e9
+    # Limits of the device clock without the PLL, in whole hertz. It is the
+    # DAC clock then. That one goes down to 2.9 GHz, but the driver turns the
+    # PLL on for a device clock of 3 GHz and below
+    # (AD9081_REF_CLK_FREQ_HZ_MAX)
+    device_clock_min = 3_000_000_001
+    device_clock_max = 12_000_000_000
     _lmfc_divisor_sysref_available = [
         1,
         2,
@@ -196,10 +199,12 @@ class ad9081_core(converter, metaclass=ABCMeta):
         raise NotImplementedError
 
     def _check_direct_clock(self, clk: Any) -> None:  # noqa: ANN401
-        """Hold the device clock of a bypassed PLL to the DAC clock limits.
+        """Hold the device clock to the rates that bypass the PLL.
 
-        The Linux driver reads the choice from the rate: it bypasses the
-        PLL for a device clock above 3 GHz (AD9081_REF_CLK_FREQ_HZ_MAX).
+        The Linux driver reads the choice from the rate, in whole hertz: it
+        bypasses the PLL for a device clock above 3 GHz
+        (AD9081_REF_CLK_FREQ_HZ_MAX) and turns it on for any other. The
+        device clock is then the DAC clock, which ends at 12 GHz.
 
         Args:
             clk (Any): Rate in hertz, or a solver expression of it.
@@ -213,12 +218,19 @@ class ad9081_core(converter, metaclass=ABCMeta):
         elif not low <= clk <= high:
             raise ValueError(
                 f"The {self.name} cannot run directly on a clock of "
-                f"{clk / 1e9:g} GHz: without the on-chip PLL the device "
-                f"clock is the DAC clock, which has to be {low / 1e9:g} to "
+                f"{clk / 1e9:g} GHz: the on-chip PLL is bypassed for a "
+                f"device clock above {low / 1e9:g} GHz and up to "
                 f"{high / 1e9:g} GHz"
             )
 
     def _pll_config(self, rxtx: bool = False) -> Dict:
+        if self.solver != "CPLEX":
+            # Said first: no setting of the part changes it
+            raise Exception(
+                f"The {self.name} with its on-chip PLL needs the CPLEX "
+                f"solver, not {self.solver}. Set clocking_option to 'direct' "
+                "for a device clock that bypasses the PLL"
+            )
         self._converter_clock_config()  # type: ignore
 
         self.config["ad9081_m_vco"] = self._convert_input(
@@ -311,20 +323,17 @@ class ad9081_core(converter, metaclass=ABCMeta):
         )
 
         # Make ref_clk an integer since API requires it
-        if self.solver == "CPLEX":
-            self.config["integer_ad9081_ref_clk"] = integer_var(
-                min=int(100e6),
-                max=int(2e9),
-                name=self._variable_name("integer_ad9081_ref_clk"),
-            )
-            self._add_equation(
-                [
-                    self.config["integer_ad9081_ref_clk"]
-                    == self.config["ad9081_ref_clk"]
-                ]
-            )
-        else:
-            raise Exception("Only CPLEX solver supported")
+        self.config["integer_ad9081_ref_clk"] = integer_var(
+            min=int(100e6),
+            max=int(2e9),
+            name=self._variable_name("integer_ad9081_ref_clk"),
+        )
+        self._add_equation(
+            [
+                self.config["integer_ad9081_ref_clk"]
+                == self.config["ad9081_ref_clk"]
+            ]
+        )
 
         return self.config["ad9081_ref_clk"]
 
@@ -451,12 +460,25 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
 
         Returns:
             Any: Solver expression of the rate, which has a divider of 1 to
-            4 to choose.
+            4 to choose. Of an ADC clock that is known only the dividers
+            with a device clock within the limits are left.
         """
+        adc_clk = self.decimation * self.sample_clock
+        dividers = [*self.l_available]
+        if isinstance(adc_clk, (int, float)):
+            dividers = [
+                divider
+                for divider in dividers
+                if self.device_clock_min
+                <= adc_clk * divider
+                <= self.device_clock_max
+            ]
+            if not dividers:
+                self._check_direct_clock(adc_clk * max(self.l_available))
         self.config["l"] = self._convert_input(
-            [*self.l_available], self._variable_name("l")
+            dividers, self._variable_name("l")
         )
-        return self.decimation * self.sample_clock * self.config["l"]
+        return adc_clk * self.config["l"]
 
     def _check_valid_internal_configuration(self) -> None:
         mode = self._check_valid_jesd_mode()

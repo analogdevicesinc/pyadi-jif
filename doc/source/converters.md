@@ -9,7 +9,7 @@ Four types of data converters are supported: ADCs, DACs, transceivers, and ADC/D
 
 **pyadi-jif** supports both direct clocking and on-board PLL generation for different converters. Assuming the desired parts support those features. Usually, an external clock generation source, like a PLL, is used to have better phase noise performance. However, routing faster clocks can be challenging above 10 GHz. If a part does support both options (like the [AD9081](https://www.analog.com/en/products/ad9081.html)) the internal solver does not look across both options. One mode must be selected before the solver is called. If both options are available the internal PLL is used by default. This is set through the property **clocking_option**.
 
-With the on-chip PLL bypassed, the device clock of an AD9081 or AD9082 is the DAC clock, 2.9 to 12 GHz. The ADC clock is still that clock divided by 1 to 4, also on a part that only receives, and the two links still share one SERDES PLL. The solver keeps to both rules in either mode.
+With the on-chip PLL bypassed, the device clock of an AD9081 or AD9082 is the DAC clock. It has to be above 3 GHz, because the driver turns the PLL on for any device clock of 3 GHz and below, and it ends at 12 GHz. The ADC clock is still that clock divided by 1 to 4, also on a part that only receives, and the two links still share one SERDES PLL. The solver keeps to both rules in either mode.
 
 ```{exec_code}
 #HIDE:START

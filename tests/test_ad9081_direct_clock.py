@@ -1,7 +1,9 @@
 """An AD9081 that runs directly on its device clock, without its PLL.
 
-The device clock is then the DAC clock (2.9 to 12 GHz). The ADC clock is
-that divided by 1 to 4, and the two sides share one SERDES PLL, so the
+The device clock is then the DAC clock, above 3 GHz and up to 12 GHz. At
+3 GHz and below adi_ad9081_device_clk_config_set() turns the PLL on: it
+reads the choice from the rate (AD9081_REF_CLK_FREQ_HZ_MAX,
+adi_ad9081_device.c:593 at Linux 4b2e305bc496). The ADC clock is that divided by 1 to 4, and the two sides share one SERDES PLL, so the
 lane rate of the DAC link is a power of 2 times that of the ADC link.
 adi_ad9081_device_clk_config_set() refuses another ADC clock divider with
 the PLL bypassed as well.
@@ -64,15 +66,34 @@ def test_the_adc_clock_is_the_dac_clock_over_1_to_4(adc, ratio, solver):
 @pytest.mark.parametrize("solver", ["CPLEX", "gekko"])
 @pytest.mark.parametrize(
     ("dac", "adc", "ghz"),
-    [((2, 4), (2, 4), "2"), ((12, 6), (6, 3), "18")],
-    ids=["below", "above"],
+    [
+        ((2, 4), (2, 4), "2"),
+        # The driver runs the PLL at 3 GHz, though it is a DAC clock
+        ((6, 2), (3, 4), "3"),
+        ((12, 6), (6, 3), "18"),
+    ],
+    ids=["below", "pll", "above"],
 )
-def test_the_device_clock_has_the_limits_of_the_dac_clock(
+def test_the_device_clock_has_the_limits_of_a_bypassed_pll(
     dac, adc, ghz, solver
 ):
     part = mxfe(solver, dac=dac, adc=adc)
-    with pytest.raises(ValueError, match=f"of {ghz} GHz.*2.9 to 12 GHz"):
+    text = f"of {ghz} GHz.*above 3 GHz and up to 12 GHz"
+    with pytest.raises(ValueError, match=text):
         part.get_required_clocks()
+
+
+@pytest.mark.parametrize("sample_clock", [250_000_000, 250_000_000.5])
+def test_the_pll_is_bypassed_from_the_next_whole_hertz(sample_clock):
+    # The driver compares whole hertz: 250 MSPS and 250.0000005 MSPS times
+    # 12 are 3 GHz and 3 GHz + 6 Hz
+    part = mxfe(dac=(6, 2), adc=(3, 4))
+    part.adc.sample_clock = part.dac.sample_clock = sample_clock
+    if sample_clock == 250_000_000:
+        with pytest.raises(ValueError, match="of 3 GHz"):
+            part.get_required_clocks()
+    else:
+        assert part.get_required_clocks()[0] == 3_000_000_006
 
 
 def test_both_links_take_their_lane_rate_from_one_pll():
@@ -133,6 +154,61 @@ def test_a_receiver_alone_has_no_device_clock_beyond_12_ghz():
     assert not part.model.solve(LogVerbosity="Quiet").is_solution()
 
 
+def test_a_receiver_alone_has_no_device_clock_the_driver_runs_the_pll_on():
+    # An ADC clock of 1.5 GHz: 3 GHz is out, 4.5 and 6 GHz are left
+    skip_solver("CPLEX")
+    part = adijif.ad9081_rx()
+    part.clocking_option = "direct"
+    part.sample_clock = 187.5e6
+    assert part.decimation == 8
+    clock = part.get_required_clocks()[0]
+    part.model.minimize(clock)
+    solution = part.model.solve(LogVerbosity="Quiet")
+    assert solution.get_value("l") == 3
+    part.sample_clock = 160e6  # 1.28 GHz, 5.12 GHz at the most
+    part.model = CpoModel()
+    part.get_required_clocks()
+    assert part.model.solve(LogVerbosity="Quiet").get_value("l") in (3, 4)
+
+
+@pytest.mark.parametrize("solver", ["CPLEX", "gekko"])
+def test_a_receiver_alone_with_one_divider_left(solver):
+    # 8 * 100 MSPS = 800 MHz: only times 4 is above 3 GHz
+    skip_solver(solver)
+    part = adijif.ad9081_rx(solver=solver)
+    part.clocking_option = "direct"
+    part.sample_clock = 100e6
+    clock = part.get_required_clocks()[0]
+    if solver == "CPLEX":
+        solution = part.model.solve(LogVerbosity="Quiet")
+        assert solution.get_value("l") == 4
+    else:
+        part.model.Obj(clock)
+        part.model.solve(disp=False)
+        assert part.config["l"].value == 4
+
+
+def test_a_receiver_alone_that_reaches_no_device_clock():
+    # 8 * 80 MSPS = 640 MHz, times 4 at the most
+    skip_solver("CPLEX")
+    part = adijif.ad9081_rx()
+    part.clocking_option = "direct"
+    part.sample_clock = 80e6
+    with pytest.raises(ValueError, match="2.56 GHz.*above 3 GHz"):
+        part.get_required_clocks()
+
+
+def test_gekko_is_refused_for_the_pll_before_the_rates_are_compared():
+    # Links that no SERDES PLL serves as well: with the PLL on, the solver
+    # is what has to change first
+    part = mxfe("gekko")
+    part.clocking_option = "integrated_pll"
+    part.dac.sample_clock = 750e6
+    part.dac.datapath.cduc_interpolation = 4
+    with pytest.raises(Exception, match="AD9081.*on-chip PLL.*CPLEX"):
+        part.get_required_clocks()
+
+
 @pytest.mark.parametrize("part", ["ad9081", "ad9082"])
 def test_the_part_names_the_clock_after_its_own_option(part):
     device = mxfe(part=part)
@@ -142,14 +218,16 @@ def test_the_part_names_the_clock_after_its_own_option(part):
 
 
 def test_a_system_solves_with_a_clock_chip_at_the_dac_rate():
-    # 3 GHz is as fast as the HMC7044 goes, a DAC clock of 250 MHz * 12
+    # 3.072 GHz is a rate the HMC7044 makes (its VCO ends at 3.2 GHz) and
+    # the part runs directly on: a DAC clock of 256 MHz * 12
     skip_solver("CPLEX")
-    system = adijif.system("ad9081", "hmc7044", "xilinx", 100e6)
+    system = adijif.system("ad9081", "hmc7044", "xilinx", 102.4e6)
     system.fpga.setup_by_dev_kit_name("zcu102")
     system.fpga.ref_clock_constraint = "Unconstrained"
-    system.converter = mxfe(dac=(6, 2), adc=(3, 4))
+    part = system.converter = mxfe(dac=(6, 2), adc=(3, 4))
+    part.adc.sample_clock = part.dac.sample_clock = 256e6
     system._model_reset()
     config = system.solve()
     outputs = config["clock"]["output_clocks"]
-    assert outputs["AD9081_ref_clk"]["rate"] == 3e9
+    assert outputs["AD9081_ref_clk"]["rate"] == 3.072e9
     assert config["converter"]["serdes_pll_div"] == 1

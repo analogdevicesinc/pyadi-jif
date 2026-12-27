@@ -265,6 +265,9 @@ class gekko_translation:
         """
         if isinstance(val, list) and len(val) > 1:
             return self._convert_list(val, name, default)
+        if isinstance(val, list) and val:
+            # A constant of GEKKO is one number
+            (val,) = val
         if name:
             name + "_Const"
         return self.model.Const(value=val, name=name)
