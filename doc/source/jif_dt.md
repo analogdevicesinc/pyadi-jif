@@ -50,6 +50,10 @@ A link with [sysref_source](#converters-sysref-source) set to `"none"` or
 `"fabric"` has no `sysref` requirement. For `"fabric"` the `fpga_config` of the
 link has `sysref_rate` and `sysref_period`.
 
+The `source` of a clock is the chip that makes it. A clock from outside, of a
+[`fixed_clock`](#fixed-clock) or an [`external_clock`](#external-converter-clock),
+has the name of that source and no divider.
+
 Each clock has a solved rate and channel divider, but no `output_index` or `dt_label`.
 Those values depend on the carrier and FPGA design, not the solver. The
 divider of a SYSREF from the generator of an AD9528 is `null`: the generator has

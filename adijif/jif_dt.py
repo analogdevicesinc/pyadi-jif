@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from adijif.fpgas.fpga import fpga_link_size
+from adijif.registry import COMPONENT_REGISTRY
 
 CONTRACT_NAME = "adi.jif-dt"
 CONTRACT_VERSION = "1.0"
@@ -237,6 +238,21 @@ class JifDtContract:
             )
             for clock_name, clock in solution["clock"]["output_clocks"].items()
         )
+        # A clock from outside takes no part to describe, only its rate
+        for source in getattr(system, "plls", ()):
+            if source.is_a_part:
+                continue
+            made = solution[f"clock_ext_pll_{source.name}"]["output_clocks"]
+            clocks += tuple(
+                _clock_requirement(
+                    clock_name.removesuffix("_from_ext_pll"),
+                    clock,
+                    name,
+                    system.fpga.name,
+                    source.name,
+                )
+                for clock_name, clock in made.items()
+            )
         import adijif
 
         return cls(
@@ -265,6 +281,11 @@ def _check_board_topology(system: Any) -> None:
         return
     preset = context.preset
     slots = preset.converters
+    made_by = [
+        node
+        for node in preset.plls
+        if COMPONENT_REGISTRY["pll"][node.part.lower()].is_a_part
+    ]
     listing = ", ".join(f"{slot.slot} ({slot.part})" for slot in slots)
     count = sum(slot.instances for slot in slots)
     nested = getattr(system.converter, "_nested", None)
@@ -273,8 +294,8 @@ def _check_board_topology(system: Any) -> None:
         why = f"{one} and the board has {count}: {listing}"
     elif nested:
         why = f"{one} and {listing} holds several links: {', '.join(nested)}"
-    elif preset.plls:
-        plls = ", ".join(f"{node.name} ({node.part})" for node in preset.plls)
+    elif made_by:
+        plls = ", ".join(f"{node.name} ({node.part})" for node in made_by)
         why = (
             "the contract holds the outputs of the clock chip only and the"
             f" board has a PLL that makes a clock of the converter: {plls}"

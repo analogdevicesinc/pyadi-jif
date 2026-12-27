@@ -250,6 +250,21 @@ def test_gekko_compares_a_given_rate_without_an_equation():
     assert len(link.model._equations) == before + 1
 
 
+def test_the_contract_has_the_clock():
+    system = build()
+    contract = system.export_config(
+        format="adi.jif-dt", solution=system.solve()
+    )
+    (clock,) = [
+        clock
+        for clock in contract.clock_requirements
+        if clock.role == "converter-device"
+    ]
+    assert (clock.id, clock.rate_hz) == ("ad9680.device-clock", 1_000_000_000)
+    assert (clock.source, clock.divider) == ("external_clock", None)
+    assert len(contract.clock_requirements) == 4
+
+
 def test_the_name_is_no_part_of_the_lists():
     from adijif.plls import supported_parts
 

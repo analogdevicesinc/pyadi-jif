@@ -1677,6 +1677,28 @@ def test_a_rate_of_a_fixed_source_can_be_overridden():
         boards.build_preset(preset, overrides={"clock.rates": {"a": -1}})
 
 
+def test_a_board_with_a_converter_clock_from_outside_is_exported():
+    # A PLL that is a part has settings the contract has no place for
+    source = PllNode("gen", "external_clock", "inline", 1e9, drives=("adc",))
+    rates = {"rx.fpga-ref": 250e6, "rx.fpga-link": 250e6}
+    system = boards.build_preset(_fixed(rates, plls=(source,)))
+    contract = system.export_config(
+        format="adi.jif-dt", solution=system.solve()
+    )
+    assert {
+        clock.id: (clock.rate_hz, clock.source)
+        for clock in contract.clock_requirements
+    } == {
+        "ad9680.device-clock": (1_000_000_000, "external_clock"),
+        "ad9680.fpga-ref": (250_000_000, "fixed_clock"),
+        "ad9680.fpga-link": (250_000_000, "fixed_clock"),
+    }
+    pll = PllNode("pll", "adf4371", "inline", ref=125e6, drives=("adc",))
+    system = boards.build_preset(_fixed(rates, plls=(pll,)))
+    with pytest.raises(ValueError, match=r"has a PLL .* pll \(adf4371\)"):
+        system.export_config(format="adi.jif-dt", solution=system.solve())
+
+
 def test_a_pll_on_an_oscillator_needs_its_rate():
     pll = PllNode("pll", "adf4371", "inline", ref="vcxo", drives=("adc",))
     rates = {"rx.fpga-ref": 250e6, "rx.fpga-link": 250e6}
