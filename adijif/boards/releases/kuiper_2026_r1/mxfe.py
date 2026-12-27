@@ -2264,9 +2264,12 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
                     " 180 MHz * 66 = 11.88 GHz, the VCO for 11.88 Gbps. From"
                     " the 360 MHz of the device tree that is 23.76 GHz, above"
                     " the 16.375 GHz of the LCPLL. So the two do not run"
-                    " together as shipped. The feedback divider of the preset"
-                    " is the one for 360 MHz, 33, which another build of the"
-                    " project (REF_CLK_RATE=360) would have.",
+                    " together as shipped. 360 MHz needs a ratio of 33, that"
+                    " of a build with REF_CLK_RATE=360. Or the tree makes the"
+                    " 180 MHz: 2.88 GHz over a divider of 16 in place of 8."
+                    " 180 MHz is lane rate / 66, as the project describes the"
+                    " parameter (projects/ad9081_fmca_ebz/vck190/"
+                    "system_project.tcl:27).",
                 ),
             ),
             _Out("FPGA_SYSREF", 13, (), 768, 175, enabled=False),

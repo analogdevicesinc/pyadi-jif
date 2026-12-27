@@ -1129,7 +1129,8 @@ class ReportRow:
     - ``reported``: derived in the reference, shown and not compared;
     - ``not_stated``: a value of the solver that no source of the release
       has, shown and not compared: how the VCO of a Versal transceiver is
-      split into M, N, D and CLKOUT_RATE. ``expected`` says so;
+      split into M, N, D and CLKOUT_RATE. ``expected`` says so, and
+      which ratio the bitstream has if that is known to be another one;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;
     - ``not_modelled``: the same, declared in the reference;

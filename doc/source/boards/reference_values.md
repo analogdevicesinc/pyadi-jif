@@ -61,7 +61,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
 | `design` | The model only repeats this value from the design of the preset, such as the subclass, the period of a SYSREF made in the FPGA, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, the dividers of a transceiver PLL or of the clock of a converter that the design gives, or the rate of an oscillator or of a clock from outside the board. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
-| `not_stated` | Shown and not compared: a value of the solver that no source of the release has. This is how the VCO of a [Versal transceiver](#board-versal-transceivers) is split into dividers |
+| `not_stated` | Shown and not compared: a value of the solver that no source of the release has. This is how the VCO of a [Versal transceiver](#board-versal-transceivers) is split into dividers. If the FPGA image is known to have another ratio of `n` to `m`, the row says so |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
 | `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
 | `overridden` | An override of `vcxo`, `<link>.sample_rate`, or `<link>.jesd` replaced the setting behind the value |
@@ -99,7 +99,7 @@ On a Versal carrier the HDL project gives a transceiver wizard the lane rate, th
 | PLL, output clock, lane rate, reference clock | Stated by the release | Compared |
 | `<link>.fpga.vco` | `derived`: lane rate × D × `clkout_rate` / 2, in the range of the PLL (8 to 16.375 GHz for an LCPLL) | Compared |
 | `<link>.fpga.sdm_data` | `derived`: 0, because the VCO is a whole multiple of the reference | Compared |
-| `m`, `n`, `d`, `clkout_rate` | Not in it | `not_stated`, with the values of the solver |
+| `m`, `n`, `d`, `clkout_rate` | Not in it | `not_stated`, with the values of the solver. If the HDL project is built for another reference than the device tree makes, the row of `n` has the ratio `n` / `m` of the FPGA image |
 
 The VCO can be derived only if one product of D and `clkout_rate` takes it into the range. If several do, the VCO is a gap and the preset is `partial`. A reference that lacks the PLL, the output clock, the VCO, or `sdm_data` is `partial` as well.
 

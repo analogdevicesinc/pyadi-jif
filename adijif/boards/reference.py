@@ -73,7 +73,9 @@ compared all the same (:func:`compared_derivations`):
 - ``fpga.sdm_data``: 0, the feedback divider is a whole number.
 
 How the VCO is split into M, N, D and CLKOUT_RATE (:data:`VERSAL_DIVIDERS`)
-is shown as the solver has it, with the verdict ``not_stated``. A design and
+is shown as the solver has it, with the verdict ``not_stated``. Where the HDL
+project is built for another reference than the device tree makes, the row of
+N says which N / M the bitstream has. A design and
 a reference for a board of which more is known can state them, and they are
 then compared as on any other carrier.
 
@@ -119,6 +121,7 @@ from adijif.boards.types import (
     Preset,
     Reference,
     ReferenceReport,
+    RefLink,
     RefOut,
     ReportRow,
     Val,
@@ -1062,17 +1065,18 @@ class _Rows:
             ReportRow(path, value, actual, expected.source, verdict, paths[1])
         )
 
-    def add_not_stated(self, path: str, actual: Any) -> None:
+    def add_not_stated(self, path: str, actual: Any, known: str = "") -> None:
         """Add the row of a solved value that no source of a release has.
 
         Args:
             path: Row path.
             actual: Solved value.
+            known: What follows for it all the same.
         """
         self.rows.append(
             ReportRow(
                 path,
-                "not stated by the release",
+                "not stated by the release" + known,
                 actual,
                 "",
                 "not_stated",
@@ -1192,6 +1196,30 @@ def _given_dividers(system: Any, binding: Any) -> Mapping[str, int]:
     return get("xcvr_pll_dividers", binding.link) or {}
 
 
+def _built_ratio(reference: Reference, link: RefLink) -> str:
+    """Say which feedback ratio a Versal bitstream has, where it is another.
+
+    The transceiver PLL of a bitstream is generated for the reference that
+    the HDL project states. Where the device tree makes another one, the
+    dividers that fit the tree are not those of the bitstream.
+
+    Args:
+        reference: Expected values.
+        link: Expected values of the link, with the VCO.
+
+    Returns:
+        str: Text for the row of the feedback divider, empty where the two
+        sources agree.
+    """
+    vco = link.fpga.get("vco")
+    for output in reference.outputs if vco else ():
+        built = output.rate_hz.alt.get("hdl")
+        if built and f"{link.name}.fpga-ref" in output.roles:
+            ratio = Fraction(vco.value) / Fraction(built)
+            return f", and n / m is {_whole(ratio)} in its bitstream"
+    return ""
+
+
 def _extra_link_rows(
     rows: _Rows,
     ref: Any,
@@ -1236,7 +1264,8 @@ def _extra_link_rows(
             actual = _lookup(fpga, key)
             stated = key in ref.fpga or key in given
             if not stated and actual is not None:
-                rows.add_not_stated(f"{ref.name}.fpga.{key}", actual)
+                known = _built_ratio(rows.reference, ref) if key == "n" else ""
+                rows.add_not_stated(f"{ref.name}.fpga.{key}", actual, known)
     # Over all chips of the slot. The framing is that of one of them.
     size = fpga_link_size(fpga[0], jesd) if fpga[0] and jesd else {}
     for key, expected in ref.fpga_jesd.items():

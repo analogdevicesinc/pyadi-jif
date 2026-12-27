@@ -1123,6 +1123,14 @@ def check_a_reference_the_bitstream_cannot_use_says_so():
         for number in ("180 MHz * 66", "23.76 GHz", "16.375 GHz"):
             assert number in note
         assert "do not run together" in note
+        # Either side can end it: 2.88 GHz / 16 = 180 MHz
+        assert "REF_CLK_RATE=360" in note and "divider of 16" in note
+        # The note is about the release and holds at both pin levels
+        assert "preset" not in note
+        for name in ("rx", "tx"):
+            row = solution.report.row(f"{name}.fpga.n")
+            assert (row.actual, row.verdict) == (33, "not_stated")
+            assert "n / m is 66 in its bitstream" in row.expected
         lines = str(solution.report).splitlines()
         assert f"conflict     {path}: dt 360000000.0, hdl 180000000.0" in [
             line.partition(". Used")[0] for line in lines
