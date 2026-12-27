@@ -15,6 +15,12 @@ a 122.88 MHz VCXO makes four clocks:
   clock of every link. All lanes run at 4.9152 Gbps, so it equals the link
   clock (lane rate / 40);
 - one SYSREF for the transceiver and one for the FPGA.
+
+The chip sends the samples of both receivers as 16 bits without control
+bits, and takes those of the transmitter as 14 bits with 2 control bits. The
+AD9371 model has 14 and 2 for all links, so the ADRV9371 variant can only
+state that; its Kuiper entries are blocked on it. The ADRV9375 variant
+states what the chip does.
 """
 
 from adijif.boards.registry import register
@@ -72,15 +78,16 @@ def _variant(name: str, part: str) -> Variant:
     Returns:
         Variant: The variant.
     """
-    # No source states HD, so it is left to the mode table
+    # N and CS of the receivers. Change the first pair to the second once the
+    # mode tables of the AD9371 model have it.
+    receive = {"N": 14, "CS": 2} if part == "ad9371" else {"N": 16, "CS": 0}
     common = {
         "slot": "trx",
         "jesd_class": "jesd204b",
         "S": 1,
         "Np": 16,
         "K": 32,
-        "N": 14,
-        "CS": 2,
+        "HD": 0,
         "out_clk": "XCVR_REFCLK",
     }
     return Variant(
@@ -95,6 +102,7 @@ def _variant(name: str, part: str) -> Variant:
                 sample_rate_hz=122.88e6,
                 datapath={"decimation": 10},
                 xcvr_pll="XCVR_CPLL",
+                **receive,
                 **common,
             ),
             LinkSetup(
@@ -106,6 +114,7 @@ def _variant(name: str, part: str) -> Variant:
                 sample_rate_hz=245.76e6,
                 datapath={"decimation": 5},
                 xcvr_pll="XCVR_CPLL",
+                **receive,
                 **common,
             ),
             LinkSetup(
@@ -114,6 +123,8 @@ def _variant(name: str, part: str) -> Variant:
                 M=4,
                 L=4,
                 F=2,
+                N=14,
+                CS=2,
                 sample_rate_hz=245.76e6,
                 datapath={"interpolation": 2},
                 xcvr_pll="XCVR_QPLL",

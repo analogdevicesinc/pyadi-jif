@@ -21,18 +21,18 @@ _ENTRIES = {
 
 
 def check_the_links():
-    # M, L, F, S, K, Np, N, CS; sample rate; converter clock; its factor;
+    # M, L, F, S, K, Np, HD; sample rate; converter clock; its factor;
     # adi,sys-clk-select 0 is the CPLL and 3 the QPLL
     expected = {
         "rx": (
-            (4, 2, 4, 1, 32, 16, 14, 2),
+            (4, 2, 4, 1, 32, 16, 0),
             122.88e6,
             1228.8e6,
             {"decimation": 10},
             "XCVR_CPLL",
         ),
         "orx": (
-            (2, 2, 2, 1, 32, 16, 14, 2),
+            (2, 2, 2, 1, 32, 16, 0),
             245.76e6,
             1228.8e6,
             {"decimation": 5},
@@ -40,7 +40,7 @@ def check_the_links():
         ),
         # The DAC runs at 9830.4 MHz / 2 / 4 / 2.5
         "tx": (
-            (4, 4, 2, 1, 32, 16, 14, 2),
+            (4, 4, 2, 1, 32, 16, 0),
             245.76e6,
             491.52e6,
             {"interpolation": 2},
@@ -55,8 +55,9 @@ def check_the_links():
         assert set(links) == set(expected)
         for name, (framing, rate, clock, factor, pll) in expected.items():
             link = links[name]
-            keys = ("M", "L", "F", "S", "K", "Np", "N", "CS")
+            keys = ("M", "L", "F", "S", "K", "Np", "HD")
             assert tuple(link.jesd[key].value for key in keys) == framing
+            assert link.jesd["HD"].source == "runtime"
             assert link.jesd["jesd_class"].value == "jesd204b"
             assert link.jesd["subclass"].value == 1
             assert link.sample_rate_hz.value == rate
@@ -66,6 +67,40 @@ def check_the_links():
             assert link.out_clk.value == "XCVR_REFCLK"
             found = {key: value.value for key, value in link.converter.items()}
             assert found == {"converter_clock": clock, **factor}
+
+
+def check_the_bits_of_a_sample():
+    # MYKONOS_setupJesd204bFramer and ...ObsRxFramer: CS = 0, N = 0x0F.
+    # MYKONOS_setupJesd204bDeframer: CS = 2, N = 0x0D. N is less one.
+    chip = {"rx": (16, 0), "orx": (16, 0), "tx": (14, 2)}
+    for boot_dir, part in _ENTRIES.items():
+        preset = boards.from_kuiper(boot_dir)
+        reference = preset.reference
+        designed = {link.name: link for link in preset.design.links}
+        conflicts = {
+            item.path: dict(item.values) for item in reference.conflicts
+        }
+        for link in reference.links:
+            N, CS = link.jesd["N"], link.jesd["CS"]
+            if part == "ad9375" or link.name == "tx":
+                assert (N.value, CS.value) == chip[link.name]
+                assert (N.source, CS.source) == ("runtime", "runtime")
+            else:
+                # The AD9371 model has only 14 and 2. They are not asserted,
+                # and what the chip has is kept next to them.
+                assert (N.value, CS.value) == (14, 2)
+                assert not (N.asserted or CS.asserted)
+                assert (N.alt["runtime"], CS.alt["runtime"]) == chip[link.name]
+                for key, value in (("N", 16), ("CS", 0)):
+                    path = f"{link.name}.jesd.{key}"
+                    assert conflicts[path]["runtime"] == value
+            design = designed[link.name]
+            assert (design.N, design.CS) == (N.value, CS.value)
+            assert design.HD == 0
+        # TX_SAMPLE_WIDTH 16 ; # N/NP
+        assert conflicts["tx.jesd.N"] == {"runtime": 14, "hdl": 16}
+        about = any("N = 16 and CS = 0" in text for text in preset.blockers)
+        assert about == (part == "ad9371")
 
 
 def check_the_clocks():
