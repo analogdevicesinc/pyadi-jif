@@ -55,6 +55,11 @@ PLL. An Intel transceiver has no PLL to choose. Where the design does not give a
 set that the reference asserts, a solve can come out with another one and be
 a mismatch.
 
+The on-chip PLL of a converter (R, D, and the two factors of the feedback)
+is the same: several sets make the clocks, and the driver of the part takes
+one. A reference states it for every part that runs on its PLL and whose
+model has the dividers.
+
 A Versal transceiver has no such set in any source of a release. The HDL
 project gives the lane rate, the reference, the PLL and the output clock to
 the transceiver wizard of Vivado, which works the dividers out, and Linux has
@@ -107,6 +112,7 @@ from typing import Any, Iterable, Iterator, Mapping
 from adijif.boards import roles, sysref_policy
 from adijif.boards.types import (
     FPGA_CHIP,
+    ConverterSlot,
     LinkSetup,
     Preset,
     Reference,
@@ -694,7 +700,7 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         Versal carrier that of every link; the rate into the clock chip, its PLL settings and the
         rate its channel dividers divide; rate and divider of every output
         with a role, and the rate of a device clock that is made in the
-        FPGA.
+        FPGA; the dividers of a converter that runs on its on-chip PLL.
     """
     found = []
     design = preset.design
@@ -751,7 +757,36 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
             divides = kind in ("clock", "mirror") and hasattr(model, "d")
         if divides:
             found.append(f"outputs.{output.label}.divider")
+    for slot in preset.converters:
+        found += [
+            f"converters.{slot.slot}.{key}" for key in _on_chip_dividers(slot)
+        ]
     return found
+
+
+def _on_chip_dividers(slot: ConverterSlot) -> list[str]:
+    """Settings of the on-chip PLL of a converter that a reference states.
+
+    Several sets of dividers make the same clocks, and a solve takes any of
+    them. The driver of the part programs one.
+
+    Args:
+        slot: Converter slot of a preset.
+
+    Returns:
+        list[str]: Keys in the section of the converter, empty for a part
+        that runs without its PLL or whose model has no dividers for it.
+    """
+    model = COMPONENT_REGISTRY["converter"].get(slot.part.lower())
+    names = getattr(model, "_on_chip_pll_dividers", ())
+    default = getattr(model, "_clocking_option", None)
+    if slot.attrs.get("clocking_option", default) != "integrated_pll":
+        return []
+    found = ["clocking_option"] if names else []
+    if names and not model._nested:
+        # The rates of the two sides of any other part say it
+        found.append("l")
+    return found + [f"pll_config.{name}" for name in names]
 
 
 def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:

@@ -94,7 +94,9 @@ BENCH_MXFE = BoardSpec(
     title="Synthetic AD9081 bench",
     converters=(
         ConverterSlot(
-            "mxfe", "ad9081", attrs={"clocking_option": "integrated_pll"}
+            "mxfe",
+            "ad9081",
+            attrs={"clocking_option": "integrated_pll", "r": 1},
         ),
     ),
     clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
@@ -214,7 +216,13 @@ BENCH_MXFE_REFERENCE = Reference(
     converters={
         "mxfe": {
             "clocking_option": val("integrated_pll"),
-            "pll_config.m_vco": Val(8, "derived"),
+            # 500 MHz * 8 * 3 is 12 GHz, the first set of the driver
+            "pll_config.r": val(1, "runtime"),
+            "pll_config.d": val(1, "runtime"),
+            "pll_config.m_vco": val(8, "runtime"),
+            "pll_config.n_vco": val(3, "runtime"),
+            # Both links run at 10 Gbps
+            "pll_config.serdes_pll_div": Val(1, "derived"),
         }
     },
     model_only=("rx.fpga-link", "tx.fpga-link"),

@@ -235,7 +235,14 @@ def test_without_pins_the_dividers_are_still_not_compared():
     # differ from
     skip_solver("CPLEX")
     solution = boards.solve_preset(synthetic.bench_versal(), pin="topology")
-    assert _verdicts(solution.report, "not_stated") == OPEN
+    # Only the LCPLL has an output rate: the VCO of the RPLL is lane rate * D
+    # / 2, DS957
+    without = {
+        f"{name}.fpga.clkout_rate"
+        for name, prefix in (("rx", "adc"), ("tx", "dac"))
+        if solution.config[f"fpga_{prefix}"]["sys_clk_select"] == "XCVR_RPLL"
+    }
+    assert _verdicts(solution.report, "not_stated") == OPEN - without
     for name, prefix in (("rx", "adc"), ("tx", "dac")):
         row = solution.report.row(f"{name}.xcvr_pll")
         chosen = solution.config[f"fpga_{prefix}"]["sys_clk_select"]

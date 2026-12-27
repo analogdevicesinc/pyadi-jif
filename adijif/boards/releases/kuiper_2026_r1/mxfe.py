@@ -10,6 +10,8 @@ Which source wins:
   transceiver selects: the device tree;
 - the dividers and the doubler of PLL2 of the HMC7044: its driver, which
   works them out from the two rates of the device tree;
+- the dividers of the on-chip PLL of the converter: the AD9081 driver, which
+  takes the first set its search finds;
 - the crossbar from the receive main data paths to the channelizers: the
   AD9081 driver, which sets a fixed one;
 - SYSREF: the HMC7044 driver. It replaces the dividers of the device tree
@@ -237,9 +239,54 @@ def _output(
     return output, conflicts
 
 
+class _OnChipPll(NamedTuple):
+    """Dividers of the clock tree of the converter, as its driver finds them.
+
+    The driver takes the first set that makes the DAC rate of the device tree
+    from the device clock. It tries R from 1, D from 1, then N 5, 7, 8 and 11
+    for the whole M of the feedback that goes with it, for a phase detector
+    of up to 750 MHz and a VCO of 5.8 to 12 GHz. A test repeats the search.
+    """
+
+    r: int
+    d: int
+    m_vco: int
+    """N of the driver, 5, 7, 8 or 11."""
+
+    n_vco: int
+    """M of the driver, 2 to 50."""
+
+    l: int = 0  # noqa: E741
+    """DAC rate over ADC rate, for a part without a transmit side. The two
+    rates of any other part say it."""
+
+    def values(self) -> dict[str, Val]:
+        """Expected values by their place in a solution.
+
+        Returns:
+            dict[str, Val]: Expected values.
+        """
+        search = f"{_AD9081_DEVICE}:422-462"
+        found = {
+            "clocking_option": Val(
+                "integrated_pll", "runtime", cite=f"{_AD9081_DEVICE}:591-593"
+            )
+        }
+        if self.l:
+            found["l"] = Val(
+                self.l, "runtime", cite=f"{_AD9081_DEVICE}:638-660"
+            )
+        for name in ("r", "d", "m_vco", "n_vco"):
+            found[f"pll_config.{name}"] = Val(
+                getattr(self, name), "runtime", cite=search
+            )
+        return found
+
+
 def _reference(
     dts: str,
     links: tuple[RefLink, ...],
+    on_chip: _OnChipPll | None,
     outs: tuple[_Out, ...],
     pll2: tuple[int, object],
     dividers: tuple[int, int],
@@ -253,6 +300,8 @@ def _reference(
     Args:
         dts: Device tree file that states the channels.
         links: The links.
+        on_chip: Dividers of the on-chip PLL. None for a tree that bypasses
+            it.
         outs: The channels.
         pll2: Rate of PLL2 (``adi,pll2-output-frequency``) and its lines.
         dividers: N2 and R2 as the driver works them out: the reduced
@@ -283,6 +332,7 @@ def _reference(
             "r2": Val(r2, "runtime", cite=f"{_HMC7044}:1043-1069,1158-1163"),
         },
         outputs=tuple(output for output, _ in found),
+        converters={"mxfe": on_chip.values()} if on_chip else {},
         # The preset leaves fpga.request_sysref off. No node of the tree
         # takes the outputs without a role, and no port of the HDL does
         board_only=tuple(
@@ -778,6 +828,7 @@ def _m8_l4_reference(
     return _reference(
         dts,
         links,
+        None if converter_clock else _OnChipPll(1, 1, 8, 6),
         (
             _Out("CORE_CLK_RX", 0, (), 12, 81),
             _Out("DEV_REFCLK", 2, () if converter_clock else _DEVICE, 12, 88),
@@ -922,6 +973,7 @@ def _m8_l4_qpllrx_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 3),
         (
             _Out("DEV_REFCLK", 2, _DEVICE, 10, 165),
             _Out("DEV_SYSREF", 3, _SYSREF, 1280, 171, 2560),
@@ -1002,6 +1054,7 @@ def _m8_l4_overlay_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 3),
         (
             _Out("CORE_CLK_RX", 0, (), 20, 98),
             _Out("DEV_REFCLK", 2, _DEVICE, 10, 105),
@@ -1074,6 +1127,7 @@ def _m4_l8_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 3),
         (
             _Out("CORE_CLK_RX", 0, (), 8, 81),
             _Out("DEV_REFCLK", 2, _DEVICE, 6, 88),
@@ -1151,6 +1205,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 2, 8, 2),
         (
             _Out("CORE_CLK_RX", 0, (), 48, 121),
             _Out("DEV_REFCLK", 2, _DEVICE, 4, 128),
@@ -1296,6 +1351,7 @@ def _zc706_m8_l4_reference(
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 6),
         (
             _Out("CORE_CLK_RX", 0, (), 12, 71),
             _Out("DEV_REFCLK", 2, _DEVICE, 12, 78),
@@ -1371,6 +1427,7 @@ def _zc706_np12_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 3),
         (
             # The tree calls channels 0 and 10 the same; the suffix is ours
             _Out("CORE_CLK_RX_CH0", 0, (), 12, 71, dts=board),
@@ -1456,6 +1513,7 @@ def _ad9082_m4_l8_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 6),
         (
             _Out("CORE_CLK_RX", 0, (), 12, 89),
             _Out("DEV_REFCLK", 2, _DEVICE, 12, 96),
@@ -1925,6 +1983,7 @@ def _versal_ad9081_reference(carrier: str, part: str = "ad9081") -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 3, 8, 4),
         _VERSAL_OUTPUTS,
         (3_000_000_000, 344),
         (15, 1),
@@ -2027,6 +2086,7 @@ def _versal_ad9082_vck190_reference() -> Reference:
     return _reference(
         board,
         links,
+        _OnChipPll(1, 3, 8, 4),
         _VERSAL_OUTPUTS,
         (3_000_000_000, 344),
         (15, 1),
@@ -2095,6 +2155,7 @@ def _versal_txmode23_rxmode25_reference() -> Reference:
     return _reference(
         board,
         links,
+        _OnChipPll(1, 1, 8, 4),
         _VERSAL_OUTPUTS,
         (3_000_000_000, 344),
         (15, 1),
@@ -2166,6 +2227,7 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
     reference = _reference(
         dts,
         links,
+        _OnChipPll(1, 1, 8, 2),
         (
             _Out("CORE_CLK_RX", 0, (), 48, 123),
             _Out("DEV_REFCLK", 2, _DEVICE, 4, 130),
@@ -2279,6 +2341,7 @@ def _versal_m1_l8_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 2, 8, 8),
         (
             # The tree calls channels 0 and 10 the same; the suffix is ours
             _Out("CORE_CLK_RX_CH0", 0, (), 16, 366),
@@ -2330,22 +2393,10 @@ def _versal_ad9209_reference() -> Reference:
         Val(24.75e9, "hdl", cite=f"{project}:37 (RX_LANE_RATE)"),
         HD=0,
     )
-    # 12 GHz is 375 MHz * 32. The driver tries N 5, 7, 8 and 11 for the
-    # whole M that goes with it, and 8 * 4 is the first
-    search = f"{_AD9081_DEVICE}:422-462"
-    clock_tree = {
-        "clocking_option": Val(
-            "integrated_pll", "runtime", cite=f"{_AD9081_DEVICE}:591-593"
-        ),
-        "l": Val(3, "runtime", cite=f"{_AD9081_DEVICE}:638-660"),
-        "pll_config.r": Val(1, "runtime", cite=search),
-        "pll_config.d": Val(1, "runtime", cite=search),
-        "pll_config.m_vco": Val(8, "runtime", cite=search),
-        "pll_config.n_vco": Val(4, "runtime", cite=search),
-    }
-    reference = _reference(
+    return _reference(
         dts,
         (link,),
+        _OnChipPll(1, 1, 8, 4, l=3),
         (
             # The tree calls channels 0 and 10 the same; the suffix is ours
             _Out("CORE_CLK_RX_CH0", 0, (), 8, 294),
@@ -2379,7 +2430,6 @@ def _versal_ad9209_reference() -> Reference:
         ),
         _VERSAL_EVIDENCE,
     )
-    return dataclasses.replace(reference, converters={"mxfe": clock_tree})
 
 
 def _204c_txmode0_rxmode1_reference() -> Reference:
@@ -2469,6 +2519,7 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
     return _reference(
         dts,
         links,
+        _OnChipPll(1, 2, 8, 2),
         (
             _Out("CORE_CLK_RX", 0, (), 48, 122),
             _Out("DEV_REFCLK", 2, _DEVICE, 4, 129),

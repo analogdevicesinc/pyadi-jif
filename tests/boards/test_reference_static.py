@@ -32,7 +32,7 @@ from adijif.boards.roles import ROLE_KINDS
 from adijif.boards.types import SOURCES
 from adijif.registry import COMPONENT_REGISTRY
 
-from . import linux_xcvr, manifest, synthetic
+from . import linux_ad9081, linux_xcvr, manifest, synthetic
 
 WITH_REFERENCE = [
     item.boot_dir for item in boards.kuiper_entries() if item.reference
@@ -441,6 +441,81 @@ def test_asserted_transceiver_dividers_are_pinned(preset):
         }
         pinned = set(by_name[ref.name].xcvr_pll_dividers or ())
         assert asserted <= pinned, ref.name
+
+
+ON_CHIP_PLL = ("r", "d", "m_vco", "n_vco")
+
+
+def _on_its_pll(preset):
+    """Slots with an MxFE on its on-chip PLL, with the stated values."""
+    for slot in preset.converters:
+        stated = preset.reference.converters.get(slot.slot, {})
+        # Set in every design, or the part takes its own default
+        if (
+            slot.part in ("ad9081", "ad9082", "ad9209")
+            and slot.attrs["clocking_option"] == "integrated_pll"
+        ):
+            yield slot, stated
+
+
+def _converter_clocks(preset, slot):
+    """Device clock and DAC clock of a slot, in whole hertz."""
+    (device,) = (
+        output.rate_hz.value
+        for output in preset.reference.outputs
+        if f"{slot.slot}.device-clock" in output.roles
+    )
+    links = {link.name: link.converter for link in preset.reference.links}
+    if "tx" in links:
+        dac = links["tx"]["converter_clock"].value
+    else:
+        # A part without a DAC divides the clock of the PLL for its ADCs
+        dac = links["rx"]["converter_clock"].value
+        dac *= preset.reference.converters[slot.slot]["l"].value
+    assert device == int(device) and dac == int(dac)
+    return int(device), int(dac)
+
+
+def test_on_chip_dividers_are_those_the_driver_finds(preset):
+    for slot, stated in _on_its_pll(preset):
+        found = linux_ad9081.dividers(*_converter_clocks(preset, slot))
+        assert found == {
+            name: stated[f"pll_config.{name}"].value for name in ON_CHIP_PLL
+        }
+        assert all(
+            stated[f"pll_config.{name}"].asserted for name in ON_CHIP_PLL
+        )
+
+
+def test_the_design_leaves_one_set_of_on_chip_dividers(preset):
+    # Where it leaves several, the solver takes any of them and a match is
+    # luck
+    for slot, stated in _on_its_pll(preset):
+        part = COMPONENT_REGISTRY["converter"][slot.part]()
+        for name, value in slot.attrs.items():
+            setattr(part, name, value)
+        left = part._clock_dividers()
+        device, dac = _converter_clocks(preset, slot)
+        sets = [
+            (r, d, m, n)
+            for r in left["r"]
+            for d in left["d"]
+            for m in left["m_vco"]
+            for n in left["n_vco"]
+            if part.pfd_min <= Fraction(device, r) <= part.pfd_max
+            and part.vco_min <= dac * d <= part.vco_max
+            and device * m * n == dac * d * r
+        ]
+        assert sets == [
+            tuple(stated[f"pll_config.{name}"].value for name in ON_CHIP_PLL)
+        ]
+
+
+def test_a_bypassed_pll_has_no_dividers(preset):
+    for slot in preset.converters:
+        if slot.attrs.get("clocking_option") == "direct":
+            stated = preset.reference.converters.get(slot.slot, {})
+            assert not any(name.startswith("pll_config") for name in stated)
 
 
 def test_each_link_resolves_to_exactly_one_mode(preset):

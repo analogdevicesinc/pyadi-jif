@@ -1405,7 +1405,9 @@ def test_converter_and_transceiver_values_of_a_reference():
     row = report.row("converters.mxfe.clocking_option")
     assert (row.actual, row.verdict) == ("integrated_pll", "match")
     row = report.row("converters.mxfe.pll_config.m_vco")
-    assert row.verdict == "reported" and row.actual is not None
+    assert (row.actual, row.verdict) == (8, "match")
+    row = report.row("converters.mxfe.pll_config.serdes_pll_div")
+    assert (row.actual, row.verdict) == (1, "reported")
     # Of a link: its JESD section first, then its datapath
     assert report.row("rx.converter.converter_clock").actual == 4e9
     assert report.row("tx.converter.converter_clock").verdict == "match"

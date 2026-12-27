@@ -13,7 +13,7 @@ import pytest
 
 from adijif import boards
 from adijif.boards import registry
-from adijif.boards.reference import gaps, stale
+from adijif.boards.reference import _on_chip_dividers, gaps, stale
 from adijif.boards.types import ClockNode, RefOut, Val
 
 from ..common import skip_solver
@@ -154,6 +154,18 @@ HOLLOW = {
     *(f"tx.fpga.{k}" for k in ("m", "n")),
 }
 
+ON_CHIP = tuple(f"pll_config.{key}" for key in ("r", "d", "m_vco", "n_vco"))
+
+
+def _mxfe_with_converter(values):
+    """The MxFE bench whose reference states these values of the part."""
+    return synthetic.preset(
+        synthetic.BENCH_MXFE,
+        "zcu102",
+        reference=dataclasses.replace(MXFE, converters={"mxfe": values}),
+    )
+
+
 WITHOUT_PLL = {
     "links": tuple(
         dataclasses.replace(link, xcvr_pll=None, xcvr_pll_dividers=None)
@@ -243,6 +255,20 @@ CASES = {
             ),
         ),
         {"clock.vcxo_doubler", "clock.n2", "clock.r2"},
+    ),
+    "the on-chip PLL of a converter": (
+        # R 3 and D 2 make the same clocks as R 1 and D 1 for other factors
+        lambda: _mxfe_with_converter({}),
+        {f"converters.mxfe.{key}" for key in ("clocking_option", *ON_CHIP)},
+    ),
+    "a divider of an on-chip PLL that is only derived": (
+        lambda: _mxfe_with_converter(
+            {
+                **MXFE.converters["mxfe"],
+                "pll_config.d": Val(1, "derived"),
+            }
+        ),
+        {"converters.mxfe.pll_config.d"},
     ),
     "the reference divider of an AD9528": (
         lambda: synthetic.preset(
@@ -357,6 +383,26 @@ def test_a_gap_makes_the_preset_partial_and_has_to_be_declared(case):
     assert preset.status == "partial"
     static.test_what_is_not_compared_is_declared(preset)
     static.test_waivers_have_a_reason(preset)
+
+
+def _mxfe_slot(part, **attrs):
+    """Required values of an MxFE with these attributes."""
+    slot = boards.ConverterSlot("mxfe", part, attrs=attrs)
+    return _on_chip_dividers(slot)
+
+
+def test_the_on_chip_pll_is_stated_where_it_runs():
+    both = ["clocking_option", *ON_CHIP]
+    assert _mxfe_slot("ad9081", clocking_option="integrated_pll") == both
+    assert _mxfe_slot("AD9082", clocking_option="integrated_pll") == both
+    # On its PLL unless a board says otherwise
+    assert _mxfe_slot("ad9081") == both
+    assert _mxfe_slot("ad9081", clocking_option="direct") == []
+    # Without a DAC nothing else says how the ADC clock follows
+    assert _mxfe_slot("ad9209") == ["clocking_option", "l", *ON_CHIP]
+    # The models of these have no dividers to state
+    for part in ("ad9680", "adrv9009", "no_such_part"):
+        assert _mxfe_slot(part) == []
 
 
 def test_a_gap_has_a_row_in_the_report():

@@ -31,8 +31,11 @@ from adijif.boards.types import (
     Variant,
 )
 
-# The device clock of the converter goes through its on-chip PLL
-_ON_CHIP_PLL = {"clocking_option": "integrated_pll"}
+# The device clock of the converter goes through its on-chip PLL. Its driver
+# takes the first set of dividers that fits, with R from 1 up
+# (adi_ad9081_device.c:422-462 at Linux 4b2e305bc496), and R = 1 fits for every
+# tree. With it one set is left, but for the variant np12 below.
+_ON_CHIP_PLL = {"clocking_option": "integrated_pll", "r": 1}
 
 # One HMC7044 output makes SYSREF for both links, and one is the transceiver
 # reference of both: projects/ad9081_fmca_ebz/zcu102/system_top.v:121-131,
@@ -540,6 +543,10 @@ _ZC706_NP12 = _variant(
     deviations=_hd(
         1, "arm/boot/dts/xilinx/zynq-zc706-adv7511-ad9081-np12.dts", 215, 320
     ),
+    # A DAC rate of 6 GHz is a VCO of 6 or 12 GHz. The driver tries D = 1 first
+    converters=(
+        ConverterSlot("mxfe", "ad9081", attrs={**_ON_CHIP_PLL, "d": 1}),
+    ),
 )
 
 # The Versal transceivers. The HDL project builds both links on the LCPLL,
@@ -727,14 +734,9 @@ register(
         aliases=("ad9209", "ad9209-fmca-ebz"),
         hdl_project="ad9209_fmca_ebz",
         # The on-chip PLL runs at the 12 GHz the tree has as DAC rate, three
-        # times the ADC clock (versal-vck190-reva-ad9209.dts:377,383). The
-        # driver takes the first reference divider that fits, from 1 up
-        # (adi_ad9081_device.c:422-462 at Linux 4b2e305bc496). The other
-        # dividers follow from these two and the rates.
+        # times the ADC clock (versal-vck190-reva-ad9209.dts:377,383)
         converters=(
-            ConverterSlot(
-                "mxfe", "ad9209", attrs={**_ON_CHIP_PLL, "l": 3, "r": 1}
-            ),
+            ConverterSlot("mxfe", "ad9209", attrs={**_ON_CHIP_PLL, "l": 3}),
         ),
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
         carriers={

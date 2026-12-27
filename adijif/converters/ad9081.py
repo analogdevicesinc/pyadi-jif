@@ -162,6 +162,8 @@ class ad9081_core(converter, metaclass=ABCMeta):
     # Clocking constraints
     clocking_option_available = ["integrated_pll", "direct"]
     _clocking_option = "integrated_pll"
+    # As a solution has them in ``pll_config``. Board references state each
+    _on_chip_pll_dividers = ("r", "d", "m_vco", "n_vco")
     # UG-1578, Rev. A, table 5, and "Physical Layer Updates" for the lowest
     # rate of JESD204B. The data sheets have 1.0 Gbps there (AD9081 Rev. 0
     # table 11, AD9082 Rev. C). 1.5 Gbps is a rate both of them allow

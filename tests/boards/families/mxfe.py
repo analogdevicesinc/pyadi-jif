@@ -759,14 +759,71 @@ _DRIVER_DIVIDERS = {
     "zynqmp-zcu102-rev10-stingray/direct-clk": _CPLL_AND_QPLL,
     "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _CPLL_AND_QPLL,
 }
+
+
+def _on_chip(r, d, m_vco, n_vco):
+    """Dividers of the on-chip PLL of a converter with both sides."""
+    found = {"r": r, "d": d, "m_vco": m_vco, "n_vco": n_vco}
+    return {f"converter.pll_config.{key}": found[key] for key in found}
+
+
+# What the converter driver programs (adi_ad9081_device.c:426-462): R from 1
+# up, then D from 1 up with a VCO of 5.8 to 12 GHz, then the first of 5, 7, 8
+# and 11 that divides VCO / device clock.
+# 250 MHz * 48 = 12 GHz
+_250M_TO_12G = _on_chip(1, 1, 8, 6)
+# 375 MHz * 32 = 12 GHz, three times the DAC clock of 4 GHz. With 1 and 2 the
+# VCO is at 4 and 8 GHz: 4 is too low, and 8 GHz is not a whole multiple
+_375M_TO_4G = _on_chip(1, 3, 8, 4)
+_ON_CHIP_DIVIDERS = {
+    "zynqmp-zcu102-rev10-ad9081/m8_l4": _250M_TO_12G,
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_vcxo122p88": _250M_TO_12G,
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd": _250M_TO_12G,
+    # 287.5 MHz * 24 = 6.9 GHz
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx": _on_chip(1, 1, 8, 3),
+    # 288 MHz * 24 = 6.912 GHz
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _on_chip(1, 1, 8, 3),
+    # 500 MHz * 24 = 12 GHz
+    "zynqmp-zcu102-rev10-ad9081/m4_l8": _on_chip(1, 1, 8, 3),
+    # 600 MHz * 16 = 9.6 GHz, twice 4.8 GHz
+    "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4": _on_chip(1, 2, 8, 2),
+    # 725 MHz * 16 = 11.6 GHz, twice 5.8 GHz. 5.8 GHz itself is in the range,
+    # and 8 times the device clock, which leaves a second factor of 1
+    "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1": _on_chip(1, 2, 8, 2),
+    "zynq-zc706-adv7511-ad9081": _250M_TO_12G,
+    # 250 MHz * 24 = 6 GHz. Twice that fits as well and comes later
+    "zynq-zc706-adv7511-ad9081/np12": _on_chip(1, 1, 8, 3),
+    "zynqmp-zcu102-rev10-ad9082-m4-l8": _250M_TO_12G,
+    "zynq-zc706-adv7511-ad9082": _250M_TO_12G,
+    "zynqmp-zcu102-rev10-stingray": _250M_TO_12G,
+    "zynqmp-zcu102-rev10-stingray/vcxo100": _250M_TO_12G,
+    "versal-vck190-reva-ad9081": _375M_TO_4G,
+    "versal-vpk180-reva-ad9081": _375M_TO_4G,
+    "versal-vpk180-reva-ad9082": _375M_TO_4G,
+    "versal-vck190-reva-ad9082": _375M_TO_4G,
+    # 720 MHz * 16 = 11.52 GHz
+    "versal-vck190-reva-ad9081-204c-txmode22-rxmode23": _on_chip(1, 1, 8, 2),
+    "versal-vck190-reva-ad9082-204c-txmode22-rxmode23": _on_chip(1, 1, 8, 2),
+    # 375 MHz * 32 = 12 GHz
+    "versal-vck190-reva-ad9081-204c-txmode23-rxmode25": _on_chip(1, 1, 8, 4),
+}
+
 SPOT_CHECKS = {
-    # No driver and no HDL file has the dividers of a Versal transceiver
-    boot_dir: (
-        values
-        if boot_dir.startswith("versal")
-        else {**values, **_DRIVER_DIVIDERS[boot_dir]}
-    )
+    boot_dir: {
+        **values,
+        # No driver and no HDL file has the dividers of a Versal transceiver
+        **({} if boot_dir.startswith("versal") else _DRIVER_DIVIDERS[boot_dir]),
+        **_ON_CHIP_DIVIDERS.get(boot_dir, {}),
+    }
     for boot_dir, values in SPOT_CHECKS.items()
+}
+assert set(SPOT_CHECKS) - set(_ON_CHIP_DIVIDERS) == {
+    # Without the PLL
+    "zynqmp-zcu102-rev10-stingray/direct-clk",
+    "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk",
+    # Typed with their other values
+    "versal-vpk180-reva-ad9082/m1_l8",
+    "versal-vck190-reva-ad9209",
 }
 
 
