@@ -1,6 +1,6 @@
 # Adding a board
 
-A board takes four files, and no list has to be updated. The registry finds each module by itself. The files of `daq2` are a complete example.
+A board takes four files. The registry finds the modules by itself, and the manifest states the status that each entry has to have. The files of `daq2` are a complete example.
 
 | File | Content |
 | --- | --- |
@@ -15,12 +15,14 @@ Before you start, check that **pyadi-jif** has a model for every converter, cloc
 
 ## 1. The design
 
-Register a `BoardSpec` with the converters, the clock chip, and one tuple of variants for each carrier. The first variant is the default. This is `daq2` in the `daq` module, where `_daq2` returns its variant:
+Register a `BoardSpec` with the converters, the clock chip, and one tuple of variants for each carrier. The first variant is the default. These are the arguments for `daq2` in the `daq` module, where `_daq2` returns its variant:
 
 ```{literalinclude} ../../../adijif/boards/designs/daq.py
 :language: python
-:start-at: "register("
-:end-before: "register("
+:start-at: name="daq2"
+:end-at: '"zc706": (_daq2('
+:dedent: 8
+:append: "},"
 ```
 
 A `Variant` holds one `LinkSetup` per link, and the settings that the release uses:
@@ -51,8 +53,9 @@ Add a `KuiperEntry` to the `ENTRIES` of the release module, and give it a `Refer
 
 ```{literalinclude} ../../../adijif/boards/releases/kuiper_2026_r1/daq.py
 :language: python
+:pyobject: _daq2_reference
 :start-at: "clock={"
-:end-before: "# The FPGA takes a SYSREF per link"
+:end-at: "model_only=("
 :dedent: 8
 ```
 
