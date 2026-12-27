@@ -1,5 +1,7 @@
 """Per-transceiver-type maximum lane (line) rate enforcement."""
 
+import math
+
 import pytest
 
 import adijif
@@ -66,3 +68,26 @@ def test_in_range_lane_rate_still_solves_on_gthe4():
     cfg = sys.solve()
     assert cfg["jesd_dac"]["bit_clock"] == pytest.approx(11.9625e9)
     assert cfg["jesd_adc"]["bit_clock"] == pytest.approx(11.9625e9)
+
+
+@pytest.mark.parametrize(
+    "lane_rate, refused",
+    [(math.nextafter(12.5e9, 13e9), False), (12.51e9, True)],
+)
+def test_a_lane_rate_a_float_step_above_the_ceiling_is_at_it(
+    lane_rate, refused
+):
+    # The ceiling of a GTXE2 is 12.5 Gbps
+    sys = adijif.system("ad9081_rx", "hmc7044", "xilinx", 100e6, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("zc706")
+    sys.converter.clocking_option = "integrated_pll"
+    sys.converter.datapath.cddc_decimations = [2] * 4
+    sys.converter.datapath.fddc_decimations = [1] * 8
+    sys.converter.set_quick_configuration_mode("18.0", "jesd204b")
+    sys.converter.sample_clock = lane_rate / 10
+    assert sys.converter.bit_clock == lane_rate > 12.5e9
+    if not refused:
+        sys.initialize()
+        return
+    with pytest.raises(Exception, match="12.5100 Gbps.*GTXE2.*12.5 Gbps"):
+        sys.initialize()

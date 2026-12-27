@@ -36,6 +36,24 @@ def _is_known(value: Any) -> bool:
     return isinstance(value, Real) and not isinstance(value, bool)
 
 
+def _exceeds(rate: Union[int, float], limit: Union[int, float]) -> bool:
+    """Whether a rate is above a limit, and not only by float arithmetic.
+
+    A lane rate worked back from a sample rate can end a step above the
+    limit it is at.
+
+    Args:
+        rate (int, float): Rate, a number.
+        limit (int, float): Highest rate allowed.
+
+    Returns:
+        bool: True above the limit by more than :data:`RATE_TOLERANCE`.
+    """
+    return rate > limit and not math.isclose(
+        rate, limit, rel_tol=RATE_TOLERANCE
+    )
+
+
 class gekko_translation:
     """Collection of utility functions to translate to and from solver types."""
 

@@ -161,7 +161,7 @@ class xilinx_draw:
             qpll.add_child(vco)
 
             n = Node("N", ntype="divider")
-            n.value = config["fpga"]["n"]
+            n.value = config["fpga"].get("n_dot_frac", config["fpga"]["n"])
             qpll.add_child(n)
 
             # d2 = Node("/2", ntype="divider")

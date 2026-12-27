@@ -162,3 +162,27 @@ def test_qpll_output_is_drawn_from_the_reported_output_rate(
 
     assert drawn["PLLCLKSEL-Mux"] == [lane_rate]
     assert drawn["OUTCLKSEL-Mux"] == [lane_rate / 40]
+
+
+@pytest.mark.parametrize(
+    "divider, shown", [({"n": 41}, 41), ({"n": 41, "n_dot_frac": 41.25}, 41.25)]
+)
+def test_the_feedback_divider_is_drawn_with_its_fraction(
+    monkeypatch, divider, shown
+):
+    values = {}
+    add_child = Node.add_child
+
+    def spy(self, child):
+        values[child.name] = child
+        return add_child(self, child)
+
+    monkeypatch.setattr(Node, "add_child", spy)
+    fpga = adijif.xilinx()
+    fpga.ic_diagram_node = Node("fpga")
+    config = {"type": "lcpll", "vco": 10.3125e9, "m": 1, "d": 1}
+    config.update(progdiv=40, out_clk_select="XCVR_PROGDIV_CLK", **divider)
+
+    fpga._draw_phy({"clocks": {"FPGA_REF": 250e6}, "fpga": config})
+
+    assert values["N"].value == f"N = {shown}"

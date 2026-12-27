@@ -10,7 +10,12 @@ from docplex.cp.solution import CpoSolveResult  # type: ignore
 
 from ...common import core
 from ...converters.converter import converter as conv
-from ...gekko_trans import RATE_TOLERANCE, _is_known, gekko_translation
+from ...gekko_trans import (
+    RATE_TOLERANCE,
+    _exceeds,
+    _is_known,
+    gekko_translation,
+)
 from ...optimization import apply_objectives, remove_objectives
 from ...solvers import CpoModel
 
@@ -411,7 +416,9 @@ class FractionalN(PLLCommon):
             return []
         limits = self.fraction_limits
         if _is_known(converter.bit_clock):
-            limits = [at for at in limits if converter.bit_clock <= at[0]][:1]
+            limits = [
+                at for at in limits if not _exceeds(converter.bit_clock, at[0])
+            ][:1]
         found = {n for _, low, high in limits for n in range(low, high + 1)}
         given = _items(self.N)
         if set(given) != set(self.N_available):
@@ -431,12 +438,13 @@ class FractionalN(PLLCommon):
             List[Tuple[Any, int, int]]: Rate in hertz, output divider D and
             ``clkout_rate`` of each, for the dividers the PLL has now.
         """
-        if bit_clock > self.max_lane_rate:
+        if _exceeds(bit_clock, self.max_lane_rate):
             return []
         return [
             (bit_clock * d * rate / 2, d, rate)
             for d, rate in product(_items(self.D), _items(self.clkout_rates))
-            if self.vco_min <= bit_clock * d * rate / 2 <= self.vco_max
+            if not _exceeds(self.vco_min, bit_clock * d * rate / 2)
+            and not _exceeds(bit_clock * d * rate / 2, self.vco_max)
         ]
 
     def makes(
@@ -459,7 +467,7 @@ class FractionalN(PLLCommon):
         ranges = [
             (low, high + 1)
             for highest, low, high in self.fraction_limits
-            if bit_clock <= highest
+            if not _exceeds(bit_clock, highest)
         ][:1]
         for vco, _, _ in self.vcos(bit_clock):
             for m in _items(self.M):

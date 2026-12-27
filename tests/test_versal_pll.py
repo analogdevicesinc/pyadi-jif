@@ -1,4 +1,5 @@
 # flake8: noqa
+import math
 from pprint import pprint
 from types import SimpleNamespace
 
@@ -467,3 +468,28 @@ def test_the_rpll_limit_holds_for_a_lane_rate_the_solver_chooses():
     assert solution[lane_rate] == 12_500_000_000
     link.bit_clock = solution[lane_rate]
     assert model.get_config(config, link, 312_500_000)["vco"] == 6.25e9
+
+
+def test_a_lane_rate_at_a_limit_is_not_above_it_by_a_float_step():
+    model = versal.Versal(transceiver_type="GTYE5", solver="CPLEX")
+    rpll, lcpll = model.plls["RPLL"], model.plls["LCPLL"]
+    step = math.nextafter(12.5e9, 13e9)
+    assert step > 12.5e9
+    assert [d for _, d, _ in rpll.vcos(step)] == [1]
+    assert rpll.makes(step, 312.5e6)
+    assert rpll.vcos(12.501e9) == []
+    # The VCO of the LCPLL starts at 8 GHz, and 1 Gbps * D * clkout_rate / 2
+    # is that with 8 * 2 and 16 * 1. A slower lane needs 16 * 2
+    at_the_start = lcpll.vcos(math.nextafter(1e9, 0))
+    assert [found[1:] for found in at_the_start] == [(8, 2), (16, 1), (16, 2)]
+    assert [found[1:] for found in lcpll.vcos(0.999e9)] == [(16, 2)]
+    # Up to 25.78125 Gbps a whole part of 160 can have a fraction, then 80
+    lcpll.force_integer_mode = False
+    for rate, highest in (
+        (math.nextafter(25.78125e9, 26e9), 160),
+        (25.79e9, 80),
+        (math.nextafter(30.5e9, 31e9), 80),
+    ):
+        link = SimpleNamespace(name="link", bit_clock=rate)
+        assert max(lcpll._fractional_n(link)) == highest
+    assert lcpll._fractional_n(SimpleNamespace(bit_clock=30.51e9)) == []

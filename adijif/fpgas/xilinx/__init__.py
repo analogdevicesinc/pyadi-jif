@@ -7,7 +7,7 @@ from docplex.cp.modeler import if_then
 
 from ...common import _freeze_setting
 from ...converters.converter import converter as conv
-from ...gekko_trans import _is_known
+from ...gekko_trans import _exceeds, _is_known
 from ...solvers import (
     CpoIntVar,
     CpoSolveResult,
@@ -1906,7 +1906,9 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         plls = self._transceiver_models[converter.name].plls
         highest = {pll: plls[pll.upper()].max_lane_rate for pll in candidates}
         found = [
-            pll for pll, rate in highest.items() if converter.bit_clock > rate
+            pll
+            for pll, rate in highest.items()
+            if _exceeds(converter.bit_clock, rate)
         ]
         if found and found == candidates:
             raise ValueError(
@@ -2663,7 +2665,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         # configuration. In rate-search flows bit_clock is a solver
         # expression, so the ceiling becomes a solver constraint there.
         if isinstance(converter.bit_clock, (int, float)):
-            if converter.bit_clock > self.max_lane_rate:
+            if _exceeds(converter.bit_clock, self.max_lane_rate):
                 raise Exception(
                     f"Lane rate {converter.bit_clock / 1e9:.4f} Gbps for "
                     f"converter {converter.name} exceeds the "
