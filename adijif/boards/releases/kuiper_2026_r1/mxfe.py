@@ -2431,12 +2431,6 @@ _GAPS: dict[str, str] = {
         " Xilinx FPGA model of adijif can be pinned to it (sys_clk_select"
         " takes XCVR_CPLL, XCVR_QPLL0 and XCVR_QPLL1)"
     ),
-    "clk-fixed-converter-clock": (
-        "The converter runs directly on a fixed clock of 12 GHz that the"
-        " clock chip does not make. adijif has no fixed source for a"
-        " converter clock. Without one it asks the clock chip for the 12 GHz"
-        " and finds no solution, also with this output in not_modelled"
-    ),
     "conv-ad9082-limits": (
         "The receive link runs at 5.76 GSPS, and the AD9082 model of adijif"
         " takes no sample rate above 4 GSPS, the limit of the AD9081"
@@ -2727,7 +2721,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/direct-clk",
         "stingray",
         "direct_clk",
-        "clk-fixed-converter-clock",
         reference=_STINGRAY_DIRECT,
     ),
     _entry(
@@ -2737,7 +2730,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk",
         "stingray",
         "vcxo100_direct_clk",
-        "clk-fixed-converter-clock",
         reference=_STINGRAY_VCXO100_DIRECT,
     ),
 )

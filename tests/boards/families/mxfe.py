@@ -370,6 +370,19 @@ _ZC706_NP12 = {
     },
 }
 
+# A fixed clock of 1.2 GHz scaled by 10 clocks the converter. Channel 2 of the
+# HMC7044 has no consumer, and the other channels are as they were.
+_DIRECT_CLOCK = {
+    **{
+        key: value
+        for key, value in _M8_L4.items()
+        if not key.startswith("clock.output_clocks.AD9081_ref_clk.")
+    },
+    "clock_ext_pll_external_clock.output_clocks"
+    ".AD9081_ref_clk_from_ext_pll.rate": 12e9,
+    "converter.clocking_option": "direct",
+}
+
 SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4,
     # Boards with the 122.88 MHz VCXO
@@ -390,6 +403,11 @@ SPOT_CHECKS = {
     # Stingray includes the m8_l4_tdd tree and sets the VCXO
     "zynqmp-zcu102-rev10-stingray": {**_M8_L4, **_VCXO_122P88},
     "zynqmp-zcu102-rev10-stingray/vcxo100": _M8_L4,
+    "zynqmp-zcu102-rev10-stingray/direct-clk": {
+        **_DIRECT_CLOCK,
+        **_VCXO_122P88,
+    },
+    "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _DIRECT_CLOCK,
 }
 
 
@@ -744,12 +762,12 @@ def check_a_device_clock_the_driver_changes():
     assert not clock.rate_hz.alt
 
 
-def check_stingray_with_an_external_converter_clock_is_blocked():
+def check_stingray_with_an_external_converter_clock():
     # dev_clk is a fixed clock of 1.2 GHz, scaled by 10, and not HMC7044
     # channel 2. That channel keeps its divider and has no consumer.
     for variant in ("direct_clk", "vcxo100_direct_clk"):
         preset = boards.get_preset("stingray", "zcu102", variant)
-        assert preset.status == "blocked"
+        assert (preset.status, preset.blockers) == ("ready", ())
         outputs = {out.label: out for out in preset.reference.outputs}
         clock = outputs["DIRECT_CLK_12000M"]
         assert (clock.rate_hz.value, clock.channel) == (12e9, None)
@@ -760,11 +778,16 @@ def check_stingray_with_an_external_converter_clock_is_blocked():
         assert "DEV_REFCLK" in preset.reference.board_only
         (slot,) = preset.converters
         assert slot.attrs["clocking_option"] == "direct"
-        assert any("DIRECT_CLK_12000M" in text for text in preset.blockers)
-        # Taking that output out of the comparison does not make the entry
-        # solve, so the entry names what is missing
-        (declared,) = preset.entry.blockers
-        assert "no fixed source for a converter clock" in declared
+        solved = boards.solve_preset(preset)
+        config = solved.config
+        # The rate goes in with the design, so the report does not call it
+        # a result
+        row = solved.report.row(
+            "outputs.DIRECT_CLK_12000M.mxfe.device-clock.rate_hz"
+        )
+        assert (row.actual, row.verdict) == (12e9, "design")
+        assert "AD9081_ref_clk" not in config["clock"]["output_clocks"]
+        assert len(config["clock"]["out_dividers"]) == 6
     # The other two take the clock from the HMC7044
     for variant in ("default", "vcxo100"):
         preset = boards.get_preset("stingray", "zcu102", variant)

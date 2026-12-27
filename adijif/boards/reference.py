@@ -1209,6 +1209,7 @@ def _output_rows(
     reference = rows.reference
     preset = system.board.preset
     clocks = system.board.clocks
+    given = system._given_rates()
 
     covered = set()
     for output in reference.outputs:
@@ -1291,6 +1292,7 @@ def _output_rows(
                 output.rate_hz,
                 found.get("rate"),
                 tree=True,
+                agrees="design" if name in given else "match",
                 value_path=f"{base}.rate_hz",
                 rate=True,
             )

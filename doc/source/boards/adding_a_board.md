@@ -53,6 +53,8 @@ Clocks are named by what they serve and not by their name in the model:
 
 A PLL that the clock chip feeds is a `PllNode` with `"clock"` as its reference.
 
+A converter clock from outside the board is a `PllNode` with the part [`"external_clock"`](#external-converter-clock), the kind `"inline"` and the rate of the clock as `ref`. Its output in the reference has no divider. The report gives its rate the verdict `design`, because the solve doesn't work it out.
+
 ## 2. The reference
 
 Add a `KuiperEntry` to the `ENTRIES` of the release module, and give it a `Reference`. The clock part of `daq2` looks like this:

@@ -59,7 +59,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
 | `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
-| `design` | The model only repeats this value from the design of the preset, such as the subclass, a high density bit that differs from the mode table, or the output clock select of a transceiver whose output clock is unused. It agrees with the reference, but the solver didn't work it out |
+| `design` | The model only repeats this value from the design of the preset, such as the subclass, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, or the rate of a clock from outside the board. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
 | `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |

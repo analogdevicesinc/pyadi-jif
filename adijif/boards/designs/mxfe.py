@@ -12,9 +12,11 @@ A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation with the crossbars between the two stages,
 the transceiver PLL and the output clock select.
 
-The JESD204C variants and the two Stingray variants with an external
-converter clock state what the release selects, and are ``blocked``: adijif
-cannot reproduce them yet. The blockers of a preset say why.
+In two Stingray variants the converter runs on a clock from outside instead
+(``external_clock``), with its PLL off.
+
+The JESD204C variants state what the release selects, and are ``blocked``:
+adijif cannot reproduce them yet. The blockers of a preset say why.
 """
 
 import dataclasses
@@ -27,6 +29,7 @@ from adijif.boards.types import (
     ConverterSlot,
     Deviation,
     LinkSetup,
+    PllNode,
     SysrefPolicy,
     Variant,
 )
@@ -646,11 +649,18 @@ register(
     )
 )
 
-# A converter clock from outside at the DAC rate, 12 GHz: the on-chip PLL is
-# off
-_DIRECT_CLOCK = (
-    ConverterSlot("mxfe", "ad9081", attrs={"clocking_option": "direct"}),
-)
+# The converter runs on a clock from outside at the DAC rate, 12 GHz, and its
+# PLL is off. The trees state the rate and nothing about the source.
+_DIRECT_CLOCK = {
+    "converters": (
+        ConverterSlot("mxfe", "ad9081", attrs={"clocking_option": "direct"}),
+    ),
+    "plls": (
+        PllNode(
+            "direct_clk", "external_clock", "inline", 12e9, drives=("mxfe",)
+        ),
+    ),
+}
 
 register(
     BoardSpec(
@@ -661,18 +671,15 @@ register(
         converters=(ConverterSlot("mxfe", "ad9081", attrs=_ON_CHIP_PLL),),
         # The two trees differ in the VCXO only
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=122.88e6),
-        # The clock two of the trees run the converter on. They state its
-        # rate and nothing about its source.
-        upstream=(ClockNode("direct_clk", "fixed-clock"),),
         carriers={
             "zcu102": (
                 _m8_l4("default"),
                 _m8_l4("vcxo100", vcxo_hz=100e6),
-                _m8_l4("direct_clk", converters=_DIRECT_CLOCK),
+                _m8_l4("direct_clk", **_DIRECT_CLOCK),
                 _m8_l4(
                     "vcxo100_direct_clk",
                     vcxo_hz=100e6,
-                    converters=_DIRECT_CLOCK,
+                    **_DIRECT_CLOCK,
                 ),
             ),
         },

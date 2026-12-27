@@ -237,7 +237,11 @@ class PllNode:
 
     part: str
     """adijif PLL name. Ex: ``"adf4382"``. A board has one node per part:
-    the model names the clocks of a PLL after its part."""
+    the model names the clocks of a PLL after its part.
+
+    ``"external_clock"`` is no PLL: it stands for a clock from outside the
+    board that a converter runs on. It is an ``"inline"`` node, and
+    ``ref`` is the rate of the clock itself."""
 
     kind: str
     """``"inline"`` (makes the converter clock of one slot) or ``"sysref"``
@@ -246,7 +250,8 @@ class PllNode:
     ref: Any
     """Reference into the PLL:
 
-    - a rate in hertz, for a fixed source;
+    - a rate in hertz, for a source the model has no clock for, or of the
+      clock itself with the part ``"external_clock"``;
     - ``"vcxo"``, the reference of the clock chip;
     - ``"clock"``, an output of the clock chip. The model then asks the
       clock chip for that output, and it has the role ``<name>.ref``.
@@ -1042,8 +1047,9 @@ class ReportRow:
       clock for);
     - ``design``: equal to what the design sets and the model only
       repeats (the subclass, a JESD parameter the mode table of the part
-      has no column for, often K, N and CS, and the output clock select of
-      a transceiver whose output clock is unused);
+      has no column for, often K, N and CS, the output clock select of
+      a transceiver whose output clock is unused, and the rate of a clock
+      from outside the board);
     - ``reported``: derived in the reference, shown and not compared;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;
