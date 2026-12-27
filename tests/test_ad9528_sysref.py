@@ -9,9 +9,11 @@ this way (drivers/iio/frequency/ad9528.c:1077,1397-1405), so a system does.
 import copy
 import math
 
+import numpy as np
 import pytest
 
 import adijif
+from adijif.clocks.ad9528_bf import valid_calibration_divider
 from adijif.jif_dt import JifDtContract
 from adijif.solvers import integer_var
 from adijif.sys.verification import check_clock_chip_outputs
@@ -574,6 +576,35 @@ def test_gekko_solves_the_generator():
     config = clock.get_config()
     assert (config["k"], config["sysref"]) == (512, 120e3)
     assert config["output_clocks"]["sysref"]["k_divider"] == 512
+
+
+# -- the calibration of the VCO -------------------------------------------
+
+
+def test_the_brute_force_search_leaves_out_what_the_driver_refuses():
+    # ad9528_pll2_valid_calib_div in ad9528.c: 16 to 255 without these four.
+    # 200 MHz * 3 * 6 is 3600 MHz, and used to be the first setting
+    clock = adijif.ad9528()
+    rates = np.array([200000000])
+    found = clock.find_dividers(200000000, rates, find=2000)
+    products = {int(cfg["m1"]) * int(cfg["n2"]) for cfg in found}
+    assert products
+    assert not products & {18, 19, 23, 27}
+    assert min(products) >= 16 and max(products) <= 255
+
+
+def test_the_equation_of_the_solver_model_agrees_with_the_driver():
+    # The model has 4 * B + A == M1 * N2 >= 16 and 10 * A + 9 <= 6 * B
+    clock = adijif.ad9528()
+    of_the_model = {
+        4 * b + a
+        for b in clock.b_available
+        for a in clock.a_available
+        if 4 * b + a >= 16 and 10 * a + 9 <= 6 * b
+    }
+    valid = {n for n in range(1, 5 * 255 + 1) if valid_calibration_divider(n)}
+    assert of_the_model == valid
+    assert valid == {*range(16, 256)} - {18, 19, 23, 27}
 
 
 # -- the checks after a solve ---------------------------------------------

@@ -514,8 +514,8 @@ class ad9528(ad9528_bf):
         )
         # A can be 1 at most with B 4, 2 with B 5 or 6, and 3 from B 7 on
         # (table 49 of the data sheet). One line through whole numbers says
-        # it. M1 * N2 is never 18, 19, 23 or 27 then, which the driver
-        # refuses as well (ad9528_pll2_valid_calib_div in ad9528.c).
+        # it. M1 * N2 is never 18, 19, 23 or 27 then, as in
+        # valid_calibration_divider, which the brute force search uses.
         self._add_equation([10 * self.config["a"] + 9 <= 6 * self.config["b"]])
         # Objectives: minimize n2 (VCO feedback divider) for jitter.
         self._add_objective(
