@@ -1330,6 +1330,47 @@ def test_values_of_a_single_link_converter():
         assert path in paths
 
 
+def test_the_fpga_link_over_two_chips_is_compared():
+    # Each ADRV9371 has M 2 L 2 per direction, the FPGA link M 4 L 4
+    preset = synthetic.PRESETS["bench_trx_pair"]
+    assert (preset.status, gaps(preset)) == ("ready", {})
+    solution = boards.solve_preset(preset, pin="reference")
+    assert solution.system.converter.instances == 2
+    report = solution.report
+    assert report.ok
+    for name in ("rx", "tx"):
+        for key in ("M", "L"):
+            row = report.row(f"{name}.jesd.{key}")
+            assert (row.actual, row.verdict) == (2, "match")
+            row = report.row(f"{name}.fpga_jesd.{key}")
+            assert (row.actual, row.verdict) == (4, "match")
+
+    # What the solution says is compared, not what the slot asks for
+    config = dict(solution.config)
+    config["fpga_adc"] = {
+        **config["fpga_adc"],
+        "jesd": {"instances": 3, "M": 6, "L": 6},
+    }
+    row = boards.check(solution.system, config).row("rx.fpga_jesd.L")
+    assert (row.expected, row.actual, row.verdict) == (4, 6, "mismatch")
+
+
+def test_a_reference_has_to_state_the_fpga_link_of_several_chips():
+    preset = synthetic.PRESETS["bench_trx_pair"]
+    reference = preset.reference
+    links = tuple(
+        dataclasses.replace(link, fpga_jesd={}) for link in reference.links
+    )
+    entry = dataclasses.replace(
+        preset.entry, reference=dataclasses.replace(reference, links=links)
+    )
+    preset = registry.make_preset(preset.board, "zc706", "default", entry)
+    assert preset.status == "partial"
+    assert set(gaps(preset)) == {
+        f"{name}.fpga_jesd.{key}" for name in ("rx", "tx") for key in ("M", "L")
+    }
+
+
 def test_e_of_a_204c_link_is_compared():
     solution = boards.solve_preset(synthetic.bench_pll(), pin="reference")
     row = solution.report.row("rx.jesd.E")

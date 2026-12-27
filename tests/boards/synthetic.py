@@ -417,8 +417,7 @@ def bench_pll(reference=True, **design):
 # --- bench_quad: four chips in one slot, clocked by two clock chips that
 # --- are set up alike, behind a third that is solved on its own. It has
 # --- an observation link, which the model of the part does not hold.
-# --- adijif cannot build it yet (no ``instances``, no ``obs``): entered
-# --- and checked only.
+# --- adijif cannot build it yet (no ``obs``): entered and checked only.
 
 _QUAD_RATE = 245.76e6
 _QUAD_RX = {"M": 4, "L": 2, "F": 4, "S": 1, "Np": 16, "K": 32, "N": 16}
@@ -1007,6 +1006,36 @@ def bench_trx_clkgen(rate=122.88e6, **clocks):
     return preset(spec, "zc706", reference=reference)
 
 
+def bench_trx_pair():
+    """The transceiver bench with two chips on the links of the FPGA.
+
+    Each chip has a clock and a SYSREF of its own, at one rate. The FPGA
+    has one link per direction, with twice the M and L of a chip.
+    """
+    (slot,) = BENCH_TRX.converters
+    spec = dataclasses.replace(
+        BENCH_TRX, converters=(dataclasses.replace(slot, instances=2),)
+    )
+    return preset(
+        spec,
+        "zc706",
+        reference=dataclasses.replace(
+            BENCH_TRX_REFERENCE,
+            links=tuple(
+                dataclasses.replace(
+                    link, fpga_jesd={"M": val(4, "hdl"), "L": val(4, "hdl")}
+                )
+                for link in BENCH_TRX_REFERENCE.links
+            ),
+            outputs=(
+                *BENCH_TRX_REFERENCE.outputs,
+                _trx_out("DEV_CLK_B", 4, ("trx.device-clock",), 245.76e6, 3),
+                _trx_sysref("DEV_SYSREF_B", 5, _TRX_SHARED[0]),
+            ),
+        ),
+    )
+
+
 SYSREF_OF_A_CHANNEL = {
     "waived": {
         "outputs.DEV_SYSREF.rate_hz": (
@@ -1028,6 +1057,7 @@ PRESETS = {
     "bench_trx_subclass0": bench_trx_subclass0(),
     "bench_trx_inside": bench_trx_inside(),
     "bench_trx_clkgen": bench_trx_clkgen(),
+    "bench_trx_pair": bench_trx_pair(),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
@@ -1090,6 +1120,13 @@ SPOT_CHECKS["bench_trx"]["clock.k"] = 8
 SPOT_CHECKS["bench_trx_inside"] = {
     **SPOT_CHECKS["bench_trx"],
     "fpga_adc.device_clock_rate": 122.88e6,
+}
+SPOT_CHECKS["bench_trx_pair"] = {
+    **SPOT_CHECKS["bench_trx"],
+    "fpga_adc.jesd.M": 4,
+    "fpga_adc.jesd.L": 4,
+    "fpga_dac.jesd.M": 4,
+    "fpga_dac.jesd.L": 4,
 }
 SPOT_CHECKS["bench_trx_clkgen"] = {
     **SPOT_CHECKS["bench_trx"],

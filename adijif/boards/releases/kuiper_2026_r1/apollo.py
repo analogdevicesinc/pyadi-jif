@@ -31,10 +31,12 @@ entry with its blockers taken away, for one side of the converter; vck190
 with GTYP transceivers stood in for vpk180. With the high density bit left
 out of the mode check and the transceiver PLL not pinned, every value of the
 three references came out as stated, and only the fraction of the
-transceiver PLL was wrong. The transmit crossbar (``cduc.sources``) was
-stated after that solve. The solver does not work it out: the model repeats
-what the design sets. When the model changes, test them again and remove
-what no longer holds.
+transceiver PLL was wrong. vck190 was solved again with both sides
+(``converter.instances``), and the M and L of its FPGA links came out as
+stated too. The transmit crossbar (``cduc.sources``) was stated after the
+first solve. The solver does not work it out: the model repeats what the
+design sets. When the model changes, test them again and remove what no
+longer holds.
 
 The boot directories of this family are below ``versal_apollo``, which has
 its own kernel image.

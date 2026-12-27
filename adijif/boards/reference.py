@@ -82,6 +82,7 @@ from adijif.boards.types import (
     ReportRow,
     Val,
 )
+from adijif.fpgas.fpga import fpga_link_size
 from adijif.registry import COMPONENT_REGISTRY
 
 TOLERANCE_HZ = 1.0
@@ -533,16 +534,20 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         preset: Preset with a design.
 
     Returns:
-        list[str]: Framing and rates of every link; the transceiver PLL and
-        output clock the design pins; the rate into the clock chip, its
+        list[str]: Framing and rates of every link; M and L of the FPGA
+        link where several chips share it; the transceiver PLL and output
+        clock the design pins; the rate into the clock chip, its
         PLL settings and the rate its channel dividers divide; rate and
         divider of every output with a role, and the rate of a device clock
         that is made in the FPGA.
     """
     found = []
     design = preset.design
+    several = {s.slot for s in preset.converters if s.instances > 1}
     for link in design.links if design else ():
         found += [f"{link.name}.jesd.{key}" for key in REQUIRED_JESD]
+        if link.slot in several:
+            found += [f"{link.name}.fpga_jesd.{key}" for key in ("M", "L")]
         found += [f"{link.name}.sample_rate_hz", f"{link.name}.lane_rate_hz"]
         if link.xcvr_pll is not None:
             found.append(f"{link.name}.xcvr_pll")
@@ -952,17 +957,14 @@ def _extra_link_rows(
     for key, expected in ref.fpga.items():
         actual = _lookup(fpga, key) if binding else None
         rows.add(f"{ref.name}.fpga.{key}", expected, actual, tree=True)
-    instances = 1
-    if binding:
-        slots = rows.preset.converters
-        instances = next(s.instances for s in slots if s.slot == binding.slot)
+    # Over all chips of the slot. The framing is that of one of them.
+    size = fpga_link_size(fpga[0], jesd) if fpga[0] and jesd else {}
     for key, expected in ref.fpga_jesd.items():
         actual, agrees = None, "match"
-        if binding:
+        if key in ("M", "L"):
+            actual = size.get(key)
+        elif binding:
             actual, agrees = _jesd_value(key, binding, jesd)
-        if actual is not None and key in ("M", "L"):
-            # One FPGA link over the chips of the slot
-            actual *= instances
         rows.add(
             f"{ref.name}.fpga_jesd.{key}",
             expected,

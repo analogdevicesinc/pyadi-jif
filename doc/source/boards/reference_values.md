@@ -74,6 +74,15 @@ Two kinds of rows compare the clock tree of the model with the one of the board,
 - `model_only` lists clocks that the model asks the clock chip for and that the board doesn't have. An example is a device clock that the board takes from the transceiver, on a link whose `device_clock` is left at `"external"`.
 - An output that the board has and the model doesn't ask for is listed in `board_only`. Its row matches when the model indeed has no clock for it.
 
+(board-several-chips)=
+## Boards with several identical chips
+
+The AD-FMCOMMS8-EBZ has two ADRV9009 on one FPGA link per direction, and each chip has clock outputs of its own. Its converter slot says `instances=2`. The preset sets that number on the converter, see [Several identical chips on one FPGA link](#converters-instances), and the reference states:
+
+- `jesd`: the link of one chip, compared with the converter part of the solution
+- `fpga_jesd`: `M` and `L` of the FPGA link, over all chips, compared with the FPGA part. A slot with several instances has to state both, or the preset is `partial`
+- one output per chip for a role such as `trx.device-clock`. The model has one clock for the role, and each output is compared with it
+
 (board-sysref-rules)=
 ## SYSREF
 

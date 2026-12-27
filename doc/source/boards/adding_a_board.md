@@ -38,6 +38,8 @@ A `Variant` holds one `LinkSetup` per link, and the settings that the release us
 - **Deviations**: a `Deviation` changes a rule of a model that the board doesn't follow, with the reason and the source. If the transceiver reference isn't the link clock, set `fpga.ref_clock_constraint` to `"Unconstrained"` this way. Without it the pinned solve fails, either with an error that names `ref_clock_constraint` or with `PinnedSolveFailed`, which lists the pins and not this rule. A solve with `pin="topology"` can still succeed, with another reference rate.
 - **High density bit**: some releases set `HD` to another value than the mode table of the part has for the framing. Leave `HD` out of the `LinkSetup` and add a `Deviation` with the key `<link>.jesd.HD`. No rate follows from this bit, so it's the one JESD204 parameter that can deviate. The report gives it the verdict `design`.
 
+If several identical chips share the FPGA links, enter them as one `ConverterSlot` with `instances`, and state the links of one chip. See [Boards with several identical chips](#board-several-chips) for what the reference then holds.
+
 Clocks are named by what they serve and not by their name in the model:
 
 | Role | Clock |

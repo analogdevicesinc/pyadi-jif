@@ -41,6 +41,9 @@ transmitter, ``adrv9009_rx`` and ``adrv9009_tx`` in place of the ADRV9008,
 ``adrv9009_rx`` in place of the observation receiver, and zcu102 in place of
 the carrier of the module. With the filters left out, these solve to the
 clocks, rates and framing below, the other HMC7044 of the module included.
+FMCOMMS8 and the module were solved again with all their chips
+(``converter.instances``) and without the observation link, the module on a
+zcu102 with 16 lanes. The M and L of the FPGA links came out as stated too.
 The observation link of the zc706 trees is the exception: the receive model
 refuses its lane rate. Nothing stands in for the Arria 10, so a solve has not
 shown what its model has to do. When the model changes, test the reasons

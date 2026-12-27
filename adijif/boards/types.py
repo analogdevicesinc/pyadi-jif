@@ -160,8 +160,11 @@ class ConverterSlot:
     """How many times the links of the slot exist. Identical chips that
     share the slot (FMCOMMS8 has two), or one chip with a second,
     identical link side (side B of an AD9084). The links, rates and clocks
-    are stated once, for one instance; the lane count and the M and L of
-    the FPGA link scale with it (:attr:`RefLink.fpga_jesd`)."""
+    are stated once, for one instance. It is set as ``instances`` on the
+    converter object, which gives the FPGA link the lanes and the M and L
+    of all of them (:attr:`RefLink.fpga_jesd`). The model asks for one
+    clock of each kind: the outputs that clock the other chips have the
+    same roles in the reference."""
 
     attrs: Mapping[str, Any] = field(default_factory=dict)
     """Attributes set on the converter object for every build.
@@ -772,7 +775,9 @@ class RefLink:
     of all of them. Ex: two chips with ``M4 L2`` each:
     ``{"M": Val(8, "hdl", cite=...), "L": Val(4, "hdl", cite=...)}``.
     ``M`` and ``L`` are those of ``jesd`` times
-    :attr:`ConverterSlot.instances`; any other key equals ``jesd``."""
+    :attr:`ConverterSlot.instances`; any other key equals ``jesd``. They
+    are compared with the FPGA part of the solution, and a slot with
+    several instances has to state them."""
 
     __hash__ = None  # type: ignore[assignment]
 
