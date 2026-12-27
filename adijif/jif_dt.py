@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import warnings
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -271,6 +272,7 @@ class JifDtContract:
         metadata = {"solver": system.solver, **_board_metadata(system)}
         if rounded:
             metadata["exact_rate_hz"] = rounded
+            _warn_of_rounded_rates(clocks, rounded, lmfc_hz)
         import adijif
 
         return cls(
@@ -356,6 +358,39 @@ def _board_metadata(system: Any) -> dict[str, Any]:
     }
 
 
+def _warn_of_rounded_rates(
+    clocks: tuple[ClockRequirement, ...],
+    rounded: dict[str, float],
+    lmfc_hz: float | None,
+) -> None:
+    """Say which rates of a contract are not the solved ones.
+
+    Args:
+        clocks: The clocks of the contract.
+        rounded: Solved rate of each clock with a rounded one, by its ID.
+        lmfc_hz: LMFC or LEMC of the link.
+    """
+    listing = ", ".join(
+        f"{clock.id} is {rounded[clock.id]!r} Hz and exported as"
+        f" {clock.rate_hz}"
+        for clock in clocks
+        if clock.id in rounded
+    )
+    whole = lmfc_hz is not None and lmfc_hz == int(lmfc_hz)
+    warnings.warn(
+        f"{CONTRACT_NAME} {CONTRACT_VERSION} has whole rates only: {listing}."
+        " metadata.exact_rate_hz has the solved rate."
+        + (
+            f" The LMFC of {lmfc_hz} Hz is whole, so SYSREF can be: ask for"
+            " such a rate with clocks.constrain"
+            if whole
+            else ""
+        ),
+        # The caller of system.export_config
+        stacklevel=4,
+    )
+
+
 def _clock_requirement(
     clock_name: str,
     config: dict[str, Any],
@@ -368,8 +403,9 @@ def _clock_requirement(
 
     The contract has whole rates. A SYSREF divides the LMFC or LEMC, which is
     often not a whole number of hertz, and then no SYSREF of the link is. If a
-    channel divider makes it, the divider says the rate exactly, so the rate
-    is rounded. Any other clock has to be whole.
+    channel divider makes it, the rate is rounded: the divider is exact, so
+    with the rate it divides, which is not in the contract, it still says the
+    solved one. Any other clock has to be whole.
 
     Args:
         clock_name: Name of the clock in the solution.

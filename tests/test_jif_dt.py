@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
+import warnings
 from copy import deepcopy
 from fractions import Fraction
 from types import SimpleNamespace
@@ -117,13 +119,30 @@ def test_a_sysref_that_is_not_whole_is_rounded_and_says_so():
         "rate": 2.5e9 / 2304,
         "divider": 2304,
     }
-    contract = JifDtContract.from_system_solution(system, solution)
+    with pytest.warns(UserWarning) as caught:
+        contract = JifDtContract.from_system_solution(system, solution)
+    (warning,) = caught
+    for clock in ("ad9680.sysref", "ad9680.fpga-sysref"):
+        text = f"{clock} is 1085069.4444444445 Hz and exported as 1085069"
+        assert text in str(warning.message)
     clocks = {clock.id: clock for clock in contract.clock_requirements}
     for name in ("ad9680.sysref", "ad9680.fpga-sysref"):
         assert (clocks[name].rate_hz, clocks[name].divider) == (1085069, 2304)
         exact = contract.metadata["exact_rate_hz"][name]
         assert exact == pytest.approx(9765625 / 9, abs=1e-6)
     json.loads(contract.to_json())
+
+
+def test_the_warning_says_where_a_whole_sysref_exists():
+    for lmfc, whole in ((9765625.0, True), (4882812.5, False)):
+        system, solution = _fake_system_and_solution()
+        solution["jesd_AD9680"]["multiframe_clock"] = lmfc
+        _with_sysref(solution, lmfc / 9, 2304)
+        with pytest.warns(UserWarning, match="ad9680.sysref") as caught:
+            JifDtContract.from_system_solution(system, solution)
+        text = str(caught[0].message)
+        assert ("The LMFC of 9765625.0 Hz is whole" in text) is whole
+        assert ("clocks.constrain" in text) is whole
 
 
 def test_only_a_sysref_with_a_divider_is_rounded():
@@ -138,9 +157,11 @@ def test_only_a_sysref_with_a_divider_is_rounded():
         solution["clock"]["output_clocks"][name] = clock
         with pytest.raises(ValueError, match=f"{name}.* integral Hz"):
             JifDtContract.from_system_solution(system, solution)
-    # Without a rounded rate there is nothing to add
+    # Without a rounded rate there is nothing to add, or to warn of
     system, solution = _fake_system_and_solution()
-    contract = JifDtContract.from_system_solution(system, solution)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        contract = JifDtContract.from_system_solution(system, solution)
     assert "exact_rate_hz" not in contract.metadata
 
 
@@ -178,14 +199,19 @@ def test_an_ad9084_can_be_exported(sample_clock, cddc, lemc):
     solution = system.solve()
     assert solution["jesd_AD9084_RX"]["multiframe_clock"] == lemc
 
-    contract = system.export_config(format="adi.jif-dt", solution=solution)
+    vco = solution["clock"]["vco"]
+    rate = solution["clock"]["output_clocks"]["AD9084_RX_sysref"]["rate"]
+    warns = pytest.warns(UserWarning, match=f"{rate!r} Hz and exported as")
+    with contextlib.nullcontext() if rate == int(rate) else warns as caught:
+        contract = system.export_config(format="adi.jif-dt", solution=solution)
+    # The warning is about the line that asks for the export
+    assert not caught or caught[0].filename == __file__
     sysref = next(
         clock
         for clock in contract.clock_requirements
         if clock.role == "converter-sysref"
     )
-    vco = solution["clock"]["vco"]
-    # The divider has the exact rate, and the LEMC is a multiple of it
+    # VCO over divider is the exact rate, and the LEMC is a multiple of it
     assert abs(sysref.rate_hz - Fraction(vco) / sysref.divider) <= 0.5
     ratio = Fraction(lemc) * sysref.divider / Fraction(vco)
     assert ratio.denominator == 1

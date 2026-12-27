@@ -97,8 +97,8 @@ hertz, and non-JSON solver objects fail before a device tree can be changed.
 SYSREF is the exception for fractional hertz. It divides the LMFC or LEMC of the
 link, and that often isn't a whole number of hertz: 4882812.5 Hz for an AD9084
 in mode 47 at 1.25 GSPS. If a channel divider makes SYSREF, `rate_hz` is the
-nearest whole number, and the `divider` is exact. The solved rate is then in
-`exact_rate_hz` of the `metadata`, by the ID of the clock:
+nearest whole number. The export then gives a `UserWarning` with both rates, and
+the solved one is in `exact_rate_hz` of the `metadata`, by the ID of the clock:
 
 ```json
 {
@@ -109,6 +109,21 @@ nearest whole number, and the `divider` is exact. The solved rate is then in
     "solver": "CPLEX"
   }
 }
+```
+
+The `divider` is that of the clock chip, and exact. It divides the VCO of the
+chip, which the contract doesn't have. `rate_hz` times `divider` isn't that VCO
+for a rounded clock: 1085069 × 2304 is 2499998976 Hz, and the VCO is at 2.5 GHz.
+Take it from another clock of the same `source`, such as an `fpga-ref` of
+312500000 Hz with a divider of 8. A rounded rate doesn't divide the LMFC or LEMC
+either.
+
+If the LMFC or LEMC is a whole number of hertz, ask for a whole SYSREF to avoid
+the rounding. For an AD9084 in mode 47 at 2.5 GSPS:
+
+```python
+clocks = system.initialize()
+clocks.constrain("AD9084_RX_sysref", equal_to=9765625, persistent=True)
 ```
 
 The generator of an AD9528 has no channel divider that says the rate. A
