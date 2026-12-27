@@ -5,6 +5,8 @@ the device trees (dividers and rates of the HMC7044 channels, converter
 rates, framing) and from the drivers (SYSREF, the dividers of PLL2).
 """
 
+import pytest
+
 import adijif
 from adijif import boards
 
@@ -1140,6 +1142,48 @@ def check_a_lane_rate_below_the_data_sheet_is_in_the_report():
         reasons = {item.key: item for item in report.deviations}
         assert reasons["rx.bit_clock_min"].value == 5.98125e9
         assert "deviation    rx.bit_clock_min = 5981250000: " in str(report)
+    # The same links at 3 GSPS run at 6.1875 Gbps, which the part is made for
+    preset = boards.get_preset(
+        "ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1"
+    )
+    rates = {
+        f"{link.name}.sample_rate": link.sample_rate_hz * 3 / 2.9
+        for link in preset.design.links
+    }
+    report = boards.solve_preset(preset, pin="topology", overrides=rates).report
+    assert report.row("rx.lane_rate_hz").actual == pytest.approx(6.1875e9)
+    assert "rx.bit_clock_min" not in {item.key for item in report.deviations}
+
+
+def check_the_report_lists_the_deviations_of_the_solution():
+    def solve(name, overrides):
+        """Report of a free solve, and the keys of its deviations."""
+        report = boards.solve(*name, pin="topology", overrides=overrides).report
+        return report, {item.key for item in report.deviations}
+
+    # The release has HD = 0 and the mode table 1
+    name, key = ("ad9081_fmca_ebz", "zcu102", "m4_l8"), "rx.jesd.HD"
+    for override, listed in (
+        ({}, True),
+        ({"HD": 0}, True),
+        ({"M": 4}, True),
+        ({"HD": 1}, False),
+        ({"HD": None}, False),
+    ):
+        overrides = {"rx.jesd": override} if override else {}
+        report, found = solve(name, overrides)
+        assert (key in found) is listed, override
+        verdict = "design" if listed else "overridden"
+        assert report.row(key).verdict == verdict
+
+    # The rule is off, whoever says so
+    name = ("ad9081_fmca_ebz", "vck190", "204c_txmode22_rxmode23")
+    key = "fpga.ref_clock_constraint"
+    for overrides in ({}, {key: "Unconstrained"}):
+        assert key in solve(name, overrides)[1]
+    name = ("daq2", "zcu102")
+    assert key in solve(name, {})[1]
+    assert key not in solve(name, {key: "CORE_CLOCK"})[1]
 
 
 def check_what_a_bitstream_states_differently():

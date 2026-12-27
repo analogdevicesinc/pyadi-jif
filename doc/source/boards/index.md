@@ -105,7 +105,7 @@ config = system.solve()
 print(boards.check(system, config).ok)
 ```
 
-A row that matches can still need a word. `print(report)` adds a line for each value that the files of the release state differently (`report.conflicts`), and one for each rule of a model that the board doesn't follow (`report.deviations`), such as a lane rate below the data sheet of the converter. Each has its reason. `report.ok` covers neither: the preset does what the release says, and the release can still contradict itself.
+A row that matches can still need a word. `print(report)` adds a line for each value that the files of the release state differently (`report.conflicts`), and one for each rule of a model that the board doesn't follow (`report.deviations`), such as a lane rate below the data sheet of the converter. A rule that an override brings back isn't listed. Each has its reason. `report.ok` covers neither: the preset does what the release says, and the release can still contradict itself.
 
 ```{exec_code}
 :caption_output: "What the board does outside the rules of the models"

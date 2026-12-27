@@ -113,6 +113,7 @@ from adijif.boards import roles, sysref_policy
 from adijif.boards.types import (
     FPGA_CHIP,
     ConverterSlot,
+    Deviation,
     LinkSetup,
     Preset,
     Reference,
@@ -1683,6 +1684,36 @@ def _needs_upstream(reference: Reference, preset: Preset) -> bool:
     return any(chip_kind(preset, chip) == "solved" for chip in chips)
 
 
+def _is_in_effect(
+    item: Deviation, system: Any, config: Mapping[str, Any]
+) -> bool:
+    """Whether a solve did what a deviation of the design says.
+
+    Args:
+        item: The deviation.
+        system: Solved system.
+        config: Solved configuration.
+
+    Returns:
+        bool: For HD of a link, whether the link has that value and its mode
+        another one. For the lowest lane rate, whether the link runs below
+        that of its part. For a setting of a chip or the FPGA, whether no
+        override gave it another value.
+    """
+    board = system.board
+    name, _, rest = item.key.partition(".")
+    binding = board.links.get(name)
+    if binding is None:
+        return board.overrides.get(item.key, item.value) == item.value
+    jesd = config.get(f"jesd_{binding.prefix}", {})
+    if rest == "bit_clock_min":
+        # The build lowered the limit of the object, not that of its class
+        lowest = type(binding.link).bit_clock_min_available
+        return jesd["bit_clock"] < lowest[jesd["jesd_class"]]
+    in_mode = _mode_row(binding, jesd).get("HD")
+    return jesd.get("HD") == item.value != in_mode
+
+
 def check(
     system: Any,
     config: Mapping[str, Any],
@@ -1751,6 +1782,6 @@ def check(
         tuple(
             item
             for item in (design.deviations if design else ())
-            if item.key not in board.overrides
+            if _is_in_effect(item, system, config)
         ),
     )

@@ -1167,8 +1167,9 @@ class ReferenceReport:
     (:attr:`Reference.conflicts`)."""
 
     deviations: tuple[Deviation, ...] = ()
-    """Rules of the models the solve did not hold the board to
-    (:attr:`Variant.deviations`), without those an override replaced."""
+    """Rules of the models that this solution does not keep
+    (:attr:`Variant.deviations`), without those that an override replaced or
+    made unnecessary."""
 
     __hash__ = None  # type: ignore[assignment]
 
