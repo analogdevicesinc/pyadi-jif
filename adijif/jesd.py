@@ -98,12 +98,44 @@ class jesd(metaclass=ABCMeta):
     def bit_clock_min(self) -> Union[int, float]:
         """Get bit clock (lane rate) minimum based on JESD mode.
 
+        Set it for a design that runs a link below the documented minimum of
+        the part. The new limit is that of this object, for the JESD class it
+        has now. Every other object keeps the one of the part.
+
         Returns:
             int: bit clock in bits per second
         """
         if isinstance(self.jesd_class, list):
             return self.bit_clock_min_available["jesd204b"]
         return self.bit_clock_min_available[self.jesd_class]
+
+    @bit_clock_min.setter
+    def bit_clock_min(self, value: Union[int, float]) -> None:
+        """Set bit clock (lane rate) minimum for the JESD class in use.
+
+        Args:
+            value (int, float): bit clock in bits per second
+
+        Raises:
+            ValueError: No JESD class is chosen yet, or the value is not a
+                rate above zero and up to the maximum.
+        """
+        if isinstance(self.jesd_class, list):
+            raise ValueError("Set one jesd_class before its bit_clock_min")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 < value <= self.bit_clock_max
+        ):
+            raise ValueError(
+                "bit_clock_min takes a rate above 0 and up to"
+                f" {self.bit_clock_max} bps, not {value!r}"
+            )
+        # The dict is that of the class, which every part of it shares
+        self.bit_clock_min_available = {
+            **self.bit_clock_min_available,
+            self.jesd_class: value,
+        }
 
     @property
     def bit_clock_max(self) -> Union[int, float]:

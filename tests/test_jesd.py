@@ -5,6 +5,8 @@ import pytest
 
 import adijif
 
+from .common import skip_solver
+
 
 @pytest.mark.parametrize(
     "attr", ["data_path_width", "K", "F", "L", "M", "N", "Np"]
@@ -124,3 +126,66 @@ def test_jesd_lane_rate():
     # Lane rate should be calculated
     lr = cnv.bit_clock
     assert lr > 0
+
+
+def _slow_ad9081_rx():
+    """5.98125 Gbps: 2.9 GHz / 48 * 8 * 12 bits * 66 / 64 on one lane."""
+    link = adijif.ad9081_rx()
+    link.set_quick_configuration_mode("1.0", "jesd204c")
+    link.datapath.cddc_decimations = [6] * 4
+    link.datapath.fddc_decimations = [8] * 8
+    link.sample_clock = 2.9e9 / 48
+    return link
+
+
+def test_the_lowest_lane_rate_can_be_lowered_for_one_object():
+    """The limits of a part are one dict on its class."""
+    link, other = _slow_ad9081_rx(), _slow_ad9081_rx()
+    with pytest.raises(AssertionError, match="bit clock too slow"):
+        link.validate_config()
+
+    link.bit_clock_min = 5.98125e9
+
+    link.validate_config()
+    assert link.bit_clock_min == 5.98125e9
+    for part in (other, adijif.ad9081_rx, adijif.ad9081_tx, adijif.ad9082_rx):
+        assert part.bit_clock_min_available == {
+            "jesd204b": 1.5e9,
+            "jesd204c": 6e9,
+        }
+    with pytest.raises(AssertionError, match="bit clock too slow"):
+        other.validate_config()
+
+
+def test_a_lowest_lane_rate_is_that_of_the_class_in_use():
+    link = _slow_ad9081_rx()
+    link.bit_clock_min = 5.98125e9
+    link.jesd_class = "jesd204b"
+    assert link.bit_clock_min == 1.5e9
+    link.jesd_class = "jesd204c"
+    assert link.bit_clock_min == 5.98125e9
+
+
+@pytest.mark.parametrize("value", [0, -1, "5e9", None, True, 24.76e9])
+def test_a_lowest_lane_rate_is_a_rate_up_to_the_highest(value):
+    link = _slow_ad9081_rx()
+    with pytest.raises(ValueError, match="up to 24750000000.0 bps"):
+        link.bit_clock_min = value
+    assert link.bit_clock_min == 6e9
+
+
+def test_a_lowest_lane_rate_set_after_a_solve_is_checked():
+    skip_solver("CPLEX")
+    system = adijif.system("ad9081_rx", "hmc7044", "xilinx", 100e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    link = system.converter
+    link.set_quick_configuration_mode("10.0", "jesd204c")
+    link.datapath.cddc_decimations = [4] * 4
+    link.sample_clock = 250e6
+    assert system.solve()["jesd_AD9081_RX"]["bit_clock"] == 8.25e9
+
+    link.bit_clock_min = 9e9
+
+    with pytest.raises(AssertionError, match="bit clock too slow"):
+        system.solve()

@@ -914,7 +914,7 @@ class system(SystemPLL, system_draw):
 
         Covers converters that track editable profile state, the number
         of chips of every converter and the settings its class lists, the
-        source of SYSREF of every link,
+        source of SYSREF and the lowest lane rate of every link,
         the FPGA settings, and the settings of a clock chip or PLL that
         lists them: they are read while the model is built, so one changed
         after a solve would otherwise be ignored without notice. An
@@ -993,8 +993,15 @@ class system(SystemPLL, system_draw):
                 )
             ),
             "Link": tuple(
-                (f"{name}.sysref_source", link.sysref_source)
+                (f"{name}.{setting}", value)
                 for name, link in self._named_links()
+                for setting, value in (
+                    ("sysref_source", link.sysref_source),
+                    (
+                        "bit_clock_min",
+                        _freeze_setting(link.bit_clock_min_available),
+                    ),
+                )
             ),
             "FPGA": self._fpga_configuration_signature(),
             "Clock chip": clock() if clock is not None else None,
