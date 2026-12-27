@@ -361,6 +361,17 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         self._check_valid_internal_configuration()  # type: ignore
         self.validate_clocks()
 
+    def _check_settings_of_the_mode(self) -> None:
+        """Check the settings that a JESD mode rules out at any rate.
+
+        A search over the modes leaves out one that this refuses. A part
+        whose data sheet lists other settings by mode overrides it.
+
+        Raises:
+            ValueError: The mode doesn't go with a setting.
+        """
+        return
+
     def set_quick_configuration_mode(
         self, mode: Union[str, int], jesd_class: str = "jesd204b"
     ) -> None:

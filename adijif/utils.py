@@ -111,6 +111,9 @@ def get_max_sample_rates(
     ``M`` and ``L`` are those of one chip. Where several share the FPGA
     link (``conv.instances``) the lanes of all of them have to fit.
 
+    A mode is left out that the part doesn't have with the interpolation that
+    is set (AD9172).
+
     Args:
         conv (converter): Converter object of desired device
         fpga (Optional[fpga]): FPGA object of desired fpga device
@@ -150,6 +153,10 @@ def get_max_sample_rates(
                     continue
                 # Set mode
                 conv.set_quick_configuration_mode(mode, standard)
+                try:
+                    conv._check_settings_of_the_mode()
+                except ValueError:
+                    continue
                 if max_lanes:
                     if conv.instances * conv.L > max_lanes:
                         continue
@@ -460,6 +467,7 @@ def _solve_one_mode(
     conv = copy.deepcopy(conv_template)
     try:
         conv.set_quick_configuration_mode(mode, jesd_class)
+        conv._check_settings_of_the_mode()
     except Exception as e:
         raise _skipped(e) from e
 

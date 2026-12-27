@@ -154,7 +154,7 @@ def test_a_mode_has_the_pairs_of_table_13(mode):
             device.datapath.channel_interpolation = channel
             device.datapath.main_interpolation = main
             try:
-                device._check_interpolation()
+                device._check_settings_of_the_mode()
             except ValueError as error:
                 assert "Table 13" in str(error)
             else:
@@ -772,6 +772,33 @@ def test_a_direct_search_keeps_to_the_clock_of_fast_lanes(main):
     found = solution.get_value(device._sample_clock)
     highest = min(11.79e9 / 2 / main, 770e6)
     assert found == pytest.approx(highest, abs=1e-4 * highest)
+
+
+def _is_taken(device, found, mode):
+    device.set_quick_configuration_mode(mode)
+    device.sample_clock = found["sample_clock"]
+    device.validate_config()
+
+
+def test_a_search_leaves_out_the_modes_without_the_interpolation():
+    # Table 13 has 4 * 8 for modes 0, 1, 2 and 4, and not for mode 7 or 3,
+    # whose rates are higher
+    skip_solver("CPLEX")
+    for option in ("integrated_pll", "direct"):
+        device = adijif.ad9172()
+        device.clocking_option = option
+        for target in ("sample", "lane"):
+            with pytest.warns(UserWarning, match="13 are refused"):
+                found = find_extreme_rate(device, target=target)
+            assert found["mode"] in ("0", "1", "2", "4")
+            _is_taken(device, found, found["mode"])
+        with pytest.raises(ValueError, match="4 with a main .* 8 in mode 7"):
+            find_extreme_rate(device, mode="7")
+    # M 2, 4 and 6 are modes 0, 1 or 4, and 2. There is none with M 1
+    rates = get_max_sample_rates(device)
+    assert [rate["M"] for rate in rates] == [2, 4, 6]
+    for rate in rates:
+        _is_taken(device, rate, rate["quick_configuration_mode"])
 
 
 def test_the_highest_rates_by_channel_count():

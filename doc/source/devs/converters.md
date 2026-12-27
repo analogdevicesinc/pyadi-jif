@@ -547,7 +547,7 @@ AD9154 clock tree
 
 Two DACs up to 12.6 GSPS with an on-chip PLL, and up to eight JESD204B lanes of 15.4 Gbps. The model has the modes with one link, 0 to 12 and 18 to 21. It doesn't have the dual-link modes, the CLKOUT output, or the NCOs.
 
-The data goes through a channel datapath and a main datapath, and each interpolates. Set both factors on `datapath`: `channel_interpolation` and `main_interpolation`. `interpolation` is their product, and a solution reports the two in `datapath_AD9172`. Each mode allows some pairs, and the model refuses any other with a list of those that the data sheet has.
+The data goes through a channel datapath and a main datapath, and each interpolates. Set both factors on `datapath`: `channel_interpolation` and `main_interpolation`. `interpolation` is their product, and a solution reports the two in `datapath_AD9172`. Each mode allows some pairs, and the model refuses any other with a list of those that the data sheet has. `get_max_sample_rates` and `find_extreme_rate` keep the pair that is set, and leave out the modes that don't have it. Without a clock chip they don't look at the gaps between the ranges of the on-chip PLL. Call `validate_config` for the rate that they return.
 
 The highest rate depends on the mode, the pair, the lane rate, and the source of the DAC clock:
 

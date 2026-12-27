@@ -337,7 +337,7 @@ class ad9172(ad9172_draw, clock_tree, dac):
         """
         return _INTERPOLATIONS[self._mode_of_the_framing()]
 
-    def _check_interpolation(self) -> None:
+    def _check_settings_of_the_mode(self) -> None:
         """Check the pair of interpolation factors against the mode.
 
         Raises:
@@ -434,7 +434,7 @@ class ad9172(ad9172_draw, clock_tree, dac):
 
     def _check_valid_internal_configuration(self) -> None:
         """Verify the interpolation and the clocks behind it."""
-        self._check_interpolation()
+        self._check_settings_of_the_mode()
         self._check_rates()
 
     def get_config(self, solution: CpoSolveResult = None) -> Dict:
@@ -709,7 +709,7 @@ class ad9172(ad9172_draw, clock_tree, dac):
             List: List of solver variables, equations, and constants
         """
         # A rate search leaves out validate_config
-        self._check_interpolation()
+        self._check_settings_of_the_mode()
         self._check_rates()
 
         self.config = {}
