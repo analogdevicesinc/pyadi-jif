@@ -688,7 +688,8 @@ class RefOut:
     channel: int | None
     """Channel number on its chip, unique per chip. ``None`` for an output
     that has none: the one output of a PLL, a fixed source, a clock the
-    FPGA or a converter makes."""
+    FPGA or a converter makes. It is compared where the solution names the
+    output of a clock, as that of an AD9516 does."""
 
     roles: tuple[str, ...]
     """Role ids the output serves. Ex: ``("adc.device-clock",)``. Empty for
@@ -1123,7 +1124,8 @@ class ReportRow:
       has no column for, often K, N and CS, the output clock select of
       a transceiver whose output clock is unused, the reference and
       feedback dividers of a transceiver PLL, the dividers of a converter
-      clock that the converter slot gives, the oscillator of a
+      clock that the converter slot gives, the output of an AD9516 that
+      makes a clock and the dividers in front of it, the oscillator of a
       ``fixed_clock``, the rate of a clock from outside the board, and the
       period of a SYSREF made in the FPGA);
     - ``reported``: derived in the reference, shown and not compared;

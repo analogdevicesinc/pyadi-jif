@@ -57,6 +57,11 @@ PLL. An Intel transceiver has no PLL to choose. Where the design does not give a
 set that the reference asserts, a solve can come out with another one and be
 a mismatch.
 
+The solution of an AD9516 names the output that makes a clock, so a role has a
+row for the channel as well (``outputs.out1.dac.device-clock.channel``). It
+says ``design`` where the design gives the output (``outputs`` of the clock
+chip).
+
 The dividers of an AD9516 that the design gives (``Variant.clock_attrs``) say
 ``design`` too, as does the divider of an output that has given ones only. The
 chip distributes a clock and has no PLL whose limits a divider could break. A
@@ -882,18 +887,23 @@ def known_paths(reference: Reference) -> set[str]:
     Returns:
         set[str]: The value paths of :func:`iter_values`, and the row
         paths of the report: ``outputs.<label>``, ``outputs.<label>.<role>``
-        and below it ``rate_hz`` and ``divider``, and ``model_only``.
+        and below it ``rate_hz``, ``divider`` and ``channel``, and
+        ``model_only``.
     """
     found = {path for path, _ in iter_values(reference)}
     found.add("model_only")
     for output in reference.outputs:
         base = f"outputs.{output.label}"
         found.add(base)
+        if output.channel is not None:
+            found.add(f"{base}.channel")
         for role in output.roles:
             found.add(f"{base}.{role}")
             found.add(f"{base}.{role}.rate_hz")
             if output.divider is not None:
                 found.add(f"{base}.{role}.divider")
+            if output.channel is not None:
+                found.add(f"{base}.{role}.channel")
     return found
 
 
@@ -1657,6 +1667,21 @@ def _output_rows(
                 value_path=f"{base}.rate_hz",
                 rate=True,
             )
+            channel = system.clock._channel_of(found)
+            if kind == "clock" and not (
+                channel is None or output.channel is None
+            ):
+                rows.add(
+                    f"{path}.channel",
+                    Val(output.channel, "dt"),
+                    channel,
+                    tree=True,
+                    agrees="design"
+                    if name in system.clock.outputs
+                    else "match",
+                    value_path=f"{base}.channel",
+                    rate=False,
+                )
             if output.divider is None:
                 continue
             divider = found.get("divider")

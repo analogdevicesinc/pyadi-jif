@@ -134,6 +134,17 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
         """
         return False
 
+    def _channel_of(self, output: Mapping[str, Any]) -> Union[int, None]:
+        """Number of the output that makes a clock in a solution.
+
+        Args:
+            output (Mapping[str, Any]): Entry of ``output_clocks``.
+
+        Returns:
+            int: None by default: the solution of most chips doesn't have it.
+        """
+        return None
+
     def _made_at_channel(
         self, config: Mapping[str, Any], channel: Union[int, None]
     ) -> Union[Tuple[float, int], None]:

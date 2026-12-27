@@ -218,6 +218,7 @@ def test_output_rate_times_divider_is_the_parent_rate(preset):
 # Output channels per part, numbered from 0, at Linux 4b2e305bc496 in
 # drivers/iio/frequency
 CHANNELS = {
+    "ad9516": 10,  # ad9517.c:952
     "ad9523_1": 14,  # ad9523.c:245
     "ad9528": 14,  # ad9528.c:228
     "adf4030": 10,  # adf4030.c:162
@@ -226,8 +227,9 @@ CHANNELS = {
 
 
 def test_channels_are_those_of_the_chip(preset):
-    # The model has no channel numbers, so this is all that holds them.
-    # Two channels of the right chip that are swapped are not found.
+    # Only the solution of an AD9516 has channel numbers, and the report
+    # compares those. This is all that holds the others: two channels of the
+    # right chip that are swapped are not found.
     parts = {node.name: node.part.lower() for node in preset.plls}
     parts.update((n.name, n.part.lower()) for n in preset.board.upstream)
     if preset.board.clock is not None:

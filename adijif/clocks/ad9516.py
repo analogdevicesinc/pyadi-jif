@@ -463,8 +463,22 @@ class ad9516(clock):
             Tuple[str, ...]: The two stages of OUT6 to OUT9. Nothing for the
             others, whose one stage is the divider itself.
         """
-        stages = () if channel is None else _STAGES[channel // 2]
+        stages = cls._stages_at(channel)
         return stages if len(stages) > 1 else ()
+
+    @classmethod
+    def _stages_at(cls, channel: Union[int, None]) -> Tuple[str, ...]:
+        """Names of the dividers in front of the output with a number.
+
+        Args:
+            channel (int): Number of the output, None when it isn't known.
+
+        Returns:
+            Tuple[str, ...]: One or two, none for a number without an output.
+        """
+        if channel not in range(len(cls.output_names)):
+            return ()
+        return _STAGES[channel // 2]
 
     def _has_given_divider(self, output: Mapping[str, Any]) -> bool:
         """Say whether the divider of a clock in a solution was given.
@@ -481,6 +495,20 @@ class ad9516(clock):
         given = self._given_dividers()
         return all(name in given for name in self._stages_of(out))
 
+    def _channel_of(self, output: Mapping[str, Any]) -> Union[int, None]:
+        """Number of the output that makes a clock in a solution.
+
+        Args:
+            output (Mapping[str, Any]): Entry of ``output_clocks``.
+
+        Returns:
+            int: 0 to 9, None for an entry without an output.
+        """
+        out = output.get("output")
+        if out not in self.output_names:
+            return None
+        return self.output_names.index(out)
+
     def _made_at_channel(
         self, config: Mapping[str, Any], channel: Union[int, None]
     ) -> Union[Tuple[float, int], None]:
@@ -494,10 +522,8 @@ class ad9516(clock):
             Tuple[float, int]: Rate in hertz and divider of the channel. None
             when the solution doesn't have the divider.
         """
-        if channel is None:
-            return None
-        names = _STAGES[channel // 2]
-        if any(config.get(name) is None for name in names):
+        names = self._stages_at(channel)
+        if not names or any(config.get(name) is None for name in names):
             return None
         divider = prod(int(config[name]) for name in names)
         return config["vcxo"] / (config["vco_divider"] * divider), divider

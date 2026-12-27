@@ -522,8 +522,11 @@ def _make_plan(
             index = names.index(head)
             _link_override(preset, plan, index, key, rest, value, strict)
         elif head == "clock" and rest:
-            if strict and rest in design.clock_attrs:
-                _contradicts(preset, key, value, design.clock_attrs[rest])
+            # An attribute of the variant replaces that of the board
+            wired = spec.clock.attrs if spec.clock else {}
+            pinned = {**wired, **design.clock_attrs}
+            if strict and rest in pinned:
+                _contradicts(preset, key, value, pinned[rest])
             if strict and key in wiring:
                 _contradicts(preset, key, value, wiring[key])
             plan.clock[rest] = value
