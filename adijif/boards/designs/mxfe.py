@@ -9,10 +9,11 @@ ADF4372 of the zcu102 ``m8_l4_qpllrx`` tree and the ADF4371 of Stingray are
 not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
-the decimation and interpolation, the transceiver PLL and the output clock
-select. The variants on zcu102 and zc706 are entered, except the 204C one and
-the two of Stingray with an external converter clock. Those and the versal
-presets are ``blocked`` without a design.
+the decimation and interpolation with the crossbars between the two stages,
+the transceiver PLL and the output clock select. The variants on zcu102 and
+zc706 are entered, except the 204C one and the two of Stingray with an
+external converter clock. Those and the versal presets are ``blocked``
+without a design.
 """
 
 from fractions import Fraction
@@ -54,6 +55,11 @@ _RX_M8 = (0, 1, 4, 5)
 _TX_M8 = (0, 1, 2, 3)
 _M4 = (0, 1)
 
+# Main data path (from 1) that feeds each receive channelizer. The driver
+# sets this crossbar and takes nothing for it from the device tree:
+# drivers/iio/adc/ad9081/adi_ad9081_adc.c:2578-2583 at Linux 4b2e305bc496
+_FDDC_SOURCE = (1, 2, 1, 2, 3, 4, 3, 4)
+
 
 def _enabled(used: tuple[int, ...], count: int) -> list[bool]:
     """Switch list of a datapath.
@@ -93,6 +99,7 @@ def _rx(
             "cddc_decimations": [coarse] * 4,
             "fddc_enabled": _enabled(channels, 8),
             "fddc_decimations": [fine] * 8,
+            "fddc_source": list(_FDDC_SOURCE),
         },
         xcvr_pll=xcvr_pll,
         out_clk=out_clk,
@@ -116,6 +123,10 @@ def _tx(
         LinkSetup: The link.
     """
     channels = _TX_M8 if framing["M"] == 8 else _M4
+    # Channelizer n goes to main data path n, which is DAC n, in every tree
+    # (adi,crossbar-select, and drivers/iio/adc/ad9081.c:4378 where the
+    # channelizers do not interpolate). The other DACs take nothing.
+    sources = [[n + 1] if n in channels else [] for n in range(4)]
     return LinkSetup(
         "tx",
         "mxfe",
@@ -123,6 +134,7 @@ def _tx(
         datapath={
             "cduc_enabled": _enabled(channels, 4),
             "cduc_interpolation": coarse,
+            "cduc_sources": sources,
             "fduc_enabled": _enabled(channels, 8),
             "fduc_interpolation": fine,
         },
@@ -133,7 +145,7 @@ def _tx(
 
 
 def _framing(
-    M: int, L: int, F: int, Np: int, sample_rate_hz: object, **more: int
+    M: int, L: int, F: int, Np: int, sample_rate_hz: object, **more: int | None
 ) -> dict[str, object]:
     """JESD parameters of a link, with those every tree has in common.
 
@@ -187,7 +199,14 @@ def _variant(
     return Variant(
         name,
         (rx, tx),
-        clock_attrs={"vco_min": pll2_hz, "vco_max": pll2_hz},
+        # The driver turns the reference doubler of PLL2 on, and off only
+        # where the rate comes closer without it. With it every rate here
+        # is exact: drivers/iio/frequency/hmc7044.c:1043-1062
+        clock_attrs={
+            "vco_min": pll2_hz,
+            "vco_max": pll2_hz,
+            "vcxo_doubler": 2,
+        },
         shared=_SHARED,
         # The driver replaces the SYSREF dividers of the device tree when
         # the links start (see sysref_policy). Every tree limits SYSREF to
@@ -243,15 +262,22 @@ def _m8_l4(
     )
 
 
-def _m4_l8(name: str, decimation: tuple[int, int]) -> Variant:
+def _m4_l8(
+    name: str,
+    decimation: tuple[int, int],
+    *,
+    rx_hd: int | None = None,
+    tx_hd: int | None = None,
+) -> Variant:
     """M = 4, L = 8 at 1.5 GSPS on zcu102: mode 18 and 17, 15 Gbps lanes.
-
-    HD is not set: see the blocker of the two entries.
 
     Args:
         name: Variant name.
         decimation: Decimation of the main data paths and of the
             channelizers.
+        rx_hd: HD of the receive link. ``None`` where the model cannot
+            take the value of the tree: see the blocker of the entry.
+        tx_hd: HD of the transmit link, likewise.
 
     Returns:
         Variant: The variant.
@@ -259,8 +285,8 @@ def _m4_l8(name: str, decimation: tuple[int, int]) -> Variant:
     framing = _framing(4, 8, 1, 16, 1.5e9)
     return _variant(
         name,
-        _rx(*decimation, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
-        _tx(8, 1, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
+        _rx(*decimation, "XCVR_QPLL", "XCVR_REFCLK_DIV2", HD=rx_hd, **framing),
+        _tx(8, 1, "XCVR_QPLL", "XCVR_REFCLK_DIV2", HD=tx_hd, **framing),
         3_000_000_000,
         **_ZCU102,
     )
@@ -334,7 +360,7 @@ register(
                     rx=(3, 8),
                     rx_pll="XCVR_QPLL",
                 ),
-                _m4_l8("m4_l8", (2, 1)),
+                _m4_l8("m4_l8", (2, 1), tx_hd=0),
                 _204B_TXMODE9_RXMODE4,
             ),
             "zc706": (_ZC706_M8_L4, _ZC706_NP12),
@@ -351,7 +377,7 @@ register(
         converters=(ConverterSlot("mxfe", "ad9082", attrs=_ON_CHIP_PLL),),
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
         carriers={
-            "zcu102": (_m4_l8("m4_l8", (4, 1)),),
+            "zcu102": (_m4_l8("m4_l8", (4, 1), rx_hd=1),),
             "zc706": (_ZC706_M8_L4,),
         },
     )

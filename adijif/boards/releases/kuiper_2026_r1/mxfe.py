@@ -8,6 +8,10 @@ Which source wins:
 
 - framing, converter rates, decimation, interpolation, clock dividers and
   transceiver selects: the device tree;
+- the dividers and the doubler of PLL2 of the HMC7044: its driver, which
+  works them out from the two rates of the device tree;
+- the crossbar from the receive main data paths to the channelizers: the
+  AD9081 driver, which sets a fixed one;
 - SYSREF: the HMC7044 driver. It replaces the dividers of the device tree
   when the links start (see ``sysref_policy``, rule ``hmc7044``);
 - the device clocks of the FPGA: the driver of the JESD204 link core, which
@@ -28,7 +32,7 @@ longer holds.
 """
 
 from fractions import Fraction
-from typing import NamedTuple
+from typing import Mapping, NamedTuple
 
 from adijif.boards.releases.kuiper_2026_r1 import RELEASE
 from adijif.boards.types import (
@@ -47,6 +51,7 @@ _JESD_RX = "drivers/iio/jesd204/axi_jesd204_rx.c"
 _JESD_TX = "drivers/iio/jesd204/axi_jesd204_tx.c"
 _ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
 _AD9081 = "drivers/iio/adc/ad9081.c"
+_AD9081_ADC = "drivers/iio/adc/ad9081/adi_ad9081_adc.c"
 _BD = "projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_bd.tcl"
 _FMC = "projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_fmc.txt"
 _ZCU102_TOP = "projects/ad9081_fmca_ebz/zcu102/system_top.v"
@@ -203,6 +208,7 @@ def _reference(
     links: tuple[RefLink, ...],
     outs: tuple[_Out, ...],
     pll2: tuple[int, object],
+    dividers: tuple[int, int],
     vcxo: Val,
     conflicts: tuple[Conflict, ...],
     evidence: tuple[str, ...],
@@ -214,6 +220,8 @@ def _reference(
         links: The links.
         outs: The channels.
         pll2: Rate of PLL2 (``adi,pll2-output-frequency``) and its lines.
+        dividers: N2 and R2 as the driver works them out: the reduced
+            fraction of the PLL2 rate over twice the VCXO rate.
         vcxo: Rate of the VCXO.
         conflicts: Values the sources state differently, other than what
             the drivers change on a clock channel.
@@ -223,11 +231,20 @@ def _reference(
         Reference: Expected values with sources.
     """
     hz, line = pll2
+    n2, r2 = dividers
     cite = f"{dts}:{line}"
     found = [_output(out, dts, hz, cite) for out in outs]
     return Reference(
         links=links,
-        clock={"vcxo": vcxo, "vco": Val(float(hz), "dt", cite=cite)},
+        clock={
+            "vcxo": vcxo,
+            "vco": Val(float(hz), "dt", cite=cite),
+            "vcxo_doubler": Val(
+                2, "runtime", cite=f"{_HMC7044}:1043-1062,1175-1177"
+            ),
+            "n2": Val(n2, "runtime", cite=f"{_HMC7044}:1043-1069,1166-1171"),
+            "r2": Val(r2, "runtime", cite=f"{_HMC7044}:1043-1069,1158-1163"),
+        },
         outputs=tuple(output for output, _ in found),
         # The model requests no SYSREF for the FPGA. No node of the tree
         # takes the outputs without a role, and no port of the HDL does
@@ -242,13 +259,135 @@ def _reference(
     )
 
 
+def _at(paths: tuple[int, ...], count: int) -> tuple[bool, ...]:
+    """Switch list of a set of data paths.
+
+    Args:
+        paths: Indices of the paths the tree has a node for.
+        count: Number of paths of the part.
+
+    Returns:
+        tuple[bool, ...]: True for each path in use.
+    """
+    return tuple(index in paths for index in range(count))
+
+
+def _adc(
+    dts: str,
+    rate: tuple[float, object],
+    coarse: tuple[int, str],
+    fine: tuple[int, str],
+    M: int = 8,
+) -> dict[str, Val]:
+    """Receive data path: the ADC rate and how it is decimated.
+
+    Args:
+        dts: Device tree file that states the path.
+        rate: Rate of the ADC and its lines.
+        coarse: ``adi,decimation`` of the main data paths, and the line of
+            each one in use.
+        fine: That of the channelizers, likewise.
+        M: Converters of the link. M = 8 uses all four main data paths and
+            channelizers 0, 1, 4 and 5, M = 4 the first two of each.
+
+    Returns:
+        dict[str, Val]: Expected values. The model has a factor for every
+        path. That of a path that is off is not in the tree and has no
+        effect.
+    """
+    main, channels = ((0, 1, 2, 3), (0, 1, 4, 5)) if M == 8 else ((0, 1),) * 2
+    off = "; the factor of a path that is off is not in the tree"
+    hz, line = rate
+    return {
+        "converter_clock": Val(hz, "dt", cite=f"{dts}:{line}"),
+        "cddc.enabled": Val(_at(main, 4), "dt", cite=f"{dts}:{coarse[1]}"),
+        "cddc.decimations": Val(
+            (coarse[0],) * 4,
+            "dt",
+            cite=f"{dts}:{coarse[1]}{'' if M == 8 else off}",
+        ),
+        "fddc.enabled": Val(_at(channels, 8), "dt", cite=f"{dts}:{fine[1]}"),
+        "fddc.decimations": Val(
+            (fine[0],) * 8, "dt", cite=f"{dts}:{fine[1]}{off}"
+        ),
+        # Main data path, from 1, of each channelizer
+        "fddc.source": Val(
+            (1, 2, 1, 2, 3, 4, 3, 4),
+            "runtime",
+            cite=f"{_AD9081_ADC}:2578-2583",
+        ),
+    }
+
+
+def _dac(
+    dts: str,
+    rate: tuple[float, object],
+    coarse: tuple[int, int],
+    fine: tuple[int, int],
+    sources: Val,
+) -> dict[str, Val]:
+    """Transmit data path: the DAC rate and the interpolation up to it.
+
+    Args:
+        dts: Device tree file that states the path.
+        rate: Rate of the DAC and its lines.
+        coarse: ``adi,interpolation`` of the main data paths and its line.
+        fine: That of the channelizers and its line.
+        sources: What feeds each of the four DACs, see ``_crossbar``.
+
+    Returns:
+        dict[str, Val]: Expected values.
+    """
+    hz, line = rate
+    return {
+        "converter_clock": Val(hz, "dt", cite=f"{dts}:{line}"),
+        "cduc.interpolation": Val(coarse[0], "dt", cite=f"{dts}:{coarse[1]}"),
+        "fduc.interpolation": Val(fine[0], "dt", cite=f"{dts}:{fine[1]}"),
+        "cduc.sources": sources,
+    }
+
+
+def _crossbar(dts: str, lines: str) -> Val:
+    """Transmit crossbar of the M = 8 trees.
+
+    Args:
+        dts: Device tree file.
+        lines: Lines of the four ``adi,crossbar-select``.
+
+    Returns:
+        Val: Channelizer n on main data path n, which is DAC n, from 1.
+    """
+    return Val(((1,), (2,), (3,), (4,)), "dt", cite=f"{dts}:{lines}")
+
+
+def _crossbar_1x(dts: str, lines: str) -> Val:
+    """Transmit crossbar of the M = 4 trees.
+
+    Their channelizers do not interpolate. The driver then takes another
+    crossbar than ``adi,crossbar-select``, which connects each DAC to the
+    path of its own number where the tree does not say otherwise.
+
+    Args:
+        dts: Device tree file.
+        lines: Lines of the ``reg`` of the two DACs.
+
+    Returns:
+        Val: Path n on DAC n, from 1, for the two DACs with a node.
+    """
+    return Val(
+        ((1,), (2,), (), ()),
+        "runtime",
+        cite=f"{_AD9081}:2179,4371-4378 ({dts}:{lines} the two DACs)",
+    )
+
+
 def _link(
     name: str,
     dts: str,
     line: int,
     framing: tuple[int, int, int, int],
     sample_rate: tuple[object, str],
-    converter: tuple[float, object],
+    converter: Mapping[str, Val],
     lane_rate: Val,
     xcvr_pll: Val,
     out_clk: Val,
@@ -263,11 +402,14 @@ def _link(
             the same order and at the same distance in every tree.
         framing: M, L, F and Np. N equals Np in every tree.
         sample_rate: Sample rate and the lines it follows from.
-        converter: Rate of the ADC or DAC and its lines.
+        converter: Expected values of the data path, from ``_adc`` or
+            ``_dac``.
         lane_rate: Lane rate.
         xcvr_pll: Transceiver PLL.
         out_clk: Output clock select of the transceiver.
-        HD: High density, where the model can state it.
+        HD: High density, where the model can state it. The model knows it
+            for a receive mode. It sets 0 for every transmit mode, so a
+            match there does not confirm the value for the part.
 
     Returns:
         RefLink: Expected values of the link.
@@ -292,7 +434,6 @@ def _link(
     if HD is not None:
         jesd["HD"] = dt(HD, 14)
     rate, lines = sample_rate
-    hz, at = converter
     return RefLink(
         name,
         jesd=jesd,
@@ -300,7 +441,7 @@ def _link(
         lane_rate_hz=lane_rate,
         xcvr_pll=xcvr_pll,
         out_clk=out_clk,
-        converter={"converter_clock": Val(hz, "dt", cite=f"{dts}:{at}")},
+        converter=converter,
     )
 
 
@@ -427,6 +568,11 @@ _EVIDENCE = (
     " :396-447 LMFC rate",
     f"{_HMC7044}:436-453 the output divider for a rate the clock framework"
     " asks for",
+    f"{_HMC7044}:1043-1062 the driver tries PLL2 with the reference doubler"
+    " first, and turns the doubler off only when the rate comes closer"
+    " without it. The rate is exact with it here",
+    "The HD row of a transmit link compares with a constant: the transmit"
+    " mode table of adijif has no HD column, and the model sets 0",
 )
 
 _DEFAULT = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-default.dtsi"
@@ -443,6 +589,7 @@ _ZCU102_WIRING = (
 
 def _m8_l4_reference(
     vcxo: Val,
+    dividers: tuple[int, int],
     lane_rates: tuple[Val, Val],
     shared_clock: tuple[str, str],
     evidence: tuple[str, ...],
@@ -454,6 +601,7 @@ def _m8_l4_reference(
 
     Args:
         vcxo: Rate of the VCXO.
+        dividers: N2 and R2 for it.
         lane_rates: Lane rates of the RX and the TX link.
         shared_clock: Where the project turns SHARED_DEVCLK on, and the
             line of the top level that uses it.
@@ -471,7 +619,12 @@ def _m8_l4_reference(
             346,
             (8, 4, 4, 16),
             (250e6, "260,269,304 (ADC rate over both decimations)"),
-            (4e9, 260),
+            _adc(
+                dts,
+                (4e9, 260),
+                (4, "269,276,283,290"),
+                (4, "304,311,318,325"),
+            ),
             rx_lane,
             Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:18"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
@@ -483,7 +636,13 @@ def _m8_l4_reference(
             236,
             (8, 4, 4, 16),
             (250e6, "164,170,197 (DAC rate over both interpolations)"),
-            (12e9, 164),
+            _dac(
+                dts,
+                (12e9, 164),
+                (8, 170),
+                (6, 197),
+                _crossbar(dts, "174,179,184,189"),
+            ),
             tx_lane,
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
@@ -497,13 +656,14 @@ def _m8_l4_reference(
             _Out("CORE_CLK_RX", 0, (), 12, 81),
             _Out("DEV_REFCLK", 2, _DEVICE, 12, 88),
             _Out("DEV_SYSREF", 3, _SYSREF, 1536, 94, 1536),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 102),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 102, 12),
             _Out("FPGA_REFCLK1", 8, (), 6, 109),
-            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 115),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 115, 12),
             _Out("FPGA_REFCLK2", 12, _FPGA_REF, 6, 122),
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 128, 1536),
         ),
         (3_000_000_000, 59),
+        dividers,
         vcxo,
         (
             _rx_on_cpll(f"{dts}:18"),
@@ -513,9 +673,6 @@ def _m8_l4_reference(
             *evidence,
             f"{dts}:145 the converter clock is channel 2; :36 SYSREF is at"
             " most 2 MHz",
-            f"{dts}:269-290,304-325 decimation 4 in all four main data paths"
-            " and in channelizers 0, 1, 4 and 5; :170,197 interpolation 8"
-            " and 6",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
             " :92,109 the device clocks are channels 10 and 6",
         ),
@@ -547,6 +704,7 @@ _M8_L4_BUILD = (
 
 _M8_L4 = _m8_l4_reference(
     Val(100e6, "dt", cite=f"{_M8_L4_DTS}:53"),
+    (15, 1),
     _M8_L4_LANES,
     _M8_L4_SHARED_CLOCK,
     _M8_L4_BUILD,
@@ -557,6 +715,7 @@ _M8_L4_VCXO122P88_DTS = (
 )
 _M8_L4_VCXO122P88 = _m8_l4_reference(
     Val(122.88e6, "dt", cite=f"{_M8_L4_VCXO122P88_DTS}:26"),
+    (3125, 256),
     _M8_L4_LANES,
     _M8_L4_SHARED_CLOCK,
     (
@@ -569,6 +728,7 @@ _M8_L4_VCXO122P88 = _m8_l4_reference(
 _M8_L4_TDD_DTS = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4-tdd.dts"
 _M8_L4_TDD = _m8_l4_reference(
     Val(100e6, "dt", cite=f"{_M8_L4_DTS}:53"),
+    (15, 1),
     _M8_L4_LANES,
     _M8_L4_SHARED_CLOCK,
     (
@@ -601,7 +761,12 @@ def _m8_l4_qpllrx_reference() -> Reference:
             429,
             (8, 4, 4, 16),
             (287.5e6, "57,343,352,387 (ADC rate over both decimations)"),
-            (2.3e9, "57,343"),
+            _adc(
+                dts,
+                (2.3e9, "57,343"),
+                (2, "352,359,366,373"),
+                (4, "387,394,401,408"),
+            ),
             lanes[0],
             Val("XCVR_QPLL", "dt", cite=f"{dts}:79"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:80"),
@@ -613,7 +778,13 @@ def _m8_l4_qpllrx_reference() -> Reference:
             320,
             (8, 4, 4, 16),
             (287.5e6, "56,248,254,281 (DAC rate over both interpolations)"),
-            (6.9e9, "56,248"),
+            _dac(
+                dts,
+                (6.9e9, "56,248"),
+                (4, 254),
+                (6, 281),
+                _crossbar(dts, "258,263,268,273"),
+            ),
             lanes[1],
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
@@ -626,12 +797,13 @@ def _m8_l4_qpllrx_reference() -> Reference:
         (
             _Out("DEV_REFCLK", 2, _DEVICE, 10, 165),
             _Out("DEV_SYSREF", 3, _SYSREF, 1280, 171, 2560),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 10, 179),
-            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 10, 192),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 10, 179, 10),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 10, 192, 10),
             _Out("FPGA_REFCLK2", 12, _FPGA_REF, 5, 199),
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1280, 205, 2560),
         ),
         (2_875_000_000, "55,135"),
+        (115, 8),
         Val(100e6, "dt", cite=f"{dts}:53,133"),
         (
             *conflicts,
@@ -643,9 +815,6 @@ def _m8_l4_qpllrx_reference() -> Reference:
             " (:224-228)",
             f"{dts}:123 SYSREF is at most 2 MHz; :156-161,183-188 channels 0"
             " and 8 are commented out",
-            f"{dts}:352-373,387-408 decimation 2 in all four main data paths"
-            " and 4 in channelizers 0, 1, 4 and 5; :254,281 interpolation 4"
-            " and 6",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
             " :92,109 the device clocks are channels 10 and 6",
             *_M8_L4_BUILD,
@@ -670,7 +839,12 @@ def _m8_l4_overlay_reference() -> Reference:
             377,
             (8, 4, 4, 16),
             (144e6, "291,300,335 (ADC rate over both decimations)"),
-            (3.456e9, 291),
+            _adc(
+                dts,
+                (3.456e9, 291),
+                (3, "300,307,314,321"),
+                (8, "335,342,349,356"),
+            ),
             lanes[0],
             Val("XCVR_QPLL", "dt", cite=f"{dts}:445"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:446"),
@@ -682,7 +856,13 @@ def _m8_l4_overlay_reference() -> Reference:
             268,
             (8, 4, 4, 16),
             (144e6, "196,202,229 (DAC rate over both interpolations)"),
-            (6.912e9, 196),
+            _dac(
+                dts,
+                (6.912e9, 196),
+                (8, 202),
+                (6, 229),
+                _crossbar(dts, "206,211,216,221"),
+            ),
             lanes[1],
             Val("XCVR_QPLL", "dt", cite=f"{dts}:466"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:467"),
@@ -696,13 +876,14 @@ def _m8_l4_overlay_reference() -> Reference:
             _Out("CORE_CLK_RX", 0, (), 20, 98),
             _Out("DEV_REFCLK", 2, _DEVICE, 10, 105),
             _Out("DEV_SYSREF", 3, _SYSREF, 1536, 111, 2560),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 20, 119),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 20, 119, 20),
             _Out("FPGA_REFCLK1", 8, (), 10, 126),
-            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 20, 132),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 20, 132, 20),
             _Out("FPGA_REFCLK2", 12, _FPGA_REF, 10, 139),
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 145, 2560),
         ),
         (2_880_000_000, 76),
+        (72, 5),
         Val(100e6, "dt", cite=f"{dts}:70"),
         (
             *conflicts,
@@ -711,9 +892,6 @@ def _m8_l4_overlay_reference() -> Reference:
         (
             f"{dts}:169 the converter clock is channel 2; :55 SYSREF is at"
             " most 2 MHz",
-            f"{dts}:300-321,335-356 decimation 3 in all four main data paths"
-            " and 8 in channelizers 0, 1, 4 and 5; :202,229 interpolation 8"
-            " and 6",
             f"{dts}:439,460 both transceivers take channel 12; :482,499 the"
             " device clocks are channels 10 and 6",
             *_M8_L4_BUILD,
@@ -722,7 +900,7 @@ def _m8_l4_overlay_reference() -> Reference:
 
 
 def _m4_l8_reference() -> Reference:
-    """Reference of M = 4, L = 8 on zcu102. HD is left out, see ``_GAPS``.
+    """Reference of M = 4, L = 8 on zcu102. HD of the RX link: see ``_GAPS``.
 
     Returns:
         Reference: Expected values with sources.
@@ -736,7 +914,7 @@ def _m4_l8_reference() -> Reference:
             288,
             (4, 8, 1, 16),
             (1.5e9, "238,246,266 (ADC rate over both decimations)"),
-            (3e9, 238),
+            _adc(dts, (3e9, 238), (2, "246,253"), (1, "266,272"), M=4),
             Val(15e9, "hdl", cite=f"{params} RX_LANE_RATE=15"),
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:132"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
@@ -747,10 +925,17 @@ def _m4_l8_reference() -> Reference:
             213,
             (4, 8, 1, 16),
             (1.5e9, "163,169,186 (DAC rate over both interpolations)"),
-            (12e9, 163),
+            _dac(
+                dts,
+                (12e9, 163),
+                (8, 169),
+                (1, 186),
+                _crossbar_1x(dts, "172,177"),
+            ),
             Val(15e9, "hdl", cite=f"{params} TX_LANE_RATE=15"),
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
+            HD=0,
         ),
     )
     return _reference(
@@ -760,22 +945,20 @@ def _m4_l8_reference() -> Reference:
             _Out("CORE_CLK_RX", 0, (), 8, 81),
             _Out("DEV_REFCLK", 2, _DEVICE, 6, 88),
             _Out("DEV_SYSREF", 3, _SYSREF, 256, 94, 2048),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 8, 102),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 8, 102, 8),
             _Out("FPGA_REFCLK1", 8, (), 4, 109),
-            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 8, 115),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 8, 115, 8),
             _Out("FPGA_REFCLK2", 12, _FPGA_REF, 4, 121),
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 256, 127, 2048),
         ),
         (3_000_000_000, 59),
+        (15, 1),
         Val(100e6, "dt", cite=f"{dts}:53"),
         (),
         (
-            f"{dts}:227,302 HD is 0 on the TX and on the RX link. It is not"
-            " compared",
+            f"{dts}:302 HD is 0 on the RX link. It is not compared",
             f"{dts}:144 the converter clock is channel 2; :36 SYSREF is at"
             " most 2 MHz",
-            f"{dts}:246-253,266-272 decimation 2 in main data paths 0 and 1"
-            " and 1 in channelizers 0 and 1; :169,186 interpolation 8 and 1",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
             " :92,109 the device clocks are channels 10 and 6",
             f"{params} JESD_MODE=8B10B, RX and TX: M 4, L 8, S 1",
@@ -801,7 +984,12 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             387,
             (8, 2, 8, 16),
             (25e6, "302,311,345 (ADC rate over both decimations)"),
-            (2.4e9, 302),
+            _adc(
+                dts,
+                (2.4e9, 302),
+                (6, "311,318,325,332"),
+                (16, "345,352,359,366"),
+            ),
             Val(2e9, "hdl", cite=f"{params} RX_LANE_RATE=2"),
             Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:52"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:53"),
@@ -812,7 +1000,13 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             277,
             (8, 4, 4, 16),
             (100e6, "205,211,238 (DAC rate over both interpolations)"),
-            (4.8e9, 205),
+            _dac(
+                dts,
+                (4.8e9, 205),
+                (12, 211),
+                (4, 238),
+                _crossbar(dts, "215,220,225,230"),
+            ),
             Val(4e9, "hdl", cite=f"{params} TX_LANE_RATE=4"),
             Val("XCVR_QPLL", "dt", cite=f"{dts}:57"),
             Val("XCVR_REFCLK", "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:58"),
@@ -825,7 +1019,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             _Out("CORE_CLK_RX", 0, (), 48, 121),
             _Out("DEV_REFCLK", 2, _DEVICE, 4, 128),
             _Out("DEV_SYSREF", 3, _SYSREF, 768, 134, 3072),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 24, 142),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 24, 142, 24),
             _Out("FPGA_REFCLK1", 8, (), 24, 149),
             # 50 MHz in the tree, and the link clock is 2 Gbps / 40 as well.
             # F = 8 makes the transport layer 8 octets wide, which halves it
@@ -834,6 +1028,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 768, 169, 3072),
         ),
         (2_400_000_000, 99),
+        (12, 1),
         Val(100e6, "dt", cite=f"{dts}:91"),
         (_rx_on_cpll(f"{dts}:52"), _link_clock_select("tx", f"{dts}:58")),
         (
@@ -841,9 +1036,6 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             " compared",
             f"{dts}:186 the converter clock is channel 2; :76 SYSREF is at"
             " most 2 MHz",
-            f"{dts}:311-332,345-366 decimation 6 in all four main data paths"
-            " and 16 in channelizers 0, 1, 4 and 5; :211,238 interpolation"
-            " 12 and 4",
             f"{dts}:42,47 the device clocks are channels 10 and 6;"
             f" {_DEFAULT}:126,147 both transceivers take channel 12",
             f"{_BD}:107 and library/jesd204/scripts/jesd204.tcl:426-451"
@@ -873,7 +1065,7 @@ def _zc706_link(
     line: int,
     framing: tuple[int, int, int, int],
     sample_rate: tuple[object, str],
-    converter: tuple[float, object],
+    converter: Mapping[str, Val],
     lane_rate: Val,
     HD: int | None = None,
 ) -> RefLink:
@@ -885,9 +1077,12 @@ def _zc706_link(
         line: Line of its ``adi,link-mode``.
         framing: M, L, F and Np.
         sample_rate: Sample rate and the lines it follows from.
-        converter: Rate of the ADC or DAC and its lines.
+        converter: Expected values of the data path, from ``_adc`` or
+            ``_dac``.
         lane_rate: Lane rate.
-        HD: High density, where the model can state it.
+        HD: High density, where the model can state it. The model knows it
+            for a receive mode. It sets 0 for every transmit mode, so a
+            match there does not confirm the value for the part.
 
     Returns:
         RefLink: Expected values of the link.
@@ -938,7 +1133,12 @@ def _zc706_m8_l4_reference(
             333,
             (8, 4, 4, 16),
             (250e6, "251,260,291 (ADC rate over both decimations)"),
-            (4e9, 251),
+            _adc(
+                dts,
+                (4e9, 251),
+                (4, "260,266,272,278"),
+                (4, "291,298,305,312"),
+            ),
             Val(10e9, "hdl", cite=f"{project}:38 (RX_LANE_RATE)"),
             HD=0,
         ),
@@ -948,7 +1148,13 @@ def _zc706_m8_l4_reference(
             228,
             (8, 4, 4, 16),
             (250e6, "156,162,189 (DAC rate over both interpolations)"),
-            (12e9, 156),
+            _dac(
+                dts,
+                (12e9, 156),
+                (6, 162),
+                (8, 189),
+                _crossbar(dts, "166,171,176,181"),
+            ),
             Val(10e9, "hdl", cite=f"{project}:39 (TX_LANE_RATE)"),
             HD=0,
         ),
@@ -960,13 +1166,14 @@ def _zc706_m8_l4_reference(
             _Out("CORE_CLK_RX", 0, (), 12, 71),
             _Out("DEV_REFCLK", 2, _DEVICE, 12, 78),
             _Out("DEV_SYSREF", 3, _SYSREF, 1536, 85, 1536),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 93),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 93, 12),
             _Out("FPGA_REFCLK1", 8, (), 12, 100),
-            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 107),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 107, 12),
             _Out("FPGA_REFCLK2", 12, _FPGA_REF, 12, 114),
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 121, 1536),
         ),
         (3_000_000_000, 49),
+        (15, 1),
         Val(100e6, "dt", cite=f"{dts}:43"),
         _ZC706_OUT_CLOCKS,
         (
@@ -976,9 +1183,6 @@ def _zc706_m8_l4_reference(
             " build with other values has",
             f"{dts}:137 the converter clock is channel 2; :28 SYSREF is at"
             " most 2 MHz",
-            f"{dts}:260-278,291-312 decimation 4 in all four main data paths"
-            " and in channelizers 0, 1, 4 and 5; :162,189 interpolation 6"
-            " and 8",
             f"{_ZC706_DTS}:149,170 both transceivers take channel 12;"
             " :115,132 the device clocks are channels 10 and 6; :213"
             " includes the board file",
@@ -1004,7 +1208,12 @@ def _zc706_np12_reference() -> Reference:
             306,
             (8, 2, 6, 12),
             (rate, "224,233,264 (ADC rate over both decimations)"),
-            (2e9, 224),
+            _adc(
+                dts,
+                (2e9, 224),
+                (4, "233,239,245,251"),
+                (3, "264,271,278,285"),
+            ),
             Val(10e9, "hdl", cite=f"{params} RX_LANE_RATE=10"),
         ),
         _zc706_link(
@@ -1013,7 +1222,13 @@ def _zc706_np12_reference() -> Reference:
             201,
             (8, 2, 6, 12),
             (rate, "129,135,162 (DAC rate over both interpolations)"),
-            (6e9, 129),
+            _dac(
+                dts,
+                (6e9, 129),
+                (6, 135),
+                (6, 162),
+                _crossbar(dts, "139,144,149,154"),
+            ),
             Val(10e9, "hdl", cite=f"{params} TX_LANE_RATE=10"),
         ),
     )
@@ -1025,13 +1240,14 @@ def _zc706_np12_reference() -> Reference:
             _Out("CORE_CLK_RX_CH0", 0, (), 12, 71, dts=board),
             _Out("DEV_REFCLK", 2, _DEVICE, 12, 57),
             _Out("DEV_SYSREF", 3, _SYSREF, 576, 64, 576),
-            _Out("CORE_CLK_TX", 6, _TX_CORE, 18, 72),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 18, 72, 18),
             _Out("FPGA_REFCLK1", 8, (), 12, 100, dts=board),
-            _Out("CORE_CLK_RX", 10, _RX_CORE, 18, 79),
+            _Out("CORE_CLK_RX", 10, _RX_CORE, 18, 79, 18),
             _Out("FPGA_REFCLK", 12, _FPGA_REF, 12, 86),
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 576, 93, 576),
         ),
         (3_000_000_000, 35),
+        (15, 1),
         Val(100e6, "dt", cite=f"{board}:43"),
         _ZC706_OUT_CLOCKS,
         (
@@ -1044,12 +1260,14 @@ def _zc706_np12_reference() -> Reference:
             f"{_HMC7044}:2274-2276 the LMFC rate, 10 Gbps / (10 * 6 * 32), is"
             " 5208333333333 uHz in the driver. That is an odd number, so it"
             " is not halved and SYSREF stays above 2 MHz",
-            f"{dts}:233-251,264-285 decimation 4 in all four main data paths"
-            " and 3 in channelizers 0, 1, 4 and 5; :135,162 interpolation 6"
-            " and 6",
             f"{dts}:335,352 the device clocks are channels 10 and 6;"
             f" {_ZC706_DTS}:149,170 both transceivers take channel 12",
-            f"{_BD}:72 the link layer is 6 octets wide with 12-bit samples",
+            f"{_BD}:107,130,274,341 and"
+            " library/jesd204/scripts/jesd204.tcl:426-451 F = 6 makes the"
+            " transport layer 6 octets wide. The link layer stays 4 octets"
+            " wide (library/jesd204/jesd204_rx/jesd204_rx.v:17,"
+            " library/jesd204/jesd204_tx/jesd204_tx.v:16), so the device"
+            " clock is the link clock * 4 / 6",
             f"{params} RX and TX: M 8, L 2, S 1, NP 12",
             *_ZC706_WIRING,
         ),
@@ -1057,7 +1275,7 @@ def _zc706_np12_reference() -> Reference:
 
 
 def _ad9082_m4_l8_reference() -> Reference:
-    """Reference of the AD9082 on zcu102. HD is left out, see ``_GAPS``.
+    """Reference of the AD9082 on zcu102. HD of the TX link: see ``_GAPS``.
 
     The tree sets both device clocks to 250 MHz. The links need 375 MHz, and
     the drivers of the link cores set that.
@@ -1074,10 +1292,11 @@ def _ad9082_m4_l8_reference() -> Reference:
             302,
             (4, 8, 1, 16),
             (1.5e9, "246,254,276 (ADC rate over both decimations)"),
-            (6e9, 246),
+            _adc(dts, (6e9, 246), (4, "254,261"), (1, "276,283"), M=4),
             Val(15e9, "hdl", cite=f"{project}:38 (RX_LANE_RATE)"),
             Val("XCVR_QPLL", "dt", cite=f"{dts}:19"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:20"),
+            HD=1,
         ),
         _link(
             "tx",
@@ -1085,7 +1304,13 @@ def _ad9082_m4_l8_reference() -> Reference:
             221,
             (4, 8, 1, 16),
             (1.5e9, "172,178,195 (DAC rate over both interpolations)"),
-            (12e9, 172),
+            _dac(
+                dts,
+                (12e9, 172),
+                (8, 178),
+                (1, 195),
+                _crossbar_1x(dts, "181,186"),
+            ),
             Val(15e9, "hdl", cite=f"{project}:39 (TX_LANE_RATE)"),
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
@@ -1105,15 +1330,13 @@ def _ad9082_m4_l8_reference() -> Reference:
             _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 136, 2048),
         ),
         (3_000_000_000, 67),
+        (15, 1),
         Val(100e6, "dt", cite=f"{dts}:61"),
         (),
         (
-            f"{dts}:235,316 HD is 1 on the TX and on the RX link. It is not"
-            " compared",
+            f"{dts}:235 HD is 1 on the TX link. It is not compared",
             f"{dts}:148 the part; :153 the converter clock is channel 2; :43"
             " SYSREF is at most 2 MHz",
-            f"{dts}:254-261,276-283 decimation 4 in main data paths 0 and 1"
-            " and 1 in channelizers 0 and 1; :178,195 interpolation 8 and 1",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
             " :92,109 the device clocks are channels 10 and 6",
             f"{project}:37-52 defaults of the project: 8B10B, RX and TX M 4,"
@@ -1130,11 +1353,14 @@ _STINGRAY_VCXO100_DTS = f"{_ARM64}/zynqmp-zcu102-rev10-stingray-vcxo100.dts"
 _X_BAND = "projects/ad9081_fmca_ebz_x_band/zcu102"
 
 
-def _stingray_reference(vcxo: Val, evidence: tuple[str, ...]) -> Reference:
+def _stingray_reference(
+    vcxo: Val, dividers: tuple[int, int], evidence: tuple[str, ...]
+) -> Reference:
     """Reference of Stingray with the on-chip PLL of the AD9081.
 
     Args:
         vcxo: Rate of the VCXO.
+        dividers: N2 and R2 for it.
         evidence: Files and lines particular to the entry.
 
     Returns:
@@ -1144,6 +1370,7 @@ def _stingray_reference(vcxo: Val, evidence: tuple[str, ...]) -> Reference:
     top = f"{_X_BAND}/system_top.v"
     return _m8_l4_reference(
         vcxo,
+        dividers,
         (
             Val(10e9, "hdl", cite=f"{project}:37 (RX_LANE_RATE)"),
             Val(10e9, "hdl", cite=f"{project}:38 (TX_LANE_RATE)"),
@@ -1169,10 +1396,11 @@ def _stingray_reference(vcxo: Val, evidence: tuple[str, ...]) -> Reference:
 
 
 _STINGRAY = _stingray_reference(
-    Val(122.88e6, "dt", cite=f"{_STINGRAY_DTS}:351"), ()
+    Val(122.88e6, "dt", cite=f"{_STINGRAY_DTS}:351"), (3125, 256), ()
 )
 _STINGRAY_VCXO100 = _stingray_reference(
     Val(100e6, "dt", cite=f"{_STINGRAY_VCXO100_DTS}:26"),
+    (15, 1),
     (
         f"{_STINGRAY_VCXO100_DTS}:13 includes the default tree; :25-26 the"
         " VCXO and the PLL1 references are all it changes",
@@ -1183,23 +1411,25 @@ _STINGRAY_VCXO100 = _stingray_reference(
 _GAPS: dict[str, str] = {
     "conv-ad9082-hd-m4-l8": (
         "The device tree sets the high density bit (HD) of the transmit link"
-        " to 1, and the AD9082 mode table of adijif has this framing with"
-        " HD = 0 only. The reference states no HD for this board"
+        " to 1. The transmit mode table of adijif has no HD column, and the"
+        " model sets 0. The reference states no HD for this link"
     ),
     "conv-ad9081-hd-np12": (
-        "The device tree sets the high density bit (HD) of both links to 1,"
-        " and the AD9081 mode tables of adijif have these framings with"
-        " HD = 0 only. The reference states no HD for this board"
+        "The device tree sets the high density bit (HD) of both links to 1."
+        " The receive mode table of adijif has this framing with HD = 0"
+        " only. The transmit mode table has no HD column, and the model sets"
+        " 0. The reference states no HD for this board"
     ),
     "conv-ad9081-hd-m4-l8": (
         "The device tree sets the high density bit (HD) of the receive link"
         " to 0, and the AD9081 mode table of adijif has this framing with"
-        " HD = 1 only. The reference states no HD for this board"
+        " HD = 1 only. The reference states no HD for this link"
     ),
     "conv-ad9081-hd-204b-txmode9-rxmode4": (
-        "The device tree sets the high density bit (HD) of both links to 1,"
-        " and the AD9081 mode tables of adijif have these framings with"
-        " HD = 0 only. The reference states no HD for this board"
+        "The device tree sets the high density bit (HD) of both links to 1."
+        " The receive mode table of adijif has this framing with HD = 0"
+        " only. The transmit mode table has no HD column, and the model sets"
+        " 0. The reference states no HD for this board"
     ),
     "conv-ad9081-204c-min-lane": (
         "AD9081 JESD204C minimum lane rate 6 Gbps rejects the shipped "
