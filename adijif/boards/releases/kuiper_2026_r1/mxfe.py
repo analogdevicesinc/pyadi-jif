@@ -109,11 +109,12 @@ def _runtime_cite(roles: tuple[str, ...]) -> tuple[str, str]:
     """
     if roles in (_SYSREF, _FPGA_SYSREF):
         return (
-            f"{_HMC7044}:2008-2044,2046-2099,2253-2338",
+            f"{_HMC7044}:810-822,2008-2044,2046-2099,2253-2338",
             "The driver takes the LMFC rate both links have in common and"
             " halves it until it is not above the largest SYSREF rate of the"
             " device tree, 2 MHz, or no longer divides exactly. It sets"
-            " every SYSREF channel to the result when the links start.",
+            " every SYSREF channel to the result, rounded to whole hertz,"
+            " when the links start.",
         )
     lines = (
         f"{_JESD_RX}:135-143,854-856"
@@ -640,7 +641,7 @@ def _m8_l4_qpllrx_reference() -> Reference:
             f"{dts}:222 the converter clock is channel 2. The direct clock"
             " and the ADF4372 (:87-109) are commented out as its source"
             " (:224-228)",
-            f"{dts}:123 SYSREF is at most 2 MHz; :154-159,182-187 channels 0"
+            f"{dts}:123 SYSREF is at most 2 MHz; :156-161,183-188 channels 0"
             " and 8 are commented out",
             f"{dts}:352-373,387-408 decimation 2 in all four main data paths"
             " and 4 in channelizers 0, 1, 4 and 5; :254,281 interpolation 4"
