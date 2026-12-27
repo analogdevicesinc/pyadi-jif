@@ -183,3 +183,29 @@ def check_sysref_is_the_rate_the_driver_leaves():
             assert divider.source == "runtime"
             assert divider.value == 2560
             assert dict(divider.alt) == {"dt": in_tree}
+
+
+def check_an_unstated_hd_blocks_the_entry():
+    # The tree and the mode table of the model disagree about HD. The value
+    # is not entered, so the entry has to say it and may not be ready.
+    for variant in ("m4_l8", "204b_txmode9_rxmode4"):
+        preset = boards.get_preset("ad9081_fmca_ebz", "zcu102", variant)
+        reference = boards.reference("ad9081_fmca_ebz", "zcu102", variant)
+        assert preset.status == "blocked"
+        assert ["(HD)" in text for text in preset.blockers] == [True]
+        assert any("HD is" in text for text in reference.evidence)
+        for link in reference.links:
+            assert "HD" not in link.jesd
+
+
+def check_a_device_clock_the_driver_changes():
+    # 204b_txmode9_rxmode4: the tree sets 50 MHz, the driver of the RX link
+    # core asks for 25 MHz
+    reference = boards.reference(
+        "ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4"
+    )
+    outputs = {output.label: output for output in reference.outputs}
+    clock = outputs["CORE_CLK_RX_ALT"]
+    assert (clock.rate_hz.value, clock.divider.value) == (25e6, 96)
+    assert dict(clock.rate_hz.alt) == {"dt": 50e6}
+    assert outputs["CORE_CLK_TX"].rate_hz.source == "dt"

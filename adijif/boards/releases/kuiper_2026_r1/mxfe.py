@@ -360,6 +360,31 @@ def _rx_on_cpll(cite: str) -> Conflict:
     )
 
 
+def _link_clock_select(link: str, cite: str) -> Conflict:
+    """The output clock of a transceiver is not the one it is built with.
+
+    Args:
+        link: Link name.
+        cite: File and line of the select in the device tree.
+
+    Returns:
+        Conflict: About the output clock select of the link.
+    """
+    return Conflict(
+        path=f"{link}.out_clk",
+        chosen="dt",
+        values={"dt": "XCVR_REFCLK", "hdl": "XCVR_REFCLK_DIV2"},
+        cites={
+            "dt": cite,
+            "hdl": "library/xilinx/axi_adxcvr/axi_adxcvr.v:60 (OUT_CLK_SEL;"
+            " the project does not set it)",
+        },
+        note="The select of the HDL core is the reset value. The driver"
+        " writes the one of the device tree when it probes"
+        f" ({_ADXCVR}:909-913,1167-1170).",
+    )
+
+
 def _shared_device_clock(tree: str, built: str, wired: str) -> Conflict:
     """The FPGA takes one device clock for both links.
 
@@ -695,7 +720,150 @@ def _m8_l4_overlay_reference() -> Reference:
     )
 
 
+def _m4_l8_reference() -> Reference:
+    """Reference of M = 4, L = 8 on zcu102. HD is left out, see ``_GAPS``.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081.dts"
+    params = "zynqmp-zcu102-rev10-ad9081/m4_l8/make_parameters.txt"
+    links = (
+        _link(
+            "rx",
+            dts,
+            288,
+            (4, 8, 1, 16),
+            (1.5e9, "238,246,266 (ADC rate over both decimations)"),
+            (3e9, 238),
+            Val(15e9, "hdl", cite=f"{params} RX_LANE_RATE=15"),
+            Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:132"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
+        ),
+        _link(
+            "tx",
+            dts,
+            213,
+            (4, 8, 1, 16),
+            (1.5e9, "163,169,186 (DAC rate over both interpolations)"),
+            (12e9, 163),
+            Val(15e9, "hdl", cite=f"{params} TX_LANE_RATE=15"),
+            Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 8, 81),
+            _Out("DEV_REFCLK", 2, _DEVICE, 6, 88),
+            _Out("DEV_SYSREF", 3, _SYSREF, 256, 94, 2048),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 8, 102),
+            _Out("FPGA_REFCLK1", 8, (), 4, 109),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 8, 115),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 4, 121),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 256, 127, 2048),
+        ),
+        (3_000_000_000, 59),
+        Val(100e6, "dt", cite=f"{dts}:53"),
+        (),
+        (
+            f"{dts}:227,302 HD is 0 on the TX and on the RX link. It is not"
+            " compared",
+            f"{dts}:144 the converter clock is channel 2; :36 SYSREF is at"
+            " most 2 MHz",
+            f"{dts}:246-253,266-272 decimation 2 in main data paths 0 and 1"
+            " and 1 in channelizers 0 and 1; :169,186 interpolation 8 and 1",
+            f"{_DEFAULT}:126,147 both transceivers take channel 12;"
+            " :92,109 the device clocks are channels 10 and 6",
+            f"{params} JESD_MODE=8B10B, RX and TX: M 4, L 8, S 1",
+            *_ZCU102_WIRING,
+        ),
+    )
+
+
+def _204b_txmode9_rxmode4_reference() -> Reference:
+    """Reference of the slow 204B links. HD is left out, see ``_GAPS``.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-204b-txmode9-rxmode4.dts"
+    params = (
+        "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4/make_parameters.txt"
+    )
+    links = (
+        _link(
+            "rx",
+            dts,
+            387,
+            (8, 2, 8, 16),
+            (25e6, "302,311,345 (ADC rate over both decimations)"),
+            (2.4e9, 302),
+            Val(2e9, "hdl", cite=f"{params} RX_LANE_RATE=2"),
+            Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:52"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:53"),
+        ),
+        _link(
+            "tx",
+            dts,
+            277,
+            (8, 4, 4, 16),
+            (100e6, "205,211,238 (DAC rate over both interpolations)"),
+            (4.8e9, 205),
+            Val(4e9, "hdl", cite=f"{params} TX_LANE_RATE=4"),
+            Val("XCVR_QPLL", "dt", cite=f"{dts}:57"),
+            Val("XCVR_REFCLK", "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:58"),
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 48, 121),
+            _Out("DEV_REFCLK", 2, _DEVICE, 4, 128),
+            _Out("DEV_SYSREF", 3, _SYSREF, 768, 134, 3072),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 24, 142),
+            _Out("FPGA_REFCLK1", 8, (), 24, 149),
+            # 50 MHz in the tree, and the link clock is 2 Gbps / 40 as well.
+            # F = 8 makes the transport layer 8 octets wide, which halves it
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 48, 156, 96),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 24, 163),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 768, 169, 3072),
+        ),
+        (2_400_000_000, 99),
+        Val(100e6, "dt", cite=f"{dts}:91"),
+        (_rx_on_cpll(f"{dts}:52"), _link_clock_select("tx", f"{dts}:58")),
+        (
+            f"{dts}:291,401 HD is 1 on the TX and on the RX link. It is not"
+            " compared",
+            f"{dts}:186 the converter clock is channel 2; :76 SYSREF is at"
+            " most 2 MHz",
+            f"{dts}:311-332,345-366 decimation 6 in all four main data paths"
+            " and 16 in channelizers 0, 1, 4 and 5; :211,238 interpolation"
+            " 12 and 4",
+            f"{dts}:42,47 the device clocks are channels 10 and 6;"
+            f" {_DEFAULT}:126,147 both transceivers take channel 12",
+            f"{_BD}:107 and library/jesd204/scripts/jesd204.tcl:426-451"
+            " width of the transport layer",
+            f"{params} JESD_MODE=8B10B, RX: M 8, L 2, S 1, TX: M 8, L 4, S 1",
+            *_ZCU102_WIRING,
+        ),
+    )
+
+
 _GAPS: dict[str, str] = {
+    "conv-ad9081-hd-m4-l8": (
+        "The device tree sets the high density bit (HD) of the receive link"
+        " to 0, and the AD9081 mode table of adijif has this framing with"
+        " HD = 1 only. The reference states no HD for this board"
+    ),
+    "conv-ad9081-hd-204b-txmode9-rxmode4": (
+        "The device tree sets the high density bit (HD) of both links to 1,"
+        " and the AD9081 mode tables of adijif have these framings with"
+        " HD = 0 only. The reference states no HD for this board"
+    ),
     "conv-ad9081-204c-min-lane": (
         "AD9081 JESD204C minimum lane rate 6 Gbps rejects the shipped "
         "5.98125 Gbps RX link"
@@ -814,6 +982,8 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m4_l8",
         "ad9081_fmca_ebz",
         "m4_l8",
+        "conv-ad9081-hd-m4-l8",
+        reference=_m4_l8_reference(),
     ),
     _entry(
         "zynqmp",
@@ -822,6 +992,8 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4",
         "ad9081_fmca_ebz",
         "204b_txmode9_rxmode4",
+        "conv-ad9081-hd-204b-txmode9-rxmode4",
+        reference=_204b_txmode9_rxmode4_reference(),
     ),
     _entry(
         "zynqmp",

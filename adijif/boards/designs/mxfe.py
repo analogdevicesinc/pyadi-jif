@@ -10,8 +10,8 @@ not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation, the transceiver PLL and the output clock
-select. Only the m8_l4 variants on zcu102 are entered so far. The other
-presets are ``blocked``.
+select. The zcu102 variants are entered, except the 204C one. The other presets
+are ``blocked``.
 """
 
 from adijif.boards.registry import register
@@ -240,6 +240,38 @@ def _m8_l4(
     )
 
 
+def _m4_l8(name: str, decimation: tuple[int, int]) -> Variant:
+    """M = 4, L = 8 at 1.5 GSPS on zcu102: mode 18 and 17, 15 Gbps lanes.
+
+    HD is not set: see the blocker of the two entries.
+
+    Args:
+        name: Variant name.
+        decimation: Decimation of the main data paths and of the
+            channelizers.
+
+    Returns:
+        Variant: The variant.
+    """
+    framing = _framing(4, 8, 1, 16, 1.5e9)
+    return _variant(
+        name,
+        _rx(*decimation, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
+        _tx(8, 1, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
+        3_000_000_000,
+        **_ZCU102,
+    )
+
+
+# The slowest links of the family: 2 Gbps lanes to the FPGA, 4 Gbps from it
+_204B_TXMODE9_RXMODE4 = _variant(
+    "204b_txmode9_rxmode4",
+    _rx(6, 16, "XCVR_CPLL", "XCVR_REFCLK_DIV2", **_framing(8, 2, 8, 16, 25e6)),
+    _tx(12, 4, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 100e6)),
+    2_400_000_000,
+    **_ZCU102,
+)
+
 register(
     BoardSpec(
         name="ad9081_fmca_ebz",
@@ -269,6 +301,8 @@ register(
                     rx=(3, 8),
                     rx_pll="XCVR_QPLL",
                 ),
+                _m4_l8("m4_l8", (2, 1)),
+                _204B_TXMODE9_RXMODE4,
             ),
         },
     )
