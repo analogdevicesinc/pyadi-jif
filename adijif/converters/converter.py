@@ -371,6 +371,17 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """
         # Check to make sure JESD clocks in range
         self._check_jesd_config()
+        return self._mode_of_the_framing()
+
+    def _mode_of_the_framing(self) -> str:
+        """Find the JESD mode by its parameters, whatever the rates are.
+
+        Raises:
+            Exception: The parameters are those of no mode of the part
+
+        Returns:
+            str: Current JESD mode
+        """
         # Pull current mode
         k = next(iter(self.quick_configuration_modes[self.jesd_class]))
         attrs = self.quick_configuration_modes[self.jesd_class][k].keys()
