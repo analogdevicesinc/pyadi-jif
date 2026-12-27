@@ -90,9 +90,38 @@ def test_the_rates_belong_to_the_clock():
     first, second = adijif.fixed_clock(), adijif.fixed_clock()
     first.rates = given
     given.clear()
-    first.rates.clear()
     assert first.rates == RATES
-    assert second.rates == {}
+    second.rates["x"] = 1e9
+    assert first.rates == RATES
+    assert adijif.fixed_clock().rates == {}
+
+
+def test_a_rate_can_be_changed_in_the_dict():
+    system = build()
+    system.solve()
+    model = system.model
+    system.clock.rates["AD9680_sysref"] = 3.90625e6
+    outputs = system.solve()["clock"]["output_clocks"]
+    assert system.model is not model
+    assert outputs["AD9680_sysref"]["rate"] == 3.90625e6
+    # The converter samples at 1 GHz
+    system.clock.rates["AD9680_ref_clk"] = 500e6
+    with pytest.raises(Exception, match="AD9680_ref_clk|No solution"):
+        system.solve()
+    del system.clock.rates["AD9680_ref_clk"]
+    with pytest.raises(ValueError, match="no rate for AD9680_ref_clk"):
+        system.solve()
+
+
+@pytest.mark.parametrize("rate", [0, -1e9, None, True, "1e9", [1e9, 2e9]])
+def test_a_rate_changed_in_the_dict_is_checked(rate):
+    system = build()
+    system.solve()
+    system.clock.rates["AD9680_ref_clk"] = rate
+    with pytest.raises(
+        ValueError, match=r"rates\['AD9680_ref_clk'\] takes one rate"
+    ):
+        system.solve()
 
 
 def test_one_source_for_everything():

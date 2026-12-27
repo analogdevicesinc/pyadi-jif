@@ -54,7 +54,8 @@ class SystemPLL:
         Args:
             pll_name (str): Name of PLL class
             clk (Union[clockc, int, float]): Clock chip reference or frequency in hertz
-            cnv (convc): Converter to be driven by PLL
+            cnv (convc): Converter of the system to be driven by PLL. A part
+                with several links as a whole
             fpga (fpgac): FPGA to be driven by PLL. With a converter as
                 well, the solution has an output for the FPGA only if
                 ``fpga.request_sysref`` is set. Without one the PLL makes
@@ -63,7 +64,8 @@ class SystemPLL:
             bsync_reference (Union[clockc, int, float]): Optional clock to be used as BSYNC reference for PLL. If not provided, BSYNC will not be synchronized to any reference.
 
         Raises:
-            ValueError: The part makes no SYSREF.
+            ValueError: The part makes no SYSREF, or ``cnv`` is no converter
+                of this system.
         """
         assert cnv or fpga, "Converter or FPGA must be connected to PLL"
         pll_class = get_component_class("pll", pll_name)
@@ -72,6 +74,8 @@ class SystemPLL:
                 f"{pll_class.name} makes no SYSREF. Use it with "
                 "add_pll_inline, for the device clock of a converter"
             )
+        if cnv:
+            self._check_converter_of_the_system(cnv)
         self._prepare_topology_change()
         pll = pll_class(self.model, solver=self.solver)
         self._plls_sysref.append(pll)

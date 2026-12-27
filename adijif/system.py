@@ -150,15 +150,53 @@ class system(SystemPLL, system_draw):
             clk (clockc, int, float): Clock chip that makes the reference
                 of the PLL, or the rate of the reference in hertz. For
                 ``"external_clock"`` the rate of the clock itself.
-            cnv (convc): Converter reference
+            cnv (convc): Converter of the system that the PLL clocks. A part
+                with several links as a whole: they share its clock.
+
+        Raises:
+            ValueError: ``cnv`` is no converter of this system.
         """
         pll_class = get_component_class("pll", pll_name)
         pll_class._check_reference(clk)
+        self._check_converter_of_the_system(cnv)
         self._prepare_topology_change()
         pll = pll_class(self.model, solver=self.solver)
         self._plls.append(pll)
         pll._connected_to_output = cnv.name
         pll._ref = clk
+
+    def _check_converter_of_the_system(self, cnv: convc) -> None:
+        """Refuse a PLL for an object that is no converter of the system.
+
+        The output of a PLL is found by the name of the converter or its
+        links, so the PLL would clock nothing, or a converter that only has
+        the same name.
+
+        Args:
+            cnv (convc): Converter a PLL is added for.
+
+        Raises:
+            ValueError: It is a link of a part with several, or no
+                converter of this system.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        if any(cnv is conv for conv in converters):
+            return
+        name = getattr(cnv, "name", repr(cnv))
+        for conv in converters:
+            if any(cnv is link for _, link in self._links_of(conv)):
+                raise ValueError(
+                    f"{name} is a link of {conv.name}, and the PLL is for "
+                    "all links of the part. Give the converter itself"
+                )
+        raise ValueError(
+            f"{name} is not a converter of this system. Its converters are: "
+            + ", ".join(conv.name for conv in converters)
+        )
 
     def _prepare_topology_change(self) -> None:
         """Discard cached wiring before changing an initialized topology."""

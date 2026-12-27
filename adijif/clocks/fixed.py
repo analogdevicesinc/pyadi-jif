@@ -56,9 +56,10 @@ class fixed_clock(clock):
         is the rate of a single source that clocks everything.
 
         Returns:
-            int, float, dict: The rates as they were set, a dict as a copy.
+            int, float, dict: The rates in use. A rate changed in the dict
+                is checked and used by the next solve.
         """
-        return self._own_selection(self._rates)
+        return self._rates
 
     @rates.setter
     def rates(self, value: Union[int, float, Mapping[str, Any]]) -> None:
@@ -94,10 +95,18 @@ class fixed_clock(clock):
 
         Returns:
             Optional[Union[int, float]]: Rate in hertz, None without one.
+
+        Raises:
+            ValueError: The rate was changed in the dict to one that is not
+                one positive number.
         """
-        if isinstance(self._rates, Mapping):
-            return self._rates.get(clk_name)
-        return self._rates
+        if not isinstance(self._rates, Mapping):
+            return self._rates
+        if clk_name not in self._rates:
+            return None
+        return _given_rate(
+            self._rates[clk_name], f"fixed_clock.rates[{clk_name!r}]"
+        )
 
     def _given_rates(self) -> Dict[str, Union[int, float]]:
         """Rates of the outputs that were asked for.
