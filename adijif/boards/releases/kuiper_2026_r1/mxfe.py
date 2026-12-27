@@ -29,8 +29,8 @@ The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. Those about HD follow from the mode tables,
-and the one about the PLL of vpk180 from the names ``sys_clk_select`` takes.
+registry cannot find by itself. The one about the PLL of vpk180 follows from
+the names ``sys_clk_select`` takes.
 The others were seen in a solve of the entry with its blockers taken away;
 vck190 with GTYP transceivers stood in for vpk180, and the receive side of
 the AD9081 for the AD9209. When the model changes, test them again and
@@ -276,8 +276,6 @@ def _reference(
     n2, r2 = dividers
     cite = f"{dts}:{line}"
     found = [_output(out, dts, hz, cite) for out in outs]
-    if any(link.name == "tx" and "HD" in link.jesd for link in links):
-        evidence = (*evidence, _TX_HD)
     return Reference(
         links=links,
         clock={
@@ -484,7 +482,7 @@ def _link(
     lane_rate: Val,
     xcvr_pll: Val,
     out_clk: Val,
-    HD: int | None = None,
+    HD: int,
     jesd204c: _Framing | None = None,
     lines_apart: Mapping[str, int] = MappingProxyType(_SPACED),
 ) -> RefLink:
@@ -502,9 +500,8 @@ def _link(
         lane_rate: Lane rate.
         xcvr_pll: Transceiver PLL.
         out_clk: Output clock select of the transceiver.
-        HD: High density, where the model can state it. The model knows it
-            for a receive mode. It sets 0 for every transmit mode, so a
-            match there does not confirm the value for the part.
+        HD: High density. Where the mode table has another value for the
+            framing, the design states a deviation.
         jesd204c: Parameters of a JESD204C link. A JESD204B link has S = 1
             and K = 32 in every tree.
         lines_apart: ``_SPACED`` or ``_COMPACT``.
@@ -527,8 +524,7 @@ def _link(
         "L": L,
         "S": S,
     }
-    if HD is not None:
-        values["HD"] = HD
+    values["HD"] = HD
     jesd = {
         key: Val(value, "dt", cite=f"{dts}:{line + lines_apart[key]}")
         for key, value in values.items()
@@ -674,11 +670,6 @@ _EVIDENCE = (
     f"{_HMC7044}:1043-1062 the driver tries PLL2 with the reference doubler"
     " first, and turns the doubler off only when the rate comes closer"
     " without it. The rate is exact with it here",
-)
-
-_TX_HD = (
-    "The HD row of the transmit link compares with a constant: the transmit"
-    " mode table of adijif has no HD column, and the model sets 0"
 )
 
 _DEFAULT = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-default.dtsi"
@@ -1009,7 +1000,7 @@ def _m8_l4_overlay_reference() -> Reference:
 
 
 def _m4_l8_reference() -> Reference:
-    """Reference of M = 4, L = 8 on zcu102. HD of the RX link: see ``_GAPS``.
+    """Reference of M = 4, L = 8 on zcu102.
 
     Returns:
         Reference: Expected values with sources.
@@ -1027,6 +1018,7 @@ def _m4_l8_reference() -> Reference:
             Val(15e9, "hdl", cite=f"{params} RX_LANE_RATE=15"),
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:132"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
+            HD=0,
         ),
         _link(
             "tx",
@@ -1065,7 +1057,6 @@ def _m4_l8_reference() -> Reference:
         Val(100e6, "dt", cite=f"{dts}:53"),
         (),
         (
-            f"{dts}:302 HD is 0 on the RX link. It is not compared",
             f"{dts}:144 the converter clock is channel 2; :36 SYSREF is at"
             " most 2 MHz",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
@@ -1077,7 +1068,7 @@ def _m4_l8_reference() -> Reference:
 
 
 def _204b_txmode9_rxmode4_reference() -> Reference:
-    """Reference of the slow 204B links. HD is left out, see ``_GAPS``.
+    """Reference of the slow 204B links.
 
     Returns:
         Reference: Expected values with sources.
@@ -1102,6 +1093,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             Val(2e9, "hdl", cite=f"{params} RX_LANE_RATE=2"),
             Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:52"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:53"),
+            HD=1,
         ),
         _link(
             "tx",
@@ -1119,6 +1111,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             Val(4e9, "hdl", cite=f"{params} TX_LANE_RATE=4"),
             Val("XCVR_QPLL", "dt", cite=f"{dts}:57"),
             Val("XCVR_REFCLK", "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:58"),
+            HD=1,
         ),
     )
     return _reference(
@@ -1141,8 +1134,6 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
         Val(100e6, "dt", cite=f"{dts}:91"),
         (_rx_on_cpll(f"{dts}:52"), _link_clock_select("tx", f"{dts}:58")),
         (
-            f"{dts}:291,401 HD is 1 on the TX and on the RX link. It is not"
-            " compared",
             f"{dts}:186 the converter clock is channel 2; :76 SYSREF is at"
             " most 2 MHz",
             f"{dts}:42,47 the device clocks are channels 10 and 6;"
@@ -1176,7 +1167,7 @@ def _zc706_link(
     sample_rate: tuple[object, str],
     converter: Mapping[str, Val],
     lane_rate: Val,
-    HD: int | None = None,
+    HD: int,
 ) -> RefLink:
     """Reference of one link on zc706. All trees share the transceivers.
 
@@ -1189,9 +1180,8 @@ def _zc706_link(
         converter: Expected values of the data path, from ``_adc`` or
             ``_dac``.
         lane_rate: Lane rate.
-        HD: High density, where the model can state it. The model knows it
-            for a receive mode. It sets 0 for every transmit mode, so a
-            match there does not confirm the value for the part.
+        HD: High density. Where the mode table has another value for the
+            framing, the design states a deviation.
 
     Returns:
         RefLink: Expected values of the link.
@@ -1301,7 +1291,7 @@ def _zc706_m8_l4_reference(
 
 
 def _zc706_np12_reference() -> Reference:
-    """Reference of the 12-bit samples on zc706. HD: see ``_GAPS``.
+    """Reference of the 12-bit samples on zc706.
 
     Returns:
         Reference: Expected values with sources.
@@ -1324,6 +1314,7 @@ def _zc706_np12_reference() -> Reference:
                 (3, "264,271,278,285"),
             ),
             Val(10e9, "hdl", cite=f"{params} RX_LANE_RATE=10"),
+            HD=1,
         ),
         _zc706_link(
             "tx",
@@ -1339,6 +1330,7 @@ def _zc706_np12_reference() -> Reference:
                 _crossbar(dts, "139,144,149,154"),
             ),
             Val(10e9, "hdl", cite=f"{params} TX_LANE_RATE=10"),
+            HD=1,
         ),
     )
     return _reference(
@@ -1360,8 +1352,6 @@ def _zc706_np12_reference() -> Reference:
         Val(100e6, "dt", cite=f"{board}:43"),
         _ZC706_OUT_CLOCKS,
         (
-            f"{dts}:215,320 HD is 1 on the TX and on the RX link. It is not"
-            " compared",
             f"{dts}:13 includes the tree of the default variant, which"
             f" leaves channels 0 and 8 ({board}:69-71,98-100) and the VCXO",
             f"{dts}:110 the converter clock is channel 2; :29 SYSREF is at"
@@ -1384,7 +1374,7 @@ def _zc706_np12_reference() -> Reference:
 
 
 def _ad9082_m4_l8_reference() -> Reference:
-    """Reference of the AD9082 on zcu102. HD of the TX link: see ``_GAPS``.
+    """Reference of the AD9082 on zcu102.
 
     The tree sets both device clocks to 250 MHz. The links need 375 MHz, and
     the drivers of the link cores set that.
@@ -1423,6 +1413,7 @@ def _ad9082_m4_l8_reference() -> Reference:
             Val(15e9, "hdl", cite=f"{project}:39 (TX_LANE_RATE)"),
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
+            HD=1,
         ),
     )
     return _reference(
@@ -1443,7 +1434,6 @@ def _ad9082_m4_l8_reference() -> Reference:
         Val(100e6, "dt", cite=f"{dts}:61"),
         (),
         (
-            f"{dts}:235 HD is 1 on the TX link. It is not compared",
             f"{dts}:148 the part; :153 the converter clock is channel 2; :43"
             " SYSREF is at most 2 MHz",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
@@ -1659,7 +1649,7 @@ def _versal_link(
     sample_rate: tuple[object, str],
     converter: Mapping[str, Val],
     lane_rate: Val,
-    HD: int | None = None,
+    HD: int,
     lines_apart: Mapping[str, int] = MappingProxyType(_COMPACT),
 ) -> RefLink:
     """Reference of one link on a Versal carrier.
@@ -2198,6 +2188,7 @@ def _versal_m1_l8_reference() -> Reference:
                 _crossbar_1x(dts, "469", 1),
             ),
             Val(11.88e9, "hdl", cite=f"{params} TX_LANE_RATE=11.88"),
+            HD=1,
             lines_apart=_SPACED,
         ),
     )
@@ -2220,7 +2211,6 @@ def _versal_m1_l8_reference() -> Reference:
         Val(100e6, "dt", cite=f"{dts}:338"),
         (),
         (
-            f"{dts}:512 HD is 1 on the TX link. It is not compared",
             f"{dts}:429 the part; :434 the converter clock is channel 2;"
             " :557 the link takes the I side of channelizer 0",
             *_versal_board(dts),
@@ -2297,8 +2287,6 @@ def _versal_ad9209_reference() -> Reference:
 def _204c_txmode0_rxmode1_reference() -> Reference:
     """Reference of the JESD204C links on zcu102.
 
-    The links state no HD, see ``_GAPS``.
-
     Returns:
         Reference: Expected values with sources.
     """
@@ -2336,6 +2324,7 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
             lane_rates["rx"],
             Val("XCVR_QPLL", "dt", cite=f"{dts}:53"),
             Val(select, "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:54"),
+            HD=1,
             jesd204c=_Framing(1, 64),
         ),
         _link(
@@ -2357,6 +2346,7 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
             lane_rates["tx"],
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val(select, "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:59"),
+            HD=1,
             jesd204c=_Framing(1, 64),
         ),
     )
@@ -2394,8 +2384,6 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
         Val(100e6, "dt", cite=f"{dts}:92"),
         conflicts,
         (
-            f"{dts}:294,412 HD is 1 on the TX and on the RX link. It is not"
-            " compared",
             f"{dts}:189 the converter clock is channel 2; :77 SYSREF is at"
             " most 2 MHz",
             f"{dts}:43,48 the device clocks are channels 10 and 6;"
@@ -2425,30 +2413,7 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
     )
 
 
-_HD_TX = (
-    "The device tree sets the high density bit (HD) of the transmit link to"
-    " 1. The transmit mode table of adijif has no HD column, and the model"
-    " sets 0. The reference states no HD for this link"
-)
-
-_HD_BOTH = (
-    "The device tree sets the high density bit (HD) of both links to 1. The"
-    " receive mode table of adijif has this framing with HD = 0 only. The"
-    " transmit mode table has no HD column, and the model sets 0. The"
-    " reference states no HD for this board"
-)
-
 _GAPS: dict[str, str] = {
-    "conv-ad9082-hd-m4-l8": _HD_TX,
-    "conv-ad9082-hd-m1-l8": _HD_TX,
-    "conv-ad9081-hd-np12": _HD_BOTH,
-    "conv-ad9081-hd-m4-l8": (
-        "The device tree sets the high density bit (HD) of the receive link"
-        " to 0, and the AD9081 mode table of adijif has this framing with"
-        " HD = 1 only. The reference states no HD for this link"
-    ),
-    "conv-ad9081-hd-204b-txmode9-rxmode4": _HD_BOTH,
-    "conv-ad9081-hd-204c-txmode0-rxmode1": _HD_BOTH,
     "conv-ad9081-204c-min-lane": (
         "The receive link runs at 5.98125 Gbps, and the AD9081 model of"
         " adijif takes no JESD204C lane rate below 6 Gbps"
@@ -2578,7 +2543,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m4_l8",
         "ad9081_fmca_ebz",
         "m4_l8",
-        "conv-ad9081-hd-m4-l8",
         reference=_m4_l8_reference(),
     ),
     _entry(
@@ -2588,7 +2552,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4",
         "ad9081_fmca_ebz",
         "204b_txmode9_rxmode4",
-        "conv-ad9081-hd-204b-txmode9-rxmode4",
         reference=_204b_txmode9_rxmode4_reference(),
     ),
     _entry(
@@ -2599,7 +2562,6 @@ ENTRIES = (
         "ad9081_fmca_ebz",
         "204c_txmode0_rxmode1",
         "conv-ad9081-204c-min-lane",
-        "conv-ad9081-hd-204c-txmode0-rxmode1",
         reference=_204c_txmode0_rxmode1_reference(),
     ),
     _entry(
@@ -2619,7 +2581,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-ad9081/np12",
         "ad9081_fmca_ebz",
         "np12",
-        "conv-ad9081-hd-np12",
         reference=_zc706_np12_reference(),
     ),
     _entry(
@@ -2670,7 +2631,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9082-m4-l8",
         "ad9082_fmca_ebz",
         "m4_l8",
-        "conv-ad9082-hd-m4-l8",
         reference=_ad9082_m4_l8_reference(),
     ),
     _entry(
@@ -2728,7 +2688,6 @@ ENTRIES = (
         "ad9082_fmca_ebz",
         "m1_l8",
         "conv-ad9082-limits",
-        "conv-ad9082-hd-m1-l8",
         "fpga-vpk180-lcpll-pin",
         "bug-versal-lcpll-frac-one",
         reference=_versal_m1_l8_reference(),

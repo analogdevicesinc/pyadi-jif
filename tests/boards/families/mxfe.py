@@ -11,9 +11,18 @@ from adijif import boards
 # 3 GHz over 2 * 100 MHz is 15, and over 2 * 122.88 MHz it is 3125 / 256.
 _VCXO_122P88 = {"clock.vcxo": 122.88e6, "clock.n2": 3125, "clock.r2": 256}
 
+# adi_ad9081_adc.c:2578-2582: CDDC0 to FDDC0 and 2, CDDC1 to FDDC1 and 3,
+# CDDC2 to FDDC4 and 6, CDDC3 to FDDC5 and 7. The trees connect transmit
+# channelizer n to DAC n.
+_CROSSBARS = {
+    "datapath_adc.fddc.source": [1, 2, 1, 2, 3, 4, 3, 4],
+    "datapath_dac.cduc.sources": [[1], [2], [3], [4]],
+}
+
 # zynqmp-zcu102-rev10-ad9081-m8-l4.dts: VCXO 100 MHz, PLL2 3 GHz, DAC 12 GHz
 # over 8 and 6, ADC 4 GHz over 4 and 4, modes 9 and 10
 _M8_L4 = {
+    **_CROSSBARS,
     "clock.vcxo": 100e6,
     "clock.vco": 3e9,
     "clock.vcxo_doubler": 2,
@@ -162,6 +171,7 @@ _M8_L4_OVERLAY = {
 # 12 GHz over 6 and 8, ADC 4 GHz over 4 and 4, modes 9 and 10. Every channel
 # but SYSREF is 250 MHz, and both links are on the QPLL.
 _ZC706 = {
+    **_CROSSBARS,
     "clock.vcxo": 100e6,
     "clock.vco": 3e9,
     "clock.vcxo_doubler": 2,
@@ -216,6 +226,150 @@ _ZC706 = {
     "fpga_dac.vco": 10e9,
 }
 
+# zynqmp-zcu102-rev10-ad9081.dts: PLL2 3 GHz, DAC 12 GHz over 8, ADC 3 GHz
+# over 2, modes 17 and 18 at 15 Gbps, both links on the QPLL. The mode table
+# has HD = 1 for one octet per frame, and the tree sets 0.
+_M4_L8 = {
+    **_M8_L4,
+    # Channel 2, divider 6
+    "clock.output_clocks.AD9081_ref_clk.rate": 500e6,
+    "clock.output_clocks.AD9081_ref_clk.divider": 6,
+    # The tree says 256. LMFC 15 Gbps / (10 * 32) = 46.875 MHz, halved five
+    # times to get below 2 MHz
+    "clock.output_clocks.adc_sysref.rate": 1464843.75,
+    "clock.output_clocks.adc_sysref.divider": 2048,
+    "clock.output_clocks.dac_sysref.rate": 1464843.75,
+    "clock.output_clocks.dac_sysref.divider": 2048,
+    # Channel 12, divider 4, and channels 10 and 6, divider 8
+    "clock.output_clocks.zcu102_adc_ref_clk.rate": 750e6,
+    "clock.output_clocks.zcu102_adc_ref_clk.divider": 4,
+    "clock.output_clocks.zcu102_dac_ref_clk.rate": 750e6,
+    "clock.output_clocks.zcu102_dac_ref_clk.divider": 4,
+    "clock.output_clocks.zcu102_adc_device_clk.rate": 375e6,
+    "clock.output_clocks.zcu102_adc_device_clk.divider": 8,
+    "clock.output_clocks.zcu102_dac_device_clk.rate": 375e6,
+    "clock.output_clocks.zcu102_dac_device_clk.divider": 8,
+    "jesd_adc.converter_clock": 3e9,
+    "datapath_adc.cddc.decimations": [2, 2, 2, 2],
+    "datapath_adc.fddc.decimations": [1] * 8,
+    "datapath_dac.fduc.interpolation": 1,
+    # The tree has two DACs for M = 4
+    "datapath_dac.cduc.sources": [[1], [2], [], []],
+    "jesd_adc.jesd_mode": "18.0",
+    "jesd_dac.jesd_mode": "17",
+    **{
+        f"jesd_{side}.{key}": value
+        for side in ("adc", "dac")
+        for key, value in {
+            "bit_clock": 15e9,
+            "multiframe_clock": 46875000.0,
+            "sample_clock": 1.5e9,
+            "M": 4,
+            "L": 8,
+            "F": 1,
+            "HD": 0,
+        }.items()
+    },
+    "fpga_adc.type": "qpll",
+    "fpga_adc.sys_clk_select": "XCVR_QPLL0",
+    "fpga_adc.vco": 15e9,
+    "fpga_dac.vco": 15e9,
+}
+
+# zynqmp-zcu102-rev10-ad9082-m4-l8.dts: the ADC runs at 6 GHz over 4, channel
+# 2 has divider 12, and HD is 1 as in the mode table
+_AD9082_M4_L8 = {
+    **_M4_L8,
+    "clock.output_clocks.AD9081_ref_clk.rate": 250e6,
+    "clock.output_clocks.AD9081_ref_clk.divider": 12,
+    "jesd_adc.converter_clock": 6e9,
+    "datapath_adc.cddc.decimations": [4, 4, 4, 4],
+    "jesd_adc.HD": 1,
+    "jesd_dac.HD": 1,
+}
+
+# zynqmp-zcu102-rev10-ad9081-204b-txmode9-rxmode4.dts: PLL2 2.4 GHz, DAC 4.8
+# GHz over 12 and 4, ADC 2.4 GHz over 6 and 16
+_204B_TXMODE9_RXMODE4 = {
+    **_M8_L4,
+    "clock.vco": 2.4e9,
+    # 2400 / 200
+    "clock.n2": 12,
+    # Channel 2, divider 4
+    "clock.output_clocks.AD9081_ref_clk.rate": 600e6,
+    "clock.output_clocks.AD9081_ref_clk.divider": 4,
+    # The tree says 768. LMFC 2 Gbps / (10 * 8 * 32) = 781.25 kHz, and 4 Gbps
+    # / (10 * 4 * 32) = 3.125 MHz for the transmit link
+    "clock.output_clocks.adc_sysref.rate": 781250.0,
+    "clock.output_clocks.adc_sysref.divider": 3072,
+    "clock.output_clocks.dac_sysref.rate": 781250.0,
+    "clock.output_clocks.dac_sysref.divider": 3072,
+    # Channel 12, divider 24
+    "clock.output_clocks.zcu102_adc_ref_clk.rate": 100e6,
+    "clock.output_clocks.zcu102_adc_ref_clk.divider": 24,
+    "clock.output_clocks.zcu102_dac_ref_clk.rate": 100e6,
+    "clock.output_clocks.zcu102_dac_ref_clk.divider": 24,
+    # Channel 10: 50 MHz in the tree, half of it on 8 octets. Channel 6
+    "clock.output_clocks.zcu102_adc_device_clk.rate": 25e6,
+    "clock.output_clocks.zcu102_adc_device_clk.divider": 96,
+    "clock.output_clocks.zcu102_dac_device_clk.rate": 100e6,
+    "clock.output_clocks.zcu102_dac_device_clk.divider": 24,
+    "jesd_adc.converter_clock": 2.4e9,
+    "jesd_dac.converter_clock": 4.8e9,
+    "datapath_adc.cddc.decimations": [6, 6, 6, 6],
+    "datapath_adc.fddc.decimations": [16] * 8,
+    "datapath_dac.cduc.interpolation": 12,
+    "datapath_dac.fduc.interpolation": 4,
+    "jesd_adc.jesd_mode": "4.0",
+    "jesd_adc.bit_clock": 2e9,
+    "jesd_adc.multiframe_clock": 781250.0,
+    "jesd_adc.sample_clock": 25e6,
+    "jesd_adc.L": 2,
+    "jesd_adc.F": 8,
+    "jesd_adc.HD": 1,
+    "jesd_dac.bit_clock": 4e9,
+    "jesd_dac.multiframe_clock": 3125000.0,
+    "jesd_dac.sample_clock": 100e6,
+    "jesd_dac.HD": 1,
+    "fpga_dac.out_clk_select": "XCVR_REFCLK",
+}
+# The VCO rates are a choice of the transceiver, not of the tree
+del _204B_TXMODE9_RXMODE4["fpga_adc.vco"], _204B_TXMODE9_RXMODE4["fpga_dac.vco"]
+
+# zynq-zc706-adv7511-ad9081-np12.dts: DAC 6 GHz over 6 and 6, ADC 2 GHz over 4
+# and 3, modes 4 and 5 with 12-bit samples at 10 Gbps
+_ZC706_NP12 = {
+    **_ZC706,
+    # LMFC 10 Gbps / (10 * 6 * 32) = 5.2083 MHz: an odd number of
+    # microhertz, which the driver does not halve
+    "clock.output_clocks.adc_sysref.rate": 3e9 / 576,
+    "clock.output_clocks.adc_sysref.divider": 576,
+    "clock.output_clocks.dac_sysref.rate": 3e9 / 576,
+    "clock.output_clocks.dac_sysref.divider": 576,
+    # Channels 10 and 6, divider 18: 250 MHz * 4 / 6
+    "clock.output_clocks.zc706_adc_device_clk.rate": 3e9 / 18,
+    "clock.output_clocks.zc706_adc_device_clk.divider": 18,
+    "clock.output_clocks.zc706_dac_device_clk.rate": 3e9 / 18,
+    "clock.output_clocks.zc706_dac_device_clk.divider": 18,
+    "jesd_adc.converter_clock": 2e9,
+    "jesd_dac.converter_clock": 6e9,
+    "datapath_adc.fddc.decimations": [3] * 8,
+    "datapath_dac.fduc.interpolation": 6,
+    "jesd_adc.jesd_mode": "5.0",
+    "jesd_dac.jesd_mode": "4",
+    **{
+        f"jesd_{side}.{key}": value
+        for side in ("adc", "dac")
+        for key, value in {
+            "sample_clock": 2e9 / 12,
+            "L": 2,
+            "F": 6,
+            "Np": 12,
+            "HD": 1,
+        }.items()
+    },
+}
+
 SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4,
     # Boards with the 122.88 MHz VCXO
@@ -226,7 +380,11 @@ SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd": _M8_L4,
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx": _M8_L4_QPLLRX,
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _M8_L4_OVERLAY,
+    "zynqmp-zcu102-rev10-ad9081/m4_l8": _M4_L8,
+    "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4": _204B_TXMODE9_RXMODE4,
     "zynq-zc706-adv7511-ad9081": _ZC706,
+    "zynq-zc706-adv7511-ad9081/np12": _ZC706_NP12,
+    "zynqmp-zcu102-rev10-ad9082-m4-l8": _AD9082_M4_L8,
     # zynq-zc706-adv7511-ad9082.dts changes the part only
     "zynq-zc706-adv7511-ad9082": _ZC706,
     # Stingray includes the m8_l4_tdd tree and sets the VCXO
@@ -264,35 +422,35 @@ def check_sysref_is_the_rate_the_driver_leaves():
             assert dict(divider.alt) == {"dt": in_tree}
 
 
-def check_an_unstated_hd_blocks_the_entry():
-    # The tree and the model disagree about HD of some links. The value is
-    # not entered there, so the entry has to say it and may not be ready.
-    # A link of the same entry they agree about states it.
-    for board, carrier, variant, stated in (
-        ("ad9081_fmca_ebz", "zcu102", "m4_l8", {"tx": 0}),
-        ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4", {}),
-        ("ad9081_fmca_ebz", "zc706", "np12", {}),
-        ("ad9082_fmca_ebz", "zcu102", "m4_l8", {"rx": 1}),
-        ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", {}),
-        ("ad9082_fmca_ebz", "vpk180", "m1_l8", {"rx": 1}),
+def check_hd_is_what_the_trees_set():
+    # adi,high-density of the TX and of the RX link, and what the mode table
+    # has for the framing: 1 for one octet per frame, else 0
+    for board, carrier, variant, tree, table, ready in (
+        ("ad9081_fmca_ebz", "zcu102", "m4_l8", 0, 1, True),
+        ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4", 1, 0, True),
+        ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", 1, 0, False),
+        ("ad9081_fmca_ebz", "zc706", "np12", 1, 0, True),
+        ("ad9082_fmca_ebz", "zcu102", "m4_l8", 1, 1, True),
+        ("ad9082_fmca_ebz", "vpk180", "m1_l8", 1, 1, False),
+        ("ad9081_fmca_ebz", "zcu102", "m8_l4", 0, 0, True),
     ):
         preset = boards.get_preset(board, carrier, variant)
-        reference = boards.reference(board, carrier, variant)
-        assert preset.status == "blocked"
-        assert ["(HD)" in text for text in preset.blockers].count(True) == 1
-        assert any("HD is" in text for text in reference.evidence)
+        assert (preset.status == "ready") == ready
+        assert not any("(HD)" in text for text in preset.blockers)
+        for link in preset.reference.links:
+            hd = link.jesd["HD"]
+            assert (hd.value, hd.source) == (tree, "dt"), variant
         found = {
-            link.name: link.jesd["HD"].value
-            for link in reference.links
-            if "HD" in link.jesd
+            item.key: item.value
+            for item in preset.design.deviations
+            if item.key.endswith(".jesd.HD")
         }
-        assert found == stated
+        differs = {"rx.jesd.HD": tree, "tx.jesd.HD": tree}
+        assert found == (differs if tree != table else {}), variant
 
 
 def check_the_crossbars_and_the_pll2_dividers():
-    # Compared exactly: a spot check takes a count that is off by one, and
-    # takes no nested list. The pinned solve compares the solved values with
-    # these ones of the reference, exactly too.
+    # For the entries that are not solved too, which have no spot checks
     #
     # adi_ad9081_adc.c:2578-2582: CDDC0 to FDDC0 and 2, CDDC1 to FDDC1 and
     # 3, CDDC2 to FDDC4 and 6, CDDC3 to FDDC5 and 7. The trees connect
@@ -344,7 +502,7 @@ def check_the_crossbars_and_the_pll2_dividers():
         assert found == (2, n2, r2), place
 
 
-def check_the_factors_of_the_blocked_entries():
+def check_the_factors_of_the_other_entries():
     # No spot check covers an entry that is not solved. Main data paths,
     # then channelizers, as the trees have them.
     for board, carrier, variant, rx, tx in (

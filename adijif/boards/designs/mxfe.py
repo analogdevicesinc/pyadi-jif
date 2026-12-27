@@ -270,6 +270,40 @@ def _variant(
     return Variant(name, (rx, tx) if tx else (rx,), **settings)
 
 
+_ARM64 = "arm64/boot/dts/xilinx/zynqmp-zcu102-rev10-ad9081"
+
+
+def _hd(value: int, dts: str, tx_line: int, rx_line: int) -> tuple:
+    """Deviations of a tree with another HD than the mode table, both links.
+
+    Args:
+        value: High density bit of both links in the device tree. The mode
+            table has the other value for the framing.
+        dts: Device tree file, under ``arch``.
+        tx_line: Line of the bit of the transmit link.
+        rx_line: Line of the bit of the receive link.
+
+    Returns:
+        tuple: One ``Deviation`` per link.
+    """
+    return tuple(
+        Deviation(
+            f"{link}.jesd.HD",
+            value,
+            f"the device tree sets adi,high-density to {value} (arch/{dts}:"
+            f"{line} at Linux 4b2e305bc496), the mode table has {1 - value}"
+            " for this framing, and the AD9081 driver writes the value of"
+            " the tree to the part (drivers/iio/adc/ad9081/"
+            f"adi_ad9081_jesd.c:{source}). No rate follows from it",
+        )
+        # The JESD transmitter of the part is the receive link here
+        for link, line, source in (
+            ("rx", rx_line, "2642-2644"),
+            ("tx", tx_line, "347-349"),
+        )
+    )
+
+
 # util_adxcvr builds both QPLLs of a GTHE4 with CLKOUT_RATE "HALF":
 # library/xilinx/util_adxcvr/util_adxcvr_xcm.v:387,411 at HDL 4840c81f2
 _ZCU102 = {
@@ -316,9 +350,8 @@ def _m8_l4(
 def _m4_l8(
     name: str,
     decimation: tuple[int, int],
-    *,
-    rx_hd: int | None = None,
-    tx_hd: int | None = None,
+    hd: int | None,
+    deviations: tuple[Deviation, ...] = (),
 ) -> Variant:
     """M = 4, L = 8 at 1.5 GSPS on zcu102: mode 18 and 17, 15 Gbps lanes.
 
@@ -326,20 +359,20 @@ def _m4_l8(
         name: Variant name.
         decimation: Decimation of the main data paths and of the
             channelizers.
-        rx_hd: HD of the receive link. ``None`` where the model cannot
-            take the value of the tree: see the blocker of the entry.
-        tx_hd: HD of the transmit link, likewise.
+        hd: HD of both links, or ``None`` where it is a deviation.
+        deviations: Settings the mode table has otherwise.
 
     Returns:
         Variant: The variant.
     """
-    framing = _framing(4, 8, 1, 16, 1.5e9)
+    framing = _framing(4, 8, 1, 16, 1.5e9, HD=hd)
     return _variant(
         name,
-        _rx(*decimation, "XCVR_QPLL", "XCVR_REFCLK_DIV2", HD=rx_hd, **framing),
-        _tx(8, 1, "XCVR_QPLL", "XCVR_REFCLK_DIV2", HD=tx_hd, **framing),
+        _rx(*decimation, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
+        _tx(8, 1, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
         3_000_000_000,
-        **_ZCU102,
+        fpga_attrs=_ZCU102["fpga_attrs"],
+        deviations=(_LINK_CLOCK, *deviations),
     )
 
 
@@ -349,11 +382,15 @@ _204B_TXMODE9_RXMODE4 = _variant(
     _rx(6, 16, "XCVR_CPLL", "XCVR_REFCLK_DIV2", **_framing(8, 2, 8, 16, 25e6)),
     _tx(12, 4, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 100e6)),
     2_400_000_000,
-    **_ZCU102,
+    fpga_attrs=_ZCU102["fpga_attrs"],
+    deviations=(
+        _LINK_CLOCK,
+        *_hd(1, f"{_ARM64}-204b-txmode9-rxmode4.dts", 291, 401),
+    ),
 )
 
 # JESD204C on zcu102: one lane each way, 5.98125 Gbps to the FPGA and twice
-# that from it. HD of both links is left out: see the blocker of the entry.
+# that from it.
 # The transceivers of a GTH make twice the link clock and divide it by two.
 _204C_TXMODE0_RXMODE1 = _variant(
     "204c_txmode0_rxmode1",
@@ -383,6 +420,7 @@ _204C_TXMODE0_RXMODE1 = _variant(
             " 4840c81f2), and the links share one reference and have"
             " different link clocks",
         ),
+        *_hd(1, f"{_ARM64}-204c-txmode0-rxmode1.dts", 294, 412),
     ),
 )
 
@@ -414,6 +452,9 @@ _ZC706_NP12 = _variant(
         **_framing(8, 2, 6, 12, Fraction(500_000_000, 3)),
     ),
     3_000_000_000,
+    deviations=_hd(
+        1, "arm/boot/dts/xilinx/zynq-zc706-adv7511-ad9081-np12.dts", 215, 320
+    ),
 )
 
 # The Versal transceivers. The HDL project builds both links on the LCPLL,
@@ -513,7 +554,12 @@ register(
                     rx=(3, 8),
                     rx_pll="XCVR_QPLL",
                 ),
-                _m4_l8("m4_l8", (2, 1), tx_hd=0),
+                _m4_l8(
+                    "m4_l8",
+                    (2, 1),
+                    None,
+                    _hd(0, f"{_ARM64}.dts", 227, 302),
+                ),
                 _204B_TXMODE9_RXMODE4,
                 _204C_TXMODE0_RXMODE1,
             ),
@@ -537,7 +583,7 @@ register(
         converters=(ConverterSlot("mxfe", "ad9082", attrs=_ON_CHIP_PLL),),
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
         carriers={
-            "zcu102": (_m4_l8("m4_l8", (4, 1), rx_hd=1),),
+            "zcu102": (_m4_l8("m4_l8", (4, 1), 1),),
             "zc706": (_ZC706_M8_L4,),
             "vck190": (
                 # The tree changes the one of the AD9081 and leaves the
@@ -553,8 +599,7 @@ register(
             "vpk180": (
                 # The tree changes the part only: this is the AD9081 variant
                 _versal_default(),
-                # One real converter each way. HD of the transmit link is
-                # left out: see the blocker of the entry.
+                # One real converter each way
                 _variant(
                     "m1_l8",
                     _rx(
@@ -567,7 +612,7 @@ register(
                         1,
                         1,
                         *_VERSAL,
-                        **_framing_c(1, 8, 1, 4, 256, 5.76e9, Np=16),
+                        **_framing_c(1, 8, 1, 4, 256, 5.76e9, Np=16, HD=1),
                     ),
                     2_880_000_000,
                 ),
