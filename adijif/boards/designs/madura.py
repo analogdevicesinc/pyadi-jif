@@ -98,7 +98,8 @@ def _variant(
     return Variant(
         name,
         tuple(
-            # No source states HD, so it is left to the mode table
+            # The transceiver is not given HD and no source states it, so it
+            # is left to the mode table
             LinkSetup(
                 link,
                 "trx",

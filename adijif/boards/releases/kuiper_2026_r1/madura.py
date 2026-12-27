@@ -44,6 +44,9 @@ _ADRV9025 = "drivers/iio/adc/adrv902x/adrv9025.c"
 _ADRV9025_INIT = (
     "drivers/iio/adc/adrv902x/devices/adrv9025/private/src/adrv9025_init.c"
 )
+_ADRV9025_CPU = (
+    "drivers/iio/adc/adrv902x/devices/adrv9025/private/src/adrv9025_cpu.c"
+)
 _AD9528 = "drivers/iio/frequency/ad9528.c"
 _JESD_CORE = "drivers/jesd204/jesd204-core.c"
 _JESD_RX = "drivers/iio/jesd204/axi_jesd204_rx.c"
@@ -84,7 +87,8 @@ class _Place(NamedTuple):
     """``rxOutputRate_kHz``, ``txInputRate_kHz``."""
 
     factors: str
-    """The factors between the sample rate and the converter."""
+    """The factors between the sample rate and the converter. The driver
+    leaves ``rxFir2Decimation`` out for the observation receiver."""
 
     product: str
     """Lines of the driver that multiply them."""
@@ -111,7 +115,7 @@ _PLACES = {
         102,
         67,
         997,
-        "989-991,993-996,1079",
+        "989-991,993-995,1079",
         "1048-1083",
         (2563, 2564, 2565, 2566, 2570, 2571, 2572, 2573, 2574, 2576),
     ),
@@ -216,7 +220,10 @@ def _reference(
             "Np": stated(16, "Np", at.framing + 3),
             "N": driver(16, "N"),
             "CS": driver(0, "CS"),
-            # No source states it. A sample is two whole octets on one lane
+            # No source states it: the firmware of the transceiver is not
+            # given HD, and the driver only reads back what it checks
+            # (adi_adrv9025_data_interface.c:2989,2993). A sample is two
+            # whole octets on one lane
             "HD": Val(0, "derived"),
             "jesd_class": stated(
                 "jesd204c" if c_class else "jesd204b", "class", at.c_class
@@ -420,6 +427,11 @@ def _reference(
             f"{dts} names the profile, {_ADRV9025}:3665-3671 loads it, and"
             " arch/arm64/configs/adi_zynqmp_defconfig:115 builds it into the"
             " kernel",
+            f"{_ADRV9025_CPU}:586-596,656-666 the firmware of the transceiver"
+            " is given Np, and neither N, CS nor HD. The driver takes N ="
+            f" Np = 16 and CS = 0 ({_ADRV9025}:2571,2573,2588,2590). The"
+            f" transport layers of the HDL project have N = Np ({_BD}:52,61,"
+            "72)",
             f"{tree}:58 the doubler of PLL2 is on; :74-117 the five channels"
             " in use; :134 channel 1 is the device clock of the transceiver,"
             f" and {_ADRV9025}:2473-2478 asks for the 245.76 MHz it has"
