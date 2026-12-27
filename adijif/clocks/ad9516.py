@@ -944,9 +944,9 @@ class ad9516(clock):
 
         That is the ``.stp`` file of the evaluation software, which the Linux
         driver loads as firmware: rows of address, value in binary and value
-        in hexadecimal digits, each in quotes. A line of another form is
-        skipped, and a register without a row is 0, both as in the driver
-        (``ad9517_parse_firmware`` of ``drivers/iio/frequency/ad9517.c``).
+        in hexadecimal digits, each in quotes and with or without ``0x``. A
+        line of another form is skipped, and a register without a row is 0,
+        both as in the driver (``ad9517_parse_firmware`` of ``drivers/iio/frequency/ad9517.c``).
 
         Set the dividers on a clock chip with::
 
@@ -970,15 +970,15 @@ class ad9516(clock):
                 or a setup the model can't have.
         """
         registers: Dict[int, int] = {}
-        row = re.compile(
-            r'"\s*([0-9a-f]+)","\s*[0-9a-f]+","\s*([0-9a-f]+)', re.I
-        )
+        # What sscanf("%x") takes: spaces in front, and a prefix
+        number = r"\s*(?:0x)?([0-9a-f]+)"
+        row = re.compile(f'"{number}","{number}","{number}', re.I)
         text = Path(path).read_text(encoding="latin-1")
         for line in text.split("\n"):
             match = row.match(line)
             if match is None:
                 continue
-            address, value = (int(digits, 16) for digits in match.groups())
+            address, _, value = (int(digits, 16) for digits in match.groups())
             if address > 0x232:
                 raise ValueError(
                     f"{path} has a register {address:#x}, and the last one of"
@@ -1002,8 +1002,9 @@ class ad9516(clock):
             Dict: As :meth:`read_register_file` returns it.
 
         Raises:
-            ValueError: The VCO is the source, the VCO divider is off, or
-                outputs are connected around the dividers.
+            ValueError: The VCO is the source, the VCO divider is off,
+                outputs are connected around the dividers, or the second
+                stage of a divider is used without the first.
         """
 
         def get(address: int) -> int:
@@ -1045,6 +1046,14 @@ class ad9516(clock):
             ):
                 bypass = get(base + 3) & bit
                 dividers[name] = 1 if bypass else cycles(address)
+            first, second = (dividers[name] for name in stages)
+            if first == 1 and second > 1:
+                raise ValueError(
+                    f"{what} bypasses {stages[0]} of divider {pair} (register"
+                    f" {base + 3:#x}), and {stages[1]} divides by {second}."
+                    " The model uses the second stage behind the first one"
+                    " only"
+                )
         levels = {
             out: get(0xF0 + n if n < 6 else 0x140 + n - 6)
             for n, out in enumerate(cls.output_names)

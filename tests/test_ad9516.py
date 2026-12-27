@@ -544,6 +544,19 @@ def test_the_last_row_of_a_register_counts(tmp_path):
     assert adijif.ad9516.read_register_file(str(path))["dividers"]["d0"] == 2
 
 
+def test_numbers_as_the_driver_reads_them(tmp_path):
+    # sscanf("%x") takes a prefix, spaces in front, and no closing quote
+    path = tmp_path / "board.stp"
+    path.write_text(
+        _rows(**FILE)
+        + '\r\n"0190","00000000","0x33"\r\n"0x0193","0x0","0X11"'
+        + '\r\n"0194","00000000","0"\r\n" 0196"," 0"," 22\r\n'
+    )
+    found = adijif.ad9516.read_register_file(path)["dividers"]
+    # 3 + 3 + 2, 1 + 1 + 2 and 2 + 2 + 2
+    assert (found["d0"], found["d1"], found["d2"]) == (8, 4, 6)
+
+
 @pytest.mark.parametrize(
     "change, message",
     [
@@ -551,6 +564,9 @@ def test_the_last_row_of_a_register_counts(tmp_path):
         ({"x01E1": "03"}, "from the VCO"),
         ({"x01E0": "05"}, "holds the VCO divider"),
         ({"x0192": "02"}, "OUT0 and OUT1 to CLK around the dividers"),
+        # The first stage bypassed, the second dividing by 3 and by 4
+        ({"x019C": "10"}, "d3_1 of divider 3 .* d3_2 divides by 3"),
+        ({"x01A1": "10"}, "d4_1 of divider 4 .* d4_2 divides by 4"),
         ({"x0233": "00"}, "0x233"),
     ],
 )
