@@ -265,10 +265,13 @@ class xilinx_draw:
 
             progdiv = Node("ProgDiv", ntype="divider")
             trx_dividers.add_child(progdiv)
-            progdiv.value = int(config["fpga"]["progdiv"])
             trx_dividers.add_connection({"from": cdr, "to": progdiv})
 
-            out_rate = xcvr_out_rate / config["fpga"]["progdiv"]
+            out_rate = None
+            if "progdiv" in config["fpga"]:
+                progdiv.value = int(config["fpga"]["progdiv"])
+                out_rate = xcvr_out_rate / config["fpga"]["progdiv"]
+            # Else nothing runs from this clock, and no divider was chosen
             out = progdiv
             connect_to_input = []
         else:
@@ -278,9 +281,10 @@ class xilinx_draw:
 
         out_mux = Node("OUTCLKSEL-Mux", ntype="mux")
         trx_dividers.add_child(out_mux)
-        trx_dividers.add_connection(
-            {"from": out, "to": out_mux, "rate": out_rate}
-        )
+        connection = {"from": out, "to": out_mux}
+        if out_rate is not None:
+            connection["rate"] = out_rate
+        trx_dividers.add_connection(connection)
 
         return in_c, out_mux, connect_to_input, xcvr_out
 
@@ -397,16 +401,6 @@ class xilinx_draw:
                 "device_clock_rate", device_clock_rate
             )
 
-        # Connect out_c to JESD204-Link-IP
-        self.ic_diagram_node.add_connection(
-            {
-                "from": out_c,
-                "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                "rate": self._link_clock_rate(converters_first)
-                or device_clock_rate,
-            }
-        )
-
         # Connect device clock to JESD204-Link-IP and JESD204-Transport-IP
         from_clock_chip = None
         if system_draw and device_clock_name in clocks:
@@ -426,11 +420,29 @@ class xilinx_draw:
             device_clock = out_c
         elif device_clock_source == "ref_clock":
             device_clock = ref_in
+        elif device_clock_source == "fabric":
+            # What it runs from is not modelled, so it has no input
+            device_clock = Node("Clock-Generator", ntype="ip")
+            self.ic_diagram_node.add_child(device_clock)
         else:
             raise Exception(
                 f"Unknown device clock source: {device_clock_source}"
             )
         assert device_clock is not None, f"Missing clock {device_clock_name}"
+
+        # Connect the link clock to JESD204-Link-IP. Nothing runs from the
+        # output clock of the transceiver when it comes from the device clock
+        from_device_clock = (
+            config["fpga"].get("link_clock_source") == "device_clock"
+        )
+        self.ic_diagram_node.add_connection(
+            {
+                "from": device_clock if from_device_clock else out_c,
+                "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
+                "rate": self._link_clock_rate(converters_first)
+                or device_clock_rate,
+            }
+        )
         for core in ("JESD204-Link-IP", "JESD204-Transport-IP"):
             self.ic_diagram_node.add_connection(
                 {

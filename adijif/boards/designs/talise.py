@@ -68,6 +68,7 @@ def _links(
     filters: int,
     orx: dict[str, int],
     plls: dict[str, str] | None,
+    **clocks: str,
 ) -> tuple[LinkSetup, ...]:
     """Links of one transceiver.
 
@@ -79,6 +80,8 @@ def _links(
         orx: Framing of the observation link.
         plls: Transceiver PLL by link name. ``None`` on an Intel carrier,
             which has nothing to select.
+        clocks: Where the clocks of the links come from: ``device_clock``
+            and ``link_clock`` of :class:`LinkSetup`.
 
     Returns:
         tuple[LinkSetup, ...]: The links.
@@ -103,6 +106,7 @@ def _links(
                 datapath={stage: filters},
                 xcvr_pll=plls[name] if plls else None,
                 out_clk="XCVR_REFCLK" if plls else None,
+                **clocks,
                 **framing,
                 **_COMMON,
             )
@@ -125,9 +129,10 @@ def _together(names: tuple[str, ...], kind: str) -> tuple[str, ...]:
 
 # --- ADRV9009, ADRV9008-1 and ADRV9008-2 on an AD9528
 
-# The FPGA model expects the transceiver reference to be the link clock. In
-# this HDL project a clock generator in the fabric makes the link clock from
-# the same clock chip output, so the reference is free.
+# The default rule of the FPGA model makes the transceiver reference the link
+# clock. In this HDL project a clock generator in the fabric makes the link
+# clock and the device clock of a link, one clock, from the same clock chip
+# output, so the reference is free.
 _CLKGEN = Deviation(
     "fpga.ref_clock_constraint",
     "Unconstrained",
@@ -170,7 +175,9 @@ def _on_ad9528(
     return (
         Variant(
             "default",
-            links=_links(names, rate_hz, filters, _ORX, plls),
+            links=_links(
+                names, rate_hz, filters, _ORX, plls, device_clock="fabric"
+            ),
             clock_attrs={"m1": 3, "n2": 10, "r1": 1},
             shared=shared,
             # The trees set no limit: adi-adrv9009.dtsi has none of the
@@ -268,9 +275,13 @@ def _on_hmc7044(name: str, lines: str) -> Variant:
         " at HDL 4840c81f2), so the transceiver reference need not equal"
         " them: it is twice the link clock of TX and ORX",
     )
+    # ad_xcvrcon gets the device clock as the link clock as well
+    clocks = {"link_clock": "device_clock"} if lines else {}
     return Variant(
         name,
-        links=_links(_ALL, 245.76e6, 8, _ORX_LONG, plls if lines else None),
+        links=_links(
+            _ALL, 245.76e6, 8, _ORX_LONG, plls if lines else None, **clocks
+        ),
         clock_attrs={"vco_min": _PLL2, "vco_max": _PLL2, "vcxo_doubler": 2},
         # RX has a reference and a device clock of its own
         shared=(

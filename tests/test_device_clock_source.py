@@ -1,10 +1,12 @@
 """Where the device clock of each FPGA link comes from.
 
 ``fpga.device_clock_source`` is ``"external"`` (an output of the clock
-chip), ``"link_clock"`` or ``"ref_clock"``, for every link or per link. The
-link clock is lane rate / 40 (JESD204B); the device clock is the link clock
-times 4 bytes over the bytes the transport layer takes per clock, which are
-4, or F where F is larger.
+chip), ``"link_clock"``, ``"ref_clock"`` or ``"fabric"`` (a clock generator
+in the FPGA), for every link or per link. ``fpga.link_clock_source`` says
+whether the link clock is the output clock of the transceiver. The link
+clock is lane rate / 40 (JESD204B); the device clock is the link clock times
+4 bytes over the bytes the transport layer takes per clock, which are 4, or
+F where F is larger.
 """
 
 import copy
@@ -16,6 +18,7 @@ from adijif.draw import Node
 from adijif.sys.verification import (
     SolutionVerificationError,
     check_fpga_device_clock,
+    check_fpga_reference_rule,
 )
 
 from .common import skip_solver
@@ -56,6 +59,38 @@ def adrv9009_rx(source=None):
     rx.set_quick_configuration_mode(mode, "jesd204b")
     if source is not None:
         system.fpga.device_clock_source = source
+    return system
+
+
+TWICE = {"ADRV9009_TX_fpga_ref_clk": 245.76e6}
+"""The reference of the board, twice the link clock of adrv9009_tx."""
+
+
+def adrv9009_tx(source=None, link_clock=None):
+    """ADRV9009 TX, M4 L4 F2 at 245.76 MSPS, as on the zcu102 of a release.
+
+    Lane rate 245.76 MHz * 4 / 4 * 16 * 10/8 = 4915.2 Mbps, link clock and
+    device clock 122.88 MHz. The board has a reference of 245.76 MHz (TWICE)
+    and XCVR_REFCLK.
+    """
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9009_tx", "ad9528", "xilinx", 122.88e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.fpga.out_clk_select = "XCVR_REFCLK"
+    tx = system.converter
+    tx.sample_clock = 245.76e6
+    (mode,) = [
+        mode
+        for mode, row in tx.quick_configuration_modes["jesd204b"].items()
+        if (row["M"], row["L"], row["F"], row["S"], row["Np"])
+        == (4, 4, 2, 1, 16)
+    ]
+    tx.set_quick_configuration_mode(mode, "jesd204b")
+    if source is not None:
+        system.fpga.device_clock_source = source
+    if link_clock is not None:
+        system.fpga.link_clock_source = link_clock
     return system
 
 
@@ -309,12 +344,181 @@ def test_the_check_reads_the_reported_rate_and_the_link_clock():
     assert len(violations) == 2
 
 
+# -- a clock generator in the fabric, and the link clock --------------------
+
+
+def test_the_link_clock_setting_reads_back():
+    fpga = adijif.xilinx()
+    adc, dac = adijif.ad9680(), adijif.ad9144()
+    assert fpga.link_clock_source is None
+    assert fpga._get_link_clock_source(adc) == "out_clk"
+    fpga.device_clock_source = {adc: "fabric"}
+    assert fpga._get_link_clock_source(adc) == "device_clock"
+    assert fpga._get_link_clock_source(dac) == "out_clk"
+    given = {adc: "out_clk", dac: None}
+    fpga.link_clock_source = given
+    given[dac] = "nothing"
+    assert fpga.link_clock_source == {adc: "out_clk", dac: None}
+    assert fpga._get_link_clock_source(adc) == "out_clk"
+    assert fpga._get_link_clock_source(dac) == "out_clk"
+
+
+@pytest.mark.parametrize("value", ["fabric", ["out_clk"], 1])
+@pytest.mark.parametrize("per_link", [False, True])
+def test_an_unknown_link_clock_source_is_refused(value, per_link):
+    fpga = adijif.xilinx()
+    with pytest.raises(ValueError, match="Invalid link_clock_source"):
+        fpga.link_clock_source = {adijif.ad9680(): value} if per_link else value
+    assert fpga.link_clock_source is None
+
+
+def test_a_wrong_key_of_the_link_clock_is_refused():
+    with pytest.raises(ValueError, match="is not a converter object"):
+        adijif.xilinx().link_clock_source = {"AD9680": "out_clk"}
+    system = ad9680()
+    system.fpga.link_clock_source = {adijif.ad9680(): "out_clk"}
+    with pytest.raises(ValueError, match="another converter object"):
+        system.initialize()
+
+
+def test_the_fabric_is_no_choice_of_the_solver():
+    with pytest.raises(Exception, match="Give 'fabric' alone"):
+        adijif.xilinx().device_clock_source = ["external", "fabric"]
+
+
+def test_a_clock_generator_frees_the_reference():
+    config = adrv9009_tx("fabric").solve(TWICE)
+    # Only the reference of the transceivers comes from the clock chip, at
+    # twice the link clock
+    assert {
+        name: rate for name, rate in rates(config).items() if "zcu102" in name
+    } == {"zcu102_ADRV9009_TX_ref_clk": 245.76e6}
+    assert config["jesd_ADRV9009_TX"]["bit_clock"] == 4915.2e6
+    fpga = config["fpga_ADRV9009_TX"]
+    assert fpga["device_clock_source"] == "fabric"
+    assert fpga["device_clock_rate"] == 122.88e6
+    assert fpga["link_clock_source"] == "device_clock"
+    assert fpga["out_clk_select"] == "XCVR_REFCLK"
+    # The transceiver still makes the lane rate from the reference
+    vco = 245.76e6 * fpga["n"] / fpga["m"]
+    if fpga["type"] == "cpll":
+        assert 2 * vco / fpga["d"] == 4915.2e6
+    else:
+        assert vco / fpga["clkout_rate"] * 2 / fpga["d"] == 4915.2e6
+
+
+def test_a_link_clock_from_the_clock_chip_frees_the_reference():
+    config = adrv9009_tx("external", "device_clock").solve(TWICE)
+    assert rates(config)["zcu102_ADRV9009_TX_ref_clk"] == 245.76e6
+    assert rates(config)["zcu102_ADRV9009_TX_device_clk"] == 122.88e6
+    fpga = config["fpga_ADRV9009_TX"]
+    assert fpga["device_clock_source"] == "external"
+    assert fpga["link_clock_source"] == "device_clock"
+
+
+@pytest.mark.parametrize("source", ["external", "fabric"])
+def test_the_output_clock_as_link_clock_ties_the_reference(source):
+    # The ADRV9025 design: the clock generator makes the device clock only
+    system = adrv9009_tx(source, "out_clk")
+    with pytest.raises(Exception, match="No solution|breaks"):
+        system.solve(TWICE)
+    config = adrv9009_tx(source, "out_clk").solve()
+    assert rates(config)["zcu102_ADRV9009_TX_ref_clk"] == 122.88e6
+    assert "link_clock_source" not in config["fpga_ADRV9009_TX"]
+
+
+def test_the_reference_constraint_is_another_rule():
+    system = adrv9009_tx("fabric")
+    system.fpga.ref_clock_constraint = "CORE_CLOCK"
+    assert rates(system.solve())["zcu102_ADRV9009_TX_ref_clk"] == 122.88e6
+
+
+def test_the_output_clock_select_is_reported_and_not_solved_for():
+    # 245.76 MHz is no link clock, and of the selects none is in use
+    system = adrv9009_tx("fabric")
+    system.fpga.out_clk_select = ["XCVR_PROGDIV_CLK", "XCVR_REFCLK"]
+    fpga = system.solve(TWICE)["fpga_ADRV9009_TX"]
+    assert fpga["out_clk_select"] == "XCVR_REFCLK"
+    assert "progdiv" not in fpga
+    system = adrv9009_tx("fabric")
+    system.fpga.out_clk_select = "XCVR_PROGDIV_CLK"
+    fpga = system.solve(TWICE)["fpga_ADRV9009_TX"]
+    assert fpga["out_clk_select"] == "XCVR_PROGDIV_CLK"
+    assert "progdiv" not in fpga
+
+
+def test_the_clock_generator_makes_two_rates_behind_a_gearbox():
+    # F = 8: link clock 245.76 MHz and half of it for the transport layer
+    system = adrv9009_rx("fabric")
+    config = system.solve()
+    assert config["fpga_ADRV9009_RX"]["device_clock_rate"] == 122.88e6
+    system = adrv9009_rx("external")
+    system.fpga.link_clock_source = "device_clock"
+    with pytest.raises(ValueError, match="gearbox.*fabric"):
+        system.solve()
+
+
+def test_two_clocks_that_come_from_each_other_are_refused():
+    system = adrv9009_tx("link_clock", "device_clock")
+    with pytest.raises(ValueError, match="have no source"):
+        system.solve()
+
+
+def test_the_link_clock_of_one_link_of_two():
+    # The converters both have a link clock of 250 MHz
+    system = daq2()
+    adc, dac = system.converter
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.fpga.out_clk_select = {adc: "XCVR_REFCLK", dac: "XCVR_REFCLK"}
+    system.fpga.device_clock_source = {adc: "fabric"}
+    config = system.solve({"AD9680_fpga_ref_clk": 500e6})
+    assert rates(config)["zcu102_AD9680_ref_clk"] == 500e6
+    assert rates(config)["zcu102_AD9144_ref_clk"] == 250e6
+    assert "zcu102_AD9680_device_clk" not in rates(config)
+    assert rates(config)["zcu102_AD9144_device_clk"] == 250e6
+    assert config["fpga_AD9680"]["link_clock_source"] == "device_clock"
+    assert "link_clock_source" not in config["fpga_AD9144"]
+
+
+def test_a_changed_link_clock_builds_the_model_again():
+    system = adrv9009_tx("fabric")
+    same = {"ADRV9009_TX_fpga_ref_clk": 122.88e6}
+    assert "link_clock_source" in system.solve(same)["fpga_ADRV9009_TX"]
+    system.fpga.link_clock_source = "out_clk"
+    assert "link_clock_source" not in system.solve()["fpga_ADRV9009_TX"]
+
+
+def test_the_checks_know_where_the_link_clock_comes_from():
+    system = adrv9009_tx("external", "device_clock")
+    config = system.solve(TWICE)
+    assert check_fpga_reference_rule(system, config) == []
+    assert check_fpga_device_clock(system, config) == []
+    # The same numbers with the output clock as link clock
+    other = copy.deepcopy(config)
+    del other["fpga_ADRV9009_TX"]["link_clock_source"]
+    (violation,) = check_fpga_reference_rule(system, other)
+    assert violation.expected == 122.88e6
+    # A device clock that is not the link clock, for a transport layer that
+    # takes eight bytes per clock
+    other = copy.deepcopy(config)
+    output = other["clock"]["output_clocks"]["zcu102_ADRV9009_TX_device_clk"]
+    output["rate"] = 61.44e6
+    fpga = other["fpga_ADRV9009_TX"]
+    fpga["transport_samples_per_clock"] *= 2
+    (violation,) = check_fpga_device_clock(system, other)
+    assert "link clock" in str(violation)
+    # A clock generator makes both
+    fpga.update(device_clock_source="fabric", device_clock_rate=61.44e6)
+    assert check_fpga_device_clock(system, other) == []
+    fpga["device_clock_rate"] = 122.88e6
+    assert len(check_fpga_device_clock(system, other)) == 1
+
+
 # -- the consumers ----------------------------------------------------------
 
 
-@pytest.mark.drawing
-@pytest.mark.parametrize("source", ["external", "link_clock", "ref_clock"])
-def test_a_system_is_drawn_with_the_source(source, monkeypatch):
+def spy_on_connections(monkeypatch):
+    """Record (from, rate) of what is connected to each node by name."""
     drawn = {}
     add_connection = Node.add_connection
 
@@ -326,6 +530,36 @@ def test_a_system_is_drawn_with_the_source(source, monkeypatch):
         return add_connection(self, connection)
 
     monkeypatch.setattr(Node, "add_connection", spy)
+    return drawn
+
+
+@pytest.mark.drawing
+@pytest.mark.parametrize("select", ["XCVR_REFCLK", "XCVR_PROGDIV_CLK"])
+@pytest.mark.parametrize(
+    "source, name",
+    [
+        ("fabric", "Clock-Generator"),
+        ("external", "AD9528"),
+    ],
+)
+def test_the_link_layer_is_drawn_on_its_clock(
+    source, name, select, monkeypatch
+):
+    drawn = spy_on_connections(monkeypatch)
+    system = adrv9009_tx(source, "device_clock")
+    system.fpga.out_clk_select = select
+    assert system.draw(system.solve())
+    # Its link clock and its device clock
+    assert drawn["JESD204-Link-IP"].count((name, 122.88e6)) == 2
+    assert (name, 122.88e6) in drawn["JESD204-Transport-IP"]
+    for into in ("JESD204-Link-IP", "JESD204-Transport-IP"):
+        assert "OUTCLKSEL-Mux" not in [item[0] for item in drawn[into]]
+
+
+@pytest.mark.drawing
+@pytest.mark.parametrize("source", ["external", "link_clock", "ref_clock"])
+def test_a_system_is_drawn_with_the_source(source, monkeypatch):
+    drawn = spy_on_connections(monkeypatch)
     system = ad9680(source)
     assert system.draw(system.solve())
     ((made_by, rate),) = [

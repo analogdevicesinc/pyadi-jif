@@ -406,7 +406,9 @@ def check_fpga_reference_rule(
     link clock, ``CORE_CLOCK_DIV2``: half of it) and the reported
     ``out_clk_select`` (``XCVR_REFCLK``: reference == link clock,
     ``XCVR_REFCLK_DIV2``: reference == 2 * link clock, ``XCVR_PROGDIV_CLK``:
-    no relation).
+    no relation). The select only holds for a link whose link clock is the
+    output clock of the transceiver, not for one with ``link_clock_source``
+    ``device_clock``.
 
     Args:
         system: Solved system.
@@ -447,6 +449,8 @@ def check_fpga_reference_rule(
                 "reference == link clock / 2"
             )
         select = fpga_cfg.get("out_clk_select")
+        if fpga_cfg.get("link_clock_source") == "device_clock":
+            select = None
         if select == "XCVR_REFCLK":
             rules.setdefault(link_clock, []).append(
                 "out_clk_select XCVR_REFCLK: reference == link clock"
@@ -471,7 +475,10 @@ def check_fpga_device_clock(system: "systemc", config: Dict) -> List[Violation]:
     layer takes per clock. The clock that is there has to have that rate:
     the output of the clock chip (``external``), the link clock
     (``link_clock``), which is lane rate / 40 or lane rate / 66, or the
-    transceiver reference (``ref_clock``).
+    transceiver reference (``ref_clock``). Of a clock generator in the
+    ``fabric`` only the rate it should make is known, and nothing of how it
+    does. Where the link clock comes from the same source, that has to have
+    the rate of the link clock too, unless it is such a generator.
 
     Args:
         system: Solved system.
@@ -509,6 +516,12 @@ def check_fpga_device_clock(system: "systemc", config: Dict) -> List[Violation]:
             actual = _link_clock(jesd_cfg)
         why = f"device clock of {name} from {source}"
         found = {why: (clock, actual)}
+        same = fpga_cfg.get("link_clock_source") == "device_clock"
+        if same and source != "fabric":
+            found[f"device clock of {name} as its link clock"] = (
+                f"link clock of {name}",
+                _link_clock(jesd_cfg),
+            )
         if "device_clock_rate" in fpga_cfg:
             found[f"device_clock_rate reported for {name}"] = (
                 f"device clock of {name}",

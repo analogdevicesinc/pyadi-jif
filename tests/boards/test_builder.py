@@ -14,6 +14,7 @@ from adijif.boards import registry, roles
 from adijif.boards.reference import chip_kind, gaps, iter_values, stale
 from adijif.boards.types import (
     DEVICE_CLOCKS,
+    LINK_CLOCKS,
     ClockNode,
     ConverterSlot,
     Deviation,
@@ -1770,6 +1771,65 @@ def test_how_a_device_clock_is_made_has_nothing_to_be_compared_with():
         "outputs.rx_out_clk.divider",
         "outputs.rx_out_clk.parent",
     }
+
+
+def test_clock_generators_leave_the_transceiver_reference_free():
+    preset = synthetic.PRESETS["bench_trx_clkgen"]
+    assert preset.status == "ready"
+    system = boards.build_preset(preset)
+    adc, dac = system.converter.adc, system.converter.dac
+    assert system.fpga.device_clock_source == {adc: ["fabric"], dac: ["fabric"]}
+    assert system.fpga.link_clock_source is None
+    assert not any("device_clk" in name for name in system.board.clocks)
+    solution = boards.solve_preset(preset)
+    report = solution.report
+    for name in ("rx", "tx"):
+        row = report.row(f"outputs.axi_{name}_clkgen.{name}.fpga-link.rate_hz")
+        assert (row.actual, row.verdict) == (122.88e6, "match")
+        row = report.row(f"{name}.out_clk")
+        assert (row.actual, row.verdict) == ("XCVR_REFCLK", "match")
+    with pytest.raises(boards.ReferenceMismatch, match="axi_rx_clkgen"):
+        boards.solve_preset(synthetic.bench_trx_clkgen(61.44e6))
+
+
+def test_a_board_whose_link_clock_is_the_output_clock_has_no_such_freedom():
+    preset = synthetic.bench_trx_clkgen(link_clock="out_clk")
+    system = boards.build_preset(preset)
+    adc, dac = system.converter.adc, system.converter.dac
+    assert system.fpga.link_clock_source == {adc: "out_clk", dac: "out_clk"}
+    with pytest.raises(Exception, match="no solution|breaks"):
+        boards.solve_preset(preset)
+
+
+@pytest.mark.parametrize("name", ["fmcomms8", "adrv9009", "adrv9025"])
+def test_where_the_links_of_the_transceiver_boards_get_their_clocks(name):
+    # fmcomms8_bd.tcl:207,219,259 gives ad_xcvrcon the clocks of the clock
+    # chip, adrv9009_bd.tcl:263 those of clock generators, both as the link
+    # clock. adrv9026_bd.tcl:317,326,338 gives it a device clock only.
+    variant = {"adrv9025": "nls"}.get(name, "default")
+    design = boards.get_preset(name, "zcu102", variant).design
+    found = {
+        link.name: (link.device_clock, link.link_clock) for link in design.links
+    }
+    expected = {
+        "fmcomms8": dict.fromkeys(
+            ("rx", "orx", "tx"), ("external", "device_clock")
+        ),
+        "adrv9009": dict.fromkeys(("rx", "orx", "tx"), ("fabric", None)),
+        "adrv9025": {
+            "rx": ("fabric", "out_clk"),
+            "orx": ("external", "out_clk"),
+            "tx": ("external", "out_clk"),
+        },
+    }
+    assert found == expected[name]
+
+
+def test_an_unknown_link_clock_is_refused_with_the_choices():
+    link = boards.get_preset("daq2", "zcu102").design.links[0]
+    with pytest.raises(ValueError, match="'fabric'. Choices: out_clk"):
+        dataclasses.replace(link, link_clock="fabric")
+    assert LINK_CLOCKS == tuple(xilinx._link_clock_source_options)
 
 
 def test_an_unknown_device_clock_is_refused_with_the_choices():

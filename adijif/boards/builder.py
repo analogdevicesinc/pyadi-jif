@@ -1183,15 +1183,13 @@ def build_preset(
         _set(system.clock, attr, value, "clock")
     if design.configure is not None:
         design.configure(system, preset)
-    device_clocks = {link.name: link.device_clock for link in design.links}
-    if set(device_clocks.values()) - {"external"}:
-        _select_per_link(
-            system,
-            bindings,
-            "device_clock_source",
-            "device_clock",
-            device_clocks,
-        )
+    for attr, key, default in (
+        ("device_clock_source", "device_clock", "external"),
+        ("link_clock_source", "link_clock", None),
+    ):
+        sources = {link.name: getattr(link, key) for link in design.links}
+        if set(sources.values()) != {default}:
+            _select_per_link(system, bindings, attr, key, sources)
     for deviation in design.deviations:
         if _is_jesd_key(deviation.key):
             continue

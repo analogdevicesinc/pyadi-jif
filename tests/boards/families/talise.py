@@ -117,6 +117,37 @@ def check_the_ad9528_channels():
         assert tuple(link.name for link in reference.links) == names
 
 
+def check_the_clock_generators_in_the_fabric():
+    # One per link, at lane rate / 40: 9830.4 Mbps of RX on zcu102 is
+    # 245.76 MHz, the other links have half its lane rate, and zc706 has
+    # half of zcu102
+    for boot_dir, names in _AD9528.items():
+        reference = _reference(boot_dir)
+        assert reference.model_only == ()
+        made = {
+            out.label: (out.roles, out.rate_hz.value / 1e3)
+            for out in reference.outputs
+            if out.chip == "fpga"
+        }
+        full = 245760.0 if "zcu102" in boot_dir else 122880.0
+        generator = {
+            "rx": ("axi_adrv9009_rx_clkgen", full),
+            "orx": ("axi_adrv9009_rx_os_clkgen", full / 2),
+            "tx": ("axi_adrv9009_tx_clkgen", full / 2),
+        }
+        assert made == {
+            generator[name][0]: ((f"{name}.fpga-link",), generator[name][1])
+            for name in names
+        }
+
+
+def check_no_entry_waits_for_the_transceiver_reference():
+    # Twice the link clock on TX and ORX, which get it on another path
+    for boot_dir in (*_AD9528, *_ON_HMC7044):
+        preset = boards.from_kuiper(boot_dir)
+        assert not any("XCVR_REFCLK" in text for text in preset.blockers)
+
+
 def check_no_entry_waits_for_the_sysref_generator():
     # 1228.8 MHz / 3.84 MHz is 320 on zc706, more than a channel divider
     # has. The generator of the AD9528 makes it, and a system uses that.

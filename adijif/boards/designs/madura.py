@@ -16,6 +16,11 @@ An AD9528 with a 122.88 MHz VCXO makes the clocks:
 - CORE_CLK, 245.76 MHz: the input of one clock generator per link in the
   FPGA, which makes the device clock of that link;
 - one SYSREF for the transceiver and one for the FPGA.
+
+The link clock of a link is the output clock of the transceiver, not that of
+the clock generator (``projects/adrv9026/common/adrv9026_bd.tcl:314-340`` at
+HDL 4840c81f2: ``ad_xcvrcon`` gets a device clock and no link clock), so the
+output clock select ties the transceiver reference to it.
 """
 
 from adijif.boards.registry import register
@@ -81,8 +86,9 @@ def _variant(
     }
     if emb:
         params["multiblocks_in_emb"] = emb
-    # CORE_CLK serves the links whose clock generator divides by one. A link
-    # with 8 octets per frame in 8B10B has half of it, made in the FPGA.
+    # CORE_CLK serves the links whose clock generator divides by one: their
+    # device clock is that of the clock chip. A link with 8 octets per frame
+    # in 8B10B has half of it, which only the clock generator makes.
     halved = {
         link
         for link, values in links.items()
@@ -110,6 +116,8 @@ def _variant(
                 N=16,
                 CS=0,
                 out_clk="XCVR_REFCLK",
+                device_clock="fabric" if link in halved else "external",
+                link_clock="out_clk",
                 **{key: item for key, item in values.items() if key != "E"},
             )
             for link, values in links.items()

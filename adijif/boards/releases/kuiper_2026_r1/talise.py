@@ -39,13 +39,12 @@ registry cannot find by itself. Each was seen in a solve of what adijif can
 build of an entry today: one ADRV9009 with its main receiver and its
 transmitter, ``adrv9009_rx`` and ``adrv9009_tx`` in place of the ADRV9008,
 ``adrv9009_rx`` in place of the observation receiver, and zcu102 in place of
-the carrier of the module. With the output clock select of the transceiver
-left open and the filters left out, these solve to the clocks, rates and
-framing below, the other HMC7044 of the module included. The observation
-link of the zc706 trees is the exception: the receive model refuses its lane
-rate. Nothing stands in for the Arria 10, so a solve has not shown what its
-model has to do. When the model changes, test the reasons again and remove
-what no longer holds.
+the carrier of the module. With the filters left out, these solve to the
+clocks, rates and framing below, the other HMC7044 of the module included.
+The observation link of the zc706 trees is the exception: the receive model
+refuses its lane rate. Nothing stands in for the Arria 10, so a solve has not
+shown what its model has to do. When the model changes, test the reasons
+again and remove what no longer holds.
 
 Kuiper calls the Arria 10 SoC development kit ``socdk`` and the
 ADRV2CRR-FMC carrier ``adrv9009zu11eg_adrv2crr``; adijif names them
@@ -541,6 +540,16 @@ def _sysref_conflicts(
     )
 
 
+_IN_THE_HDL = {"rx": "rx", "orx": "rx_os", "tx": "tx"}
+"""Name of each link in the HDL project."""
+
+_CORE_CLOCK = {
+    "rx": f"{_JESD_RX}:135-143,854-856",
+    "tx": f"{_JESD_TX}:107-115,615-617",
+}
+"""Where the drivers of the link cores set the device clock."""
+
+
 def _ad9528_reference(
     dts: str,
     base: str,
@@ -634,9 +643,22 @@ def _ad9528_reference(
             clock_out("FMC_CLK", 1, together("fpga-ref"), 82),
             sysref_out("DEV_SYSREF", 12, together("sysref")),
             sysref_out("FMC_SYSREF", 3, together("fpga-sysref")),
+            *(
+                RefOut(
+                    f"axi_adrv9009_{_IN_THE_HDL[link.name]}_clkgen",
+                    None,
+                    (f"{link.name}.fpga-link",),
+                    Val(
+                        _exact(int(link.lane_rate_hz.value), 40),
+                        "runtime",
+                        cite=f"{core} (link clock, lane rate / 40)",
+                    ),
+                    chip="fpga",
+                )
+                for link, _ in links
+                for core in [_CORE_CLOCK["tx" if link.name == "tx" else "rx"]]
+            ),
         ),
-        # The clock generators in the fabric make the link clocks
-        model_only=together("fpga-link"),
         board_only=("FMC_SYSREF",),
         conflicts=tuple(conflicts),
         evidence=(
@@ -1462,13 +1484,6 @@ _NO_PART = (
 # --- Entries
 
 _GAPS: dict[str, str] = {
-    "reference-is-not-the-link-clock": (
-        "The FPGA model takes the output clock select XCVR_REFCLK to mean"
-        " that the transceiver reference is the link clock, lane rate / 40."
-        " The transmit and observation links of this board have twice that"
-        " as their reference and get the link clock on another path, so the"
-        " model finds no solution for them"
-    ),
     "observation-lane-rate": (
         "The receive model of the ADRV9009, the closest adijif has to the"
         " observation receiver, refuses lane rates below 3686.4 Mbps. The"
@@ -1547,7 +1562,6 @@ def _module_entry(
         boot_dir,
         "adrv9009zu11eg" if chips == 2 else "adrv9009zu11eg_fmcomms8",
         variant,
-        "reference-is-not-the-link-clock",
         "filters-not-in-the-solution",
         kuiper_carrier="adrv9009zu11eg_adrv2crr",
         reference=_module(
@@ -1569,7 +1583,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9009",
         "adrv9009",
         "default",
-        "reference-is-not-the-link-clock",
         "filters-not-in-the-solution",
         reference=_adrv9009_zcu102(),
     ),
@@ -1580,7 +1593,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-adrv9009",
         "adrv9009",
         "default",
-        "reference-is-not-the-link-clock",
         "observation-lane-rate",
         "filters-not-in-the-solution",
         reference=_adrv9009_zc706(),
@@ -1612,7 +1624,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9008-1-2/zynqmp-zcu102-rev10-adrv9008-2",
         "adrv9008_2",
         "default",
-        "reference-is-not-the-link-clock",
         "filters-not-in-the-solution",
         reference=_adrv9008_2("zcu102"),
     ),
@@ -1623,7 +1634,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-adrv9008-1-2/zynq-zc706-adv7511-adrv9008-2",
         "adrv9008_2",
         "default",
-        "reference-is-not-the-link-clock",
         "observation-lane-rate",
         "filters-not-in-the-solution",
         reference=_adrv9008_2("zc706"),
@@ -1635,7 +1645,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9009-fmcomms8",
         "fmcomms8",
         "default",
-        "reference-is-not-the-link-clock",
         "filters-not-in-the-solution",
         reference=_fmcomms8_zcu102(),
     ),

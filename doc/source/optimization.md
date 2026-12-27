@@ -152,7 +152,8 @@ add an expression to `sys.model` using the solver's native API.
 - **Every solve is checked.** After the solver returns, the rates in the
   result are compared with your constraints, with the clock chip's own
   arithmetic, and with the FPGA reference rules (`ref_clock_constraint` and
-  the reported `out_clk_select`). A result that breaks one of them raises
+  the reported `out_clk_select`, where the link clock is the output clock of
+  the transceiver). A result that breaks one of them raises
   `adijif.SolutionVerificationError`, which names the clock, the expected
   rate and the returned rate. Its `violations` attribute holds one
   `adijif.sys.Violation` per broken rule, with the fields `clock`,

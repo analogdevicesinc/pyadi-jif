@@ -53,6 +53,8 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
     - *external*: Get clock from external clock chip
     - *link_clock*: Use **link clock** which is derived from the **PHY** layer
     - *ref_clock*: Use **ref clock** which drives the **PHY** layer
+    - *fabric*: Use a clock generator (MMCM) in the FPGA
+- **link_clock_source**: Control the source of the **link clock**, for every link or per link. See [Link Clock Source](#link-clock-source)
 
 By default **adijif** will try to determine valid PLL settings and necessary muxing settings to meet the **link clock** and **ref clock** requirements. The **device clock source** can also be automatically be determined by the solver.
 
@@ -131,7 +133,7 @@ sys.solve()
 
 The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names. How strictly the keys are checked depends on the setting:
 
-- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1** and **qpll_clkout_rate**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
+- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1** and **qpll_clkout_rate**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
 - **out_clk_select** needs an entry for every link, and a key that is not a converter object is an error. A converter object that is not a link of the system is ignored.
 - **requires_separate_link_layer_out_clock**: the keys are not checked.
 
@@ -145,14 +147,55 @@ SYSREF topology, ADF4030 example, and BSYNC reference usage are covered in
 (device-clock-source)=
 ## Device Clock Source
 
-The main variation in the clock architecture is the source of the **device clock**. This can change due to availability of external clocks, subclass 1 requirements, and simplicity of the design. The **device clock** can be derived from the **ref clock**, **link clock**, or an external clock source. The default behavior is to use the **external** source as the **device clock** because it arguable provides the most flexibility and simplified in FPGA clock generation. However, this can be changed by setting the *device_clock_source* property in the FPGA object. It takes one source, a list of sources for the solver to choose from, or a dict keyed by converter object as described above, in which a link that is left out has *external*.
+The main variation in the clock architecture is the source of the **device clock**. This can change due to availability of external clocks, subclass 1 requirements, and simplicity of the design. The **device clock** can be derived from the **ref clock**, **link clock**, a clock generator in the FPGA, or an external clock source. The default behavior is to use the **external** source as the **device clock** because it arguable provides the most flexibility and simplified in FPGA clock generation. However, this can be changed by setting the *device_clock_source* property in the FPGA object. It takes one source, a list of sources for the solver to choose from, or a dict keyed by converter object as described above, in which a link that is left out has *external*.
 
-The system asks the clock chip for a device clock (`<converter>_fpga_device_clk`) only for the links that have *external* among their sources. The other two sources are clocks the FPGA has already, and each comes with a condition:
+The system asks the clock chip for a device clock (`<converter>_fpga_device_clk`) only for the links that have *external* among their sources. The other sources are in the FPGA, and each comes with a condition:
 
 - *link_clock*: the device clock must have the rate of the link clock. With the **Gearbox** it doesn't, and the system refuses the setting.
 - *ref_clock*: the **ref clock** must have the rate of the **device clock**.
+- *fabric*: a clock generator, such as the `axi_clkgen` of the ADI HDL designs, makes the **device clock** from another clock. It can't be one source of a list. adijif reports the rate the generator has to make and doesn't check that it can: the input clock, the VCO range, the multiplier and dividers, and the jitter of the MMCM aren't modelled.
 
 The solved FPGA configuration of a link has the source as `device_clock_source`. Where that isn't *external*, no clock chip output shows the rate, so the configuration has it as `device_clock_rate`.
+
+(link-clock-source)=
+### Link Clock Source
+
+The **link clock** runs the input of the link layer and the user side of the transceivers. `link_clock_source` says where it comes from, and with that whether **out_clk_select** ties the **ref clock** to it:
+
+- *out_clk*: the output clock of the transceiver, {RX/TX}OUTCLK. *XCVR_REFCLK* then needs a **ref clock** at the rate of the **link clock**, and *XCVR_REFCLK_DIV2* one at twice that rate.
+- *device_clock*: the source of the **device clock**. The output clock of the transceiver is unused, so **out_clk_select** is reported and says nothing about the **ref clock**. The solver doesn't choose between several selects, and no `progdiv` is reported. The **link clock** and the **device clock** are then one clock, so a link with the **Gearbox** is refused. A clock generator (*fabric*) is the exception, because it has an output for each.
+- `None`, the default: *device_clock* for a link whose **device clock** comes from the *fabric*, and *out_clk* for the others.
+
+In an ADI HDL design, look at the `ad_xcvrcon` call of the link. If it's given a link clock, the source is *device_clock*. If the link clock is left empty, it's *out_clk*, also when a clock generator makes the device clock:
+
+| HDL project | Link clock | Device clock | Settings |
+| --- | --- | --- | --- |
+| `adrv9009` | clock generator | the same clock | `device_clock_source = "fabric"` |
+| `fmcomms8`, `adrv9009zu11eg` | clock chip | the same clock | `link_clock_source = "device_clock"` |
+| `adrv9026` | transceiver | clock generator | `device_clock_source = "fabric"`, `link_clock_source = "out_clk"` |
+
+**ref_clock_constraint** is a separate rule and holds with every source. Its default, *CORE_CLOCK*, still makes the **ref clock** the **link clock**, so a **ref clock** at another rate needs *Unconstrained*. This is the transmit link of the ADRV9009 on the ZCU102, with a **ref clock** of twice the **link clock**:
+
+```{exec_code}
+:caption_output: "System output"
+import adijif
+
+sys = adijif.system("adrv9009_tx", "ad9528", "xilinx", 122.88e6)
+sys.converter.sample_clock = 245.76e6
+sys.converter.set_quick_configuration_mode("7", "jesd204b")
+
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.out_clk_select = "XCVR_REFCLK"
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.fpga.device_clock_source = "fabric"
+
+cfg = sys.solve({"ADRV9009_TX_fpga_ref_clk": 245.76e6})
+print("link clock  ", cfg["jesd_ADRV9009_TX"]["bit_clock"] / 40)
+print("device clock", cfg["fpga_ADRV9009_TX"]["device_clock_rate"])
+print("ref clock   ", cfg["clock"]["output_clocks"]["zcu102_ADRV9009_TX_ref_clk"]["rate"])
+```
+
+### Topologies
 
 Topologically the different configurations look like this:
 

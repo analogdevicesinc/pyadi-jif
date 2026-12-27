@@ -52,7 +52,10 @@ class xilinx(xilinx_bf, xilinx_draw):
 
     ``device_clock_source`` says where the device clock of each link comes
     from: the clock chip ("external"), which a link left out of a dict has
-    as well, the link clock or the transceiver reference.
+    as well, the link clock, the transceiver reference or a clock generator
+    in the FPGA fabric ("fabric"). ``link_clock_source`` says whether the
+    link clock is the output clock of the transceiver or comes from the
+    source of the device clock.
 
     The settings are read when a system builds its solver model. A system
     that is solved again after one of them changed builds the model again,
@@ -287,6 +290,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "sys_clk_select": None,
         "qpll_clkout_rate": None,
         "device_clock_source": ["external"],
+        "link_clock_source": None,
     }
     """ Settings that take a {converter: value} dict in which a link may be
         left out, each with the value such a link gets: the one the setting
@@ -322,6 +326,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "ref_clock_constraint",
         "out_clk_select",
         "device_clock_source",
+        "link_clock_source",
         "device_clock_and_ref_clock_relation",
         "requires_separate_link_layer_out_clock",
         "request_device_clock",
@@ -413,8 +418,16 @@ class xilinx(xilinx_bf, xilinx_draw):
     requires_core_clock_from_device_clock = False
     """Require generation of separate core clock (LR/40 or LR/66)"""
 
-    _device_clock_source_options = ["external", "link_clock", "ref_clock"]
+    _device_clock_source_options = [
+        "external",
+        "link_clock",
+        "ref_clock",
+        "fabric",
+    ]
     _device_clock_source = ["external"]
+
+    _link_clock_source_options = ["out_clk", "device_clock"]
+    _link_clock_source = None
 
     configs = []  # type: ignore
     _transceiver_models = {}  # type: ignore
@@ -433,13 +446,20 @@ class xilinx(xilinx_bf, xilinx_draw):
           same rate, that is without a gearbox in the link layer.
         - "ref_clock": the transceiver reference, which then has to run at
           the rate of the device clock.
+        - "fabric": a clock generator (MMCM) in the FPGA, such as the
+          axi_clkgen of the ADI HDL designs. It makes the rate the link
+          needs. The input of the generator, its VCO and its dividers are
+          not modelled: whether it can make the rate is not checked. The
+          generator makes the link clock as well, unless
+          ``link_clock_source`` says otherwise.
 
         The setting takes one name, a list of names for the solver to
         choose from, or a dict {converter: name or list} keyed by the
         converter object of the link (``sys.converter``, or
         ``sys.converter.adc`` for a part with several links). A link left
         out of a dict has "external", and a key that is not a link of the
-        system is an error.
+        system is an error. "fabric" cannot be one name of several: a
+        design has the generator or it has not.
 
         A system asks the clock chip for a device clock only for the links
         that have "external" among their sources. The solved configuration
@@ -458,8 +478,9 @@ class xilinx(xilinx_bf, xilinx_draw):
     ) -> None:
         """Set the source of the device clock of each link.
 
-        Valid options are: "external", "link_clock", "ref_clock". See the
-        getter for what they mean and for the forms the value can take.
+        Valid options are: "external", "link_clock", "ref_clock", "fabric".
+        See the getter for what they mean and for the forms the value can
+        take.
 
         Args:
             value (str, List[str], dict): Device clock source.
@@ -500,6 +521,12 @@ class xilinx(xilinx_bf, xilinx_draw):
                     f"Invalid device clock source {item}, "
                     + f"options are {self._device_clock_source_options}"
                 )
+        if "fabric" in names and set(names) != {"fabric"}:
+            raise Exception(
+                f"Invalid device clock source {names}: a link with a clock "
+                + "generator in the fabric has no other source to choose. "
+                + "Give 'fabric' alone"
+            )
         return names
 
     def _takes_device_clock(self, converter: conv) -> bool:
@@ -514,6 +541,91 @@ class xilinx(xilinx_bf, xilinx_draw):
         return "external" in self._get_for_converter(
             "device_clock_source", converter
         )
+
+    @property
+    def link_clock_source(
+        self,
+    ) -> Union[None, str, Dict[conv, Optional[str]]]:
+        """Get the source of the link clock of each link.
+
+        The link clock runs the input of the link layer and the user side
+        of the transceivers, at lane rate / 40 (JESD204B) or lane rate / 66
+        (JESD204C). It can come from:
+
+        - "out_clk": the output clock of the transceiver (RXOUTCLK or
+          TXOUTCLK), which ``out_clk_select`` makes from the reference or
+          from the transceiver PLL. XCVR_REFCLK then needs a reference at
+          the rate of the link clock, XCVR_REFCLK_DIV2 one of twice that.
+        - "device_clock": the source of the device clock. Nothing runs from
+          the output clock of the transceiver, so ``out_clk_select`` says
+          nothing about the reference; it is reported and not solved for.
+          The two clocks then have one rate, and there can be no gearbox.
+          A clock generator in the fabric makes one output for each, so
+          with "fabric" they can differ.
+        - None (default): "device_clock" for a link whose
+          ``device_clock_source`` is "fabric", "out_clk" for the others.
+
+        In the ADI HDL designs this is the ``link_clk`` argument of
+        ``ad_xcvrcon``: "out_clk" when it is left empty, as it is for the
+        ADRV9025, whose clock generators make the device clock only.
+
+        ``ref_clock_constraint`` is another rule and holds with either: it
+        has to be "Unconstrained" for a reference that is not the link
+        clock.
+
+        The setting takes one name for every link, or a dict
+        {converter: name} like ``device_clock_source``. A link left out of
+        a dict has the default. The solved configuration of a link has
+        ``link_clock_source`` when it is "device_clock".
+
+        Returns:
+            None, str, dict: Link clock source, in the form it was set.
+        """
+        return self._link_clock_source
+
+    @link_clock_source.setter
+    def link_clock_source(
+        self, value: Union[None, str, Dict[conv, Optional[str]]]
+    ) -> None:
+        """Set the source of the link clock of each link.
+
+        Valid options are: "out_clk", "device_clock" and None. See the
+        getter for what they mean and for the forms the value can take.
+
+        Args:
+            value (None, str, dict): Link clock source.
+
+        Raises:
+            ValueError: Invalid link_clock_source.
+        """
+        given = value
+        if isinstance(value, dict):
+            self._check_converter_keys("link_clock_source", value)
+            given = value = dict(value)
+        for item in given.values() if isinstance(given, dict) else [given]:
+            if item is not None and item not in self._link_clock_source_options:
+                raise ValueError(
+                    f"Invalid link_clock_source {item!r}, options are "
+                    + f"{self._link_clock_source_options} and None"
+                )
+        self._link_clock_source = value
+
+    def _get_link_clock_source(self, converter: conv) -> str:
+        """Get the source of the link clock of one link.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            str: "out_clk" or "device_clock".
+        """
+        source = self._get_for_converter("link_clock_source", converter)
+        if source is None:
+            fabric = "fabric" in self._get_for_converter(
+                "device_clock_source", converter
+            )
+            source = "device_clock" if fabric else "out_clk"
+        return source
 
     @property
     def ref_clock_constraint(self) -> str:
@@ -1311,7 +1423,13 @@ class xilinx(xilinx_bf, xilinx_draw):
                 pll_config["out_clk_select"]
             ]
 
-            if pll_config["out_clk_select"] == "XCVR_PROGDIV_CLK":
+            from_device_clock = (
+                self._get_link_clock_source(converter) == "device_clock"
+            )
+            if (
+                pll_config["out_clk_select"] == "XCVR_PROGDIV_CLK"
+                and not from_device_clock
+            ):
                 progdiv = self._get_val(
                     config[converter.name + "_progdiv_times2"]
                 )
@@ -1350,6 +1468,8 @@ class xilinx(xilinx_bf, xilinx_draw):
                 pll_config["device_clock_rate"] = self._get_link_layer_output(
                     converter
                 )[0]
+            if from_device_clock:
+                pll_config["link_clock_source"] = "device_clock"
             pll_config["transport_samples_per_clock"] = self._sps[
                 converter.name
             ]
@@ -1492,6 +1612,37 @@ class xilinx(xilinx_bf, xilinx_draw):
         )
         return rate, converter.sample_clock / rate, True
 
+    def _check_link_clock_from_device_clock(
+        self, converter: conv, sources: List[str], use_gearbox: bool
+    ) -> None:
+        """Check a link whose link clock comes from the device clock source.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            sources (List[str]): Sources of its device clock.
+            use_gearbox (bool): The link layer changes the data width.
+
+        Raises:
+            ValueError: The device clock would come from the link clock and
+                the link clock from the device clock, or the two are one
+                clock and have different rates.
+        """
+        if "link_clock" in sources:
+            raise ValueError(
+                f"The clocks of {converter.name} have no source: "
+                "device_clock_source link_clock takes the device clock from "
+                "the link clock, and link_clock_source device_clock the "
+                "link clock from the device clock"
+            )
+        if use_gearbox and "fabric" not in sources:
+            raise ValueError(
+                f"link_clock_source device_clock for {converter.name} needs "
+                "a device clock at the rate of the link clock, and the "
+                "gearbox this framing needs makes them different. Only a "
+                "clock generator in the fabric (device_clock_source fabric) "
+                "makes both"
+            )
+
     def _set_link_layer_requirements(
         self,
         converter: conv,
@@ -1524,6 +1675,10 @@ class xilinx(xilinx_bf, xilinx_draw):
         clock increase), and set the lane rate based on the current converter
         JESD config.
 
+        A link whose link clock comes from the source of the device clock
+        leaves the XCVR output unused. There is then nothing to route, and
+        of several output clock selects the first is reported.
+
         Args:
             converter (conv): Converter object connected to FPGA
             fpga_ref (int or GKVariable): Reference clock generated for FPGA
@@ -1555,6 +1710,12 @@ class xilinx(xilinx_bf, xilinx_draw):
             out_clk_select_options.append(1)
         if "XCVR_PROGDIV_CLK" in out_clk_select:
             out_clk_select_options.append(2)
+
+        if self._get_link_clock_source(converter) == "device_clock":
+            config[converter.name + "_out_clk_select"] = out_clk_select_options[
+                0
+            ]
+            return config, link_layer_input_rate
 
         # Quick check for progdiv since it doesn't require the solver
         if "XCVR_PROGDIV_CLK" in out_clk_select and len(out_clk_select) == 1:
@@ -1739,6 +1900,10 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._use_gearbox[converter.name] = use_gearbox
 
         sources = self._get_for_converter("device_clock_source", converter)
+        if self._get_link_clock_source(converter) == "device_clock":
+            self._check_link_clock_from_device_clock(
+                converter, sources, use_gearbox
+            )
         if "external" in sources and link_out_ref is None:
             raise Exception(
                 f"The device clock of {converter.name} can come from the "

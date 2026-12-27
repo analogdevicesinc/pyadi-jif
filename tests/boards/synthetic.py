@@ -947,6 +947,66 @@ def bench_trx_inside(rate=122.88e6, **reference):
     return preset(spec, "zc706", reference=expected)
 
 
+def bench_trx_clkgen(rate=122.88e6, **clocks):
+    """The AD9528 bench with a clock generator in the FPGA for each link.
+
+    The transceivers run from 245.76 MHz, twice the link clock of 122.88 MHz
+    (4915.2 Mbps / 40), and have the reference as output clock. So it is on
+    the ADRV9009 boards. The clock chip makes no device clock.
+
+    Args:
+        rate: Rate the reference states for the output of the generators.
+        clocks: ``device_clock`` and ``link_clock`` of both links, where
+            they are not those of such a board.
+    """
+    clocks = {"device_clock": "fabric", **clocks}
+    (variant,) = BENCH_TRX.carriers["zc706"]
+    variant = dataclasses.replace(
+        variant,
+        links=tuple(
+            dataclasses.replace(link, out_clk="XCVR_REFCLK", **clocks)
+            for link in variant.links
+        ),
+        deviations=(
+            Deviation(
+                "fpga.ref_clock_constraint",
+                "Unconstrained",
+                "a clock generator in the fabric makes the link clocks",
+            ),
+        ),
+    )
+    spec = dataclasses.replace(
+        BENCH_TRX, name="bench_trx_clkgen", carriers={"zc706": (variant,)}
+    )
+    reference = dataclasses.replace(
+        BENCH_TRX_REFERENCE,
+        links=tuple(
+            dataclasses.replace(link, out_clk=val("XCVR_REFCLK"))
+            for link in BENCH_TRX_REFERENCE.links
+        ),
+        outputs=(
+            *(
+                _trx_out("FMC_CLK", 1, _TRX_SHARED[1], 245.76e6, 3)
+                if out.label == "FMC_CLK"
+                else out
+                for out in BENCH_TRX_REFERENCE.outputs
+            ),
+            *(
+                RefOut(
+                    f"axi_{name}_clkgen",
+                    None,
+                    (f"{name}.fpga-link",),
+                    val(rate, "runtime"),
+                    chip="fpga",
+                )
+                for name in ("rx", "tx")
+            ),
+        ),
+        model_only=(),
+    )
+    return preset(spec, "zc706", reference=reference)
+
+
 SYSREF_OF_A_CHANNEL = {
     "waived": {
         "outputs.DEV_SYSREF.rate_hz": (
@@ -967,6 +1027,7 @@ PRESETS = {
     "bench_trx_channels": bench_trx_channels(**SYSREF_OF_A_CHANNEL),
     "bench_trx_subclass0": bench_trx_subclass0(),
     "bench_trx_inside": bench_trx_inside(),
+    "bench_trx_clkgen": bench_trx_clkgen(),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
@@ -1029,6 +1090,13 @@ SPOT_CHECKS["bench_trx"]["clock.k"] = 8
 SPOT_CHECKS["bench_trx_inside"] = {
     **SPOT_CHECKS["bench_trx"],
     "fpga_adc.device_clock_rate": 122.88e6,
+}
+SPOT_CHECKS["bench_trx_clkgen"] = {
+    **SPOT_CHECKS["bench_trx"],
+    "clock.output_clocks.zc706_adc_ref_clk.rate": 245.76e6,
+    "clock.output_clocks.zc706_dac_ref_clk.rate": 245.76e6,
+    "fpga_adc.device_clock_rate": 122.88e6,
+    "fpga_dac.device_clock_rate": 122.88e6,
 }
 SPOT_CHECKS["bench_trx_60khz"] = {
     **SPOT_CHECKS["bench_trx"],

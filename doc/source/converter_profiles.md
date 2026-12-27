@@ -181,7 +181,7 @@ for combination in model.jesd_mode_combinations():
     print({link: (mode["M"], mode["L"]) for link, mode in combination.items()})
 ```
 
-Which of these an FPGA design supports is a separate question: the ADRV9371 reference design fixes `M` and `L` of each link when it is built. On a 7-series carrier such as the ZC706 that design clocks its link layers from clock generators, so set `system.fpga.ref_clock_constraint = "Unconstrained"` when solving a mode whose lane rate is not 40 times the 122.88 MHz reference clock.
+Which of these an FPGA design supports is a separate question: the ADRV9371 reference design fixes `M` and `L` of each link when it is built. On a 7-series carrier such as the ZC706 that design clocks its link layers from clock generators, so set `system.fpga.device_clock_source = "fabric"` and `system.fpga.ref_clock_constraint = "Unconstrained"` when solving a mode whose lane rate is not 40 times the 122.88 MHz reference clock.
 
 
 ## Final consistency checklist

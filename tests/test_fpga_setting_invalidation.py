@@ -632,6 +632,7 @@ TRACKED_SETTINGS = [
     ("requires_separate_link_layer_out_clock", True),
     ("device_clock_source", "link_clock"),
     ("device_clock_source", ["external", "link_clock"]),
+    ("link_clock_source", "device_clock"),
     ("device_clock_and_ref_clock_relation", "ref_clock_eq_device_clock"),
     ("request_device_clock", True),
     ("force_single_quad_tile", True),
@@ -667,6 +668,7 @@ def test_every_setting_of_the_signature_has_a_value_to_test_it_with():
         ("qpll_clkout_rate", 2),
         ("out_clk_select", "XCVR_REFCLK"),
         ("device_clock_source", "link_clock"),
+        ("link_clock_source", "device_clock"),
         ("requires_separate_link_layer_out_clock", True),
     ],
 )
@@ -820,6 +822,7 @@ def test_signature_keeps_apart_what_the_build_keeps_apart(
         ("sys_clk_select", "XCVR_CPLL", None),
         ("qpll_clkout_rate", 2, None),
         ("device_clock_source", "link_clock", "external"),
+        ("link_clock_source", "device_clock", None),
     ],
 )
 def test_signature_of_a_per_link_setting_is_what_each_link_gets(

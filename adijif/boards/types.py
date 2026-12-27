@@ -284,8 +284,11 @@ class PllNode:
         _freeze_fields(self)
 
 
-DEVICE_CLOCKS = ("external", "link_clock", "ref_clock")
+DEVICE_CLOCKS = ("external", "link_clock", "ref_clock", "fabric")
 """Sources of the device clock of a link, as the FPGA model names them."""
+
+LINK_CLOCKS = ("out_clk", "device_clock")
+"""Sources of the link clock of a link, as the FPGA model names them."""
 
 
 @dataclass(frozen=True)
@@ -353,9 +356,20 @@ class LinkSetup:
     """Where the device clock of the link comes from: an entry of
     ``fpga.device_clock_source``. ``"external"`` is an output of the clock
     chip. The others are made in the FPGA, and no output of the clock chip
-    is requested for the link: ``"link_clock"`` is the link clock itself
-    and ``"ref_clock"`` the transceiver reference. This is wiring, so it is
-    set at both pin levels."""
+    is requested for the link: ``"link_clock"`` is the link clock itself,
+    ``"ref_clock"`` the transceiver reference and ``"fabric"`` a clock
+    generator, an ``axi_clkgen`` of the HDL project. This is wiring, so it
+    is set at both pin levels."""
+
+    link_clock: str | None = None
+    """Where the link clock comes from: an entry of
+    ``fpga.link_clock_source``. ``"out_clk"`` is the output clock of the
+    transceiver, which ties the transceiver reference to the link clock
+    when :attr:`out_clk` is ``"XCVR_REFCLK"`` or ``"XCVR_REFCLK_DIV2"``.
+    ``"device_clock"`` is the source of the device clock. ``None`` is
+    ``"device_clock"`` for a device clock from the ``"fabric"`` and
+    ``"out_clk"`` for any other. Wiring, as :attr:`device_clock`: it is the
+    ``link_clk`` argument of ``ad_xcvrcon`` in the HDL project."""
 
     mode_hint: Mapping[str, Any] = field(default_factory=dict)
     """Extra columns of the part's mode table that pick one mode when the
@@ -367,7 +381,7 @@ class LinkSetup:
         """Check the names and freeze the mapping fields.
 
         Raises:
-            ValueError: Unknown JESD class or source of the device clock.
+            ValueError: Unknown JESD class or source of a clock.
         """
         if self.jesd_class not in JESD_ENCODINGS:
             raise ValueError(
@@ -378,6 +392,11 @@ class LinkSetup:
             raise ValueError(
                 f"Link {self.name!r}: unknown device clock"
                 f" {self.device_clock!r}. Choices: {', '.join(DEVICE_CLOCKS)}"
+            )
+        if self.link_clock is not None and self.link_clock not in LINK_CLOCKS:
+            raise ValueError(
+                f"Link {self.name!r}: unknown link clock"
+                f" {self.link_clock!r}. Choices: {', '.join(LINK_CLOCKS)}"
             )
         _freeze_fields(self)
 
