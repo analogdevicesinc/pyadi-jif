@@ -7,6 +7,7 @@ __version__ = "0.1.8"
 import adijif.solvers
 import adijif.utils
 from adijif import boards
+from adijif.clocks.ad9516 import ad9516
 from adijif.clocks.ad9523 import ad9523_1
 from adijif.clocks.ad9528 import ad9528
 from adijif.clocks.ad9545 import ad9545
@@ -95,6 +96,7 @@ ADRV9042_OBS = adrv9042_obs
 ADRV9371 = adrv9371
 ADRV9371_RX = adrv9371_rx
 ADRV9371_TX = adrv9371_tx
+AD9516 = ad9516
 AD9523_1 = ad9523_1
 AD9528 = ad9528
 AD9545 = ad9545

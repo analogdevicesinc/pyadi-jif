@@ -1,19 +1,78 @@
 """Test data of the dac_fmc family against Kuiper 2026_R1.
 
-Every entry is blocked, so nothing is solved here. The numbers of each entry
-are typed a second time, from the device trees, the register file of the
-AD9516 (``ad9144_fmc_ebz_ad9516.stp``) and the mode table of the HDL project.
+The two boards with an AD9516 are ready and have spot checks: values of the
+solved configuration under ``pin="reference"``. Those with an AD9172 are
+blocked. The numbers of each entry are typed a second time, from the device
+trees, the register file of the AD9516 (``ad9144_fmc_ebz_ad9516.stp``) and the
+mode table of the HDL project.
 """
 
 import pytest
 
 from adijif import boards
+from adijif.sys import verification
 
-SPOT_CHECKS = {}
+
+def _ad9516_spots(part, m, lanes):
+    """Spot checks of a zcu102 board with the 2 GHz on an AD9516."""
+    clocks = "clock.output_clocks"
+    return {
+        "clock.vcxo": 2e9,
+        # 0x1E1 = 01: the VCO divider is bypassed
+        "clock.vco_divider": 1,
+        # 0x191 = 80, 0x193 = BB, 0x197 = 80
+        "clock.d0": 1,
+        "clock.d1": 24,
+        "clock.d2": 1,
+        # 0x199 = 33 and 0x19B = 33: 3 + 3 + 2 cycles each
+        "clock.d3_1": 8,
+        "clock.d3_2": 8,
+        # 0x19E = 33, and 0x1A1 = 20 bypasses the second stage
+        "clock.d4_1": 8,
+        "clock.d4_2": 1,
+        f"{clocks}.{part}_ref_clk.output": "OUT1",
+        f"{clocks}.{part}_ref_clk.divider": 1,
+        f"{clocks}.{part}_ref_clk.rate": 2e9,
+        f"{clocks}.{part}_sysref.output": "OUT6",
+        f"{clocks}.{part}_sysref.divider": 64,
+        f"{clocks}.{part}_sysref.rate": 31.25e6,
+        f"{clocks}.zcu102_{part}_ref_clk.output": "OUT9",
+        f"{clocks}.zcu102_{part}_ref_clk.divider": 8,
+        f"{clocks}.zcu102_{part}_ref_clk.rate": 250e6,
+        f"converter_{part}.clocking_option": "direct",
+        f"converter_{part}.interpolation": 2,
+        f"jesd_{part}.sample_clock": 1e9,
+        f"jesd_{part}.converter_clock": 2e9,
+        # 1 GSPS * M * 16 bits * 10 / 8 over the lanes, and 1 GHz / 32
+        f"jesd_{part}.bit_clock": 10e9,
+        f"jesd_{part}.multiframe_clock": 31.25e6,
+        f"jesd_{part}.M": m,
+        f"jesd_{part}.L": lanes,
+        f"jesd_{part}.F": 1,
+        f"jesd_{part}.S": 1,
+        f"jesd_{part}.HD": 1,
+        f"jesd_{part}.K": 32,
+        f"jesd_{part}.Np": 16,
+        f"fpga_{part}.type": "qpll",
+        f"fpga_{part}.sys_clk_select": "XCVR_QPLL0",
+        f"fpga_{part}.out_clk_select": "XCVR_REFCLK",
+        # 250 MHz * 40, a VCO at the lane rate
+        f"fpga_{part}.vco": 10e9,
+        f"fpga_{part}.n": 40,
+        f"fpga_{part}.m": 1,
+        f"fpga_{part}.d": 1,
+    }
+
+
+_AD9144 = "zynqmp-zcu102-rev10-ad9144-fmc-ebz"
+_AD9154 = "zynqmp-zcu102-rev10-ad9154-fmc-ebz"
+
+SPOT_CHECKS = {
+    _AD9144: _ad9516_spots("AD9144", 2, 4),
+    _AD9154: _ad9516_spots("AD9154", 4, 8),
+}
 
 _MISSING = {
-    "zynqmp-zcu102-rev10-ad9144-fmc-ebz": ("'ad9516'",),
-    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": ("'ad9516'",),
     "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": ("'ad9172'",),
     "zynq-zc706-adv7511-ad9172-fmc-ebz": ("'ad9172'",),
 }
@@ -61,6 +120,86 @@ def check_dac_fmc_ebz_boards_wait_for_their_parts():
             boards.build(preset.board.name, preset.carrier, preset.variant)
 
 
+def check_ad9144_and_ad9154_are_ready():
+    for boot_dir in (_AD9144, _AD9154):
+        preset = boards.from_kuiper(boot_dir)
+        assert (preset.status, preset.blockers) == ("ready", ())
+        # Nothing is taken out of the comparison to get there
+        assert not preset.reference.waived
+        assert not preset.reference.not_modelled
+        (link,) = preset.design.links
+        assert link.xcvr_pll_dividers == _DRIVER_QPLL[boot_dir]
+
+
+def check_the_ad9516_reports_its_dividers_as_given():
+    # The register file has them, so the solver finds the rates only
+    given = {"vco_divider", "d3_1", "d3_2", "d4_1", "d4_2"}
+    for boot_dir in (_AD9144, _AD9154):
+        solution = boards.solve_preset(boards.from_kuiper(boot_dir))
+        rows = {row.path: row for row in solution.report.rows}
+        assert rows["clock.vcxo"].verdict == "match"
+        assert {rows[f"clock.{n}"].verdict for n in given} == {"design"}
+        for path in ("out1.dac.device-clock", "out6.tx.sysref"):
+            assert rows[f"outputs.{path}.rate_hz"].verdict == "match"
+            assert rows[f"outputs.{path}.divider"].verdict == "design"
+        # OUT0 and OUT7 have the dividers of OUT1 and OUT6
+        for label, rate, divider in (("out0", 2e9, 1), ("out7", 31.25e6, 64)):
+            row = rows[f"outputs.{label}.rate_hz"]
+            assert (row.verdict, row.actual) == ("rule", rate)
+            row = rows[f"outputs.{label}.divider"]
+            assert (row.verdict, row.actual) == ("rule", divider)
+
+
+def check_ad9144_and_ad9154_run_past_two_limits_of_the_ad9516():
+    for boot_dir in (_AD9144, _AD9154):
+        preset = boards.from_kuiper(boot_dir)
+        for pin in ("reference", "topology"):
+            report = boards.solve_preset(preset, pin=pin).report
+            found = {item.key: item.value for item in report.deviations}
+            assert found == {
+                "clock.channel_divider_max": 2e9,
+                "clock.lvpecl_max": 2e9,
+            }
+        # Each one is needed: the data sheet has 1.6 GHz for both
+        for name in ("channel_divider_max", "lvpecl_max"):
+            system = boards.build(
+                preset.board.name, preset.carrier, preset.variant
+            )
+            setattr(system.clock, name, 1.6e9)
+            with pytest.raises(Exception, match=name):
+                system.solve()
+
+
+def check_ad9144_and_ad9154_solve_with_only_the_topology():
+    # The clocks stay on their outputs. The dividers are free: any two
+    # stages that make a rate which SYSREF can have will do
+    for boot_dir, part in ((_AD9144, "AD9144"), (_AD9154, "AD9154")):
+        solution = boards.solve_preset(
+            boards.from_kuiper(boot_dir), pin="topology"
+        )
+        clock = solution.config["clock"]
+        outputs = clock["output_clocks"]
+        assert {
+            name: outputs[name]["output"]
+            for name in (
+                f"{part}_ref_clk",
+                f"{part}_sysref",
+                f"zcu102_{part}_ref_clk",
+            )
+        } == {
+            f"{part}_ref_clk": "OUT1",
+            f"{part}_sysref": "OUT6",
+            f"zcu102_{part}_ref_clk": "OUT9",
+        }
+        assert outputs[f"{part}_ref_clk"]["rate"] == 2e9
+        assert outputs[f"{part}_sysref"]["divider"] % 64 == 0
+        assert clock["d3_1"] * clock["d3_2"] * clock["vco_divider"] % 64 == 0
+        assert solution.config[f"jesd_{part}"]["bit_clock"] == 10e9
+        assert not verification.check_clock_chip_outputs(
+            solution.system, solution.config
+        )
+
+
 def check_ad9144_and_ad9154_state_the_shipped_numbers():
     # Mode 4 has M 2 L 4, mode 0 has M 4 L 8: both 10 Gbps at 1 GSPS
     for part, m, lanes in (("ad9144", 2, 4), ("ad9154", 4, 8)):
@@ -87,7 +226,16 @@ def check_ad9144_and_ad9154_state_the_shipped_numbers():
         assert tx.xcvr_pll.value == "XCVR_QPLL"
         assert tx.out_clk.value == "XCVR_REFCLK"
         assert _plain(tx.fpga) == {"n": 40, "m": 1, "d": 1, "vco": 10e9}
-        assert _plain(reference.clock) == {"vcxo": 2e9}
+        # The rate on CLK, and the dividers of the register file in front of
+        # OUT6 and OUT9
+        assert _plain(reference.clock) == {
+            "vcxo": 2e9,
+            "vco_divider": 1,
+            "d3_1": 8,
+            "d3_2": 8,
+            "d4_1": 8,
+            "d4_2": 1,
+        }
         # Registers 0x191 = 80 (bypass), 0x199 and 0x19B = 33 (8 * 8),
         # 0x19E = 33 with the second stage bypassed (8)
         assert _outputs(reference) == {

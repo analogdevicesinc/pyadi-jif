@@ -200,8 +200,9 @@ def test_adrv9009_ad9528_quick_config(solver):
 @pytest.mark.parametrize("clock_name", adijif.clocks.supported_parts)
 def test_arb_clock_sources(clock_name, source):
 
-    if clock_name in ["ad9545", "ltc6953"]:
-        pytest.skip(reason="ad9545 or ltc6953 not supported for mode")
+    if clock_name in ["ad9516", "ad9545", "ltc6953"]:
+        # The settings below are those of a PLL behind a VCXO
+        pytest.skip(reason=f"{clock_name} not supported for mode")
 
     if source == "range":
         vcxo = adijif.types.range(

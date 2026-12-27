@@ -688,6 +688,7 @@ class system(SystemPLL, system_draw):
                 + self._describe_given_rates()
                 + self._describe_sysref_limit()
                 + self._describe_missing_dividers()
+                + self.clock._describe_no_solution()
             )
         self._solution = settle_last_objectives(
             self.model,

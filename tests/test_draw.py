@@ -506,6 +506,22 @@ def test_ltc6953_draw():
 
 
 @pytest.mark.drawing
+def test_ad9516_draw():
+    """Test AD9516 drawing with the output of every clock."""
+    clk = jif.ad9516()
+    clk.set_requested_clocks(
+        1_000_000_000,
+        [1000000000, 500000000, 7812500],
+        ["ADC", "FPGA", "SYSREF"],
+    )
+    clk.solve()
+    clk.get_config()
+    image_data = clk.draw()
+    for text in ("AD9516", "ADC", "FPGA", "SYSREF"):
+        assert text in image_data
+
+
+@pytest.mark.drawing
 def test_ad9545_draw():
     """Test AD9545 drawing with multi-PLL detail."""
     clk = jif.ad9545()

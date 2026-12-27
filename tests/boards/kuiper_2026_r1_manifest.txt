@@ -27,8 +27,8 @@ versal  vpk180  ad9084        versal_apollo/versal-vpk180-reva-ad9084        rea
 versal  vpk180  ad9084_m4_l1  versal_apollo/versal-vpk180-reva-ad9084/m4_l1  ready
 
 # family: dac_fmc
-zynqmp  zcu102  ad9144        zynqmp-zcu102-rev10-ad9144-fmc-ebz        blocked
-zynqmp  zcu102  ad9154        zynqmp-zcu102-rev10-ad9154-fmc-ebz        blocked
+zynqmp  zcu102  ad9144        zynqmp-zcu102-rev10-ad9144-fmc-ebz        ready
+zynqmp  zcu102  ad9154        zynqmp-zcu102-rev10-ad9154-fmc-ebz        ready
 zynqmp  zcu102  ad9172_mode4  zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4  blocked
 zynq    zc706   ad9172_fmc    zynq-zc706-adv7511-ad9172-fmc-ebz         blocked
 

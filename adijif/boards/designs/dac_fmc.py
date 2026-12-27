@@ -6,14 +6,14 @@ to the DAC, and the three share the HDL project ``dac_fmc_ebz``.
 The AD9144 and AD9154 boards take their clocks from an AD9516-1. Its PLL is
 not used: a 2 GHz signal on the CLK input runs through the channel dividers,
 which a register file sets. That rate is the ``vcxo_hz`` of the clock node.
-The DAC runs on the 2 GHz itself.
+The DAC runs on the 2 GHz itself. That is faster than the data sheet of the
+clock chip allows, so the design lifts two of its limits.
 
 The AD9172 board has an HMC7044 with a 122.88 MHz VCXO. The PLL of the DAC
 makes its 11796.48 MHz clock from a 368.64 MHz reference.
 
-adijif has no model of the AD9516 and the AD9172, so every preset of this
-family is ``blocked``. The variants state what the release selects, as the
-target of those models.
+adijif has no model of the AD9172, so its presets are ``blocked``. The
+variants state what the release selects, as the target of that model.
 """
 
 from adijif.boards.registry import register
@@ -42,6 +42,68 @@ _AD9516_SYSREF = SysrefPolicy(
 # 10 Gbps (drivers/iio/jesd204/xilinx_transceiver.c:535-564)
 _AD9516_DIVIDERS = {"m": 1, "n": 40}
 
+# The dividers of the register file (firmware/ad9144_fmc_ebz_ad9516.stp:49-69),
+# which the driver of the clock chip loads. The driver of the DAC leaves them:
+# SYSREF divides the LMFC as it is (drivers/iio/frequency/ad9144.c:433-435).
+# The VCO divider is bypassed. Dividers 1 and 2 (OUT2 to OUT5) drive nothing
+_AD9516_REGISTERS = {
+    "vco_divider": 1,
+    "d0": 1,
+    "d1": 24,
+    "d2": 1,
+    "d3_1": 8,
+    "d3_2": 8,
+    "d4_1": 8,
+    "d4_2": 1,
+}
+
+_AD9516_LIMITS = (
+    Deviation(
+        "clock.channel_divider_max",
+        2e9,
+        "the 2 GHz on CLK (adi-ad9144-fmc-ebz.dtsi:13,30-31 and the same"
+        " lines of adi-ad9154-fmc-ebz.dtsi) go to the channel dividers with"
+        " the VCO divider bypassed (firmware/ad9144_fmc_ebz_ad9516.stp:69,"
+        " register 0x1E1 = 01). The data sheet of the AD9516-1, Rev. C,"
+        " Table 3, has 1.6 GHz for that",
+    ),
+    Deviation(
+        "clock.lvpecl_max",
+        2e9,
+        "OUT1 gives the DAC the 2 GHz of CLK, through a bypassed channel"
+        " divider 0 (firmware/ad9144_fmc_ebz_ad9516.stp:49, register 0x191 ="
+        " 80). The data sheet of the AD9516-1, Rev. C, has 1.6 GHz for the"
+        " LVPECL outputs, and more only for the path around the dividers",
+    ),
+)
+
+
+def _ad9516(part: str) -> ClockNode:
+    """The clock chip of a zcu102 board, and what its outputs drive.
+
+    OUT1 and OUT6 are the clocks of the DAC (adi-ad9144-fmc-ebz.dtsi:43-44 and
+    the same lines of adi-ad9154-fmc-ebz.dtsi), and OUT9 is the transceiver
+    reference (line 85 of the device tree of each board).
+
+    Args:
+        part: Name of the DAC in the model.
+
+    Returns:
+        ClockNode: The clock chip.
+    """
+    return ClockNode(
+        "ad9516",
+        "ad9516",
+        vcxo_hz=_AD9516_CLKIN,
+        attrs={
+            "outputs": {
+                f"{part}_ref_clk": "OUT1",
+                f"{part}_sysref": "OUT6",
+                f"zcu102_{part}_ref_clk": "OUT9",
+            }
+        },
+    )
+
 
 def _ad9516_variant(link: LinkSetup) -> Variant:
     """The ``default`` variant of a zcu102 board with an AD9516-1.
@@ -58,8 +120,10 @@ def _ad9516_variant(link: LinkSetup) -> Variant:
     return Variant(
         "default",
         (link,),
+        clock_attrs=_AD9516_REGISTERS,
         fpga_attrs={"qpll_clkout_rate": 2},
         sysref=_AD9516_SYSREF,
+        deviations=_AD9516_LIMITS,
     )
 
 
@@ -70,7 +134,7 @@ register(
         aliases=("ad9144",),
         hdl_project="dac_fmc_ebz",
         converters=(ConverterSlot("dac", "ad9144"),),
-        clock=ClockNode("ad9516", "ad9516", vcxo_hz=2e9),
+        clock=_ad9516("AD9144"),
         carriers={
             # Link mode 4: two converters over four 10 Gbps lanes
             "zcu102": (
@@ -108,7 +172,7 @@ register(
         aliases=("ad9154",),
         hdl_project="dac_fmc_ebz",
         converters=(ConverterSlot("dac", "ad9154"),),
-        clock=ClockNode("ad9516", "ad9516", vcxo_hz=2e9),
+        clock=_ad9516("AD9154"),
         carriers={
             # Link mode 0: four converters over eight 10 Gbps lanes. The
             # Linux driver of the AD9144 drives the AD9154 as well

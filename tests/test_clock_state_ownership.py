@@ -5,6 +5,7 @@ import pytest
 from adijif.registry import get_component_class
 
 CLOCKS = [
+    "ad9516",
     "ad9523_1",
     "ad9528",
     "ad9545",

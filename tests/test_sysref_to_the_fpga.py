@@ -60,10 +60,12 @@ def test_the_fpga_gets_no_sysref_by_default():
 
 
 @pytest.mark.parametrize(
-    "clock", ["hmc7044", "ad9523_1", "ad9528", "ltc6952", "ltc6953"]
+    "clock", ["hmc7044", "ad9523_1", "ad9528", "ltc6952", "ltc6953", "ad9516"]
 )
 def test_the_fpga_gets_the_sysref_of_the_link(clock):
-    system = ad9680(clock, vcxo=2e9 if clock == "ltc6953" else 125e6)
+    system = ad9680(
+        clock, vcxo=2e9 if clock in ("ltc6953", "ad9516") else 125e6
+    )
     config = system.solve({"fpga_sysref": 31.25e6 / 4})
     assert sysrefs(config["clock"]) == {
         "AD9680_sysref": 7.8125e6,

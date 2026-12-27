@@ -22,6 +22,7 @@
 
 ## Clock Chips
 
+- [AD9516](#adijif-clocks-ad9516)
 - [AD9523-1](#adijif-clocks-ad9523)
 - [AD9528](#adijif-clocks-ad9528)
 - [AD9545](#adijif-clocks-ad9545)

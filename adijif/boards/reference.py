@@ -20,6 +20,8 @@ one, and the row says ``rule`` instead of ``match``:
 - rate and divider of an output the model has no clock for
   (``board_only``): the solved parent over the divider. This holds the
   product of the two: half the rate with twice the divider agrees as well.
+  An output of an AD9516 shares its divider with another one, so where the
+  solution has that divider the output is compared with it.
   An output of the SYSREF generator of the clock chip (AD9528) has the
   solved rate and the solved K of the generator, which every output of it
   shares. With links of subclass 0 only nothing asks the solver for the
@@ -55,6 +57,13 @@ PLL. An Intel transceiver has no PLL to choose. Where the design does not give a
 set that the reference asserts, a solve can come out with another one and be
 a mismatch.
 
+The dividers of an AD9516 that the design gives (``Variant.clock_attrs``) say
+``design`` too, as does the divider of an output that has given ones only. The
+chip distributes a clock and has no PLL whose limits a divider could break. A
+reference states its VCO divider, and both stages for an output that has two:
+64 is 8 * 8 on one board and 32 * 2 on another. The rates of its outputs are
+confirmed by what they clock and say ``match``.
+
 The on-chip PLL of a converter (R, D, and the two factors of the feedback)
 is the same: several sets make the clocks, and the driver of the part takes
 one. A reference states it for every part that runs on its PLL and whose
@@ -81,9 +90,9 @@ then compared as on any other carrier.
 
 Any other row says ``match`` whether the solver chose the value or the
 design gave it (``system.board.pins``, under ``pin="reference"``). That
-holds for the dividers of a clock chip (R1, N2) and for the PLL and the
-output clock select of a transceiver. The equations and limits of the part
-took a given value, and that is what the row confirms: the clocks of the
+holds for the dividers of a clock chip with a PLL (R1, N2) and for the PLL
+and the output clock select of a transceiver. The equations and limits of the
+part took a given value, and that is what the row confirms: the clocks of the
 release come out with it. That the board has this value rests on the source
 of the expected one.
 
@@ -744,6 +753,10 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         found += [
             f"clock.{name}" for name in PLL_SETTINGS if hasattr(model, name)
         ]
+    if clock and design:
+        found += [
+            f"clock.{name}" for name in getattr(model, "_shared_dividers", ())
+        ]
     parts = {node.name: node.part.lower() for node in preset.plls}
     for output in reference.outputs:
         if not any(
@@ -759,7 +772,12 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
             pll = COMPONENT_REGISTRY["pll"].get(parts[output.chip])
             divides = any(hasattr(pll, name) for name in ("o", "rf_div"))
         else:
-            divides = kind in ("clock", "mirror") and hasattr(model, "d")
+            divides = kind in ("clock", "mirror") and (
+                hasattr(model, "d") or bool(model and model._shared_dividers)
+            )
+            if kind == "clock" and model:
+                stages = model._dividers_of_channel(output.channel)
+                found += [f"clock.{name}" for name in stages]
         if divides:
             found.append(f"outputs.{output.label}.divider")
     for slot in preset.converters:
@@ -1477,7 +1495,13 @@ def _rule_rows(
     ):
         # The solved parent over the divider, and the other way round
         parent = section.get(output.parent)
-        if parent is not None and output.divider is not None:
+        shared = None
+        if section and chip_kind(rows.preset, output.chip) == "clock":
+            shared = system.clock._made_at_channel(section, output.channel)
+        if shared is not None:
+            # Another output has the same divider, and the solution has that
+            rate, divider = shared
+        elif parent is not None and output.divider is not None:
             rate = Fraction(parent) / output.divider.value
             divider = round(Fraction(parent) / Fraction(output.rate_hz.value))
     if not served:
@@ -1635,6 +1659,7 @@ def _output_rows(
             if output.divider is None:
                 continue
             divider = found.get("divider")
+            was_given = system.clock._has_given_divider(found)
             if generated:
                 # K of the AD9528, which is no channel divider. None, and
                 # so a mismatch, when the solve made SYSREF another way
@@ -1646,6 +1671,7 @@ def _output_rows(
                 output.divider,
                 divider,
                 tree=True,
+                agrees="design" if was_given else "match",
                 value_path=f"{base}.divider",
                 rate=False,
             )
@@ -1697,13 +1723,14 @@ def _chip_rows(
             )
     clock = config.get("clock", {})
     fixed = roles.is_a_fixed_source(system.board.preset.board.clock)
+    dividers = system.clock._given_dividers()
     for key, expected in rows.reference.clock.items():
         rows.add(
             f"clock.{key}",
             expected,
             clock.get(key),
             tree=True,
-            agrees="design" if fixed else "match",
+            agrees="design" if fixed or key in dividers else "match",
         )
     for name, values in rows.reference.plls.items():
         section = _pll_section(system, config, name)

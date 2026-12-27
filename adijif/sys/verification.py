@@ -11,6 +11,7 @@ checks a system runs are the entries of ``system.solution_checks``, which
 starts as a copy of :data:`DEFAULT_CHECKS`.
 """
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import combinations
@@ -18,7 +19,7 @@ from numbers import Real
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from adijif.fpgas.fpga import fpga_link_size
-from adijif.gekko_trans import _fraction_noise
+from adijif.gekko_trans import _exceeds, _fraction_noise
 
 if TYPE_CHECKING:
     from adijif.system import system as systemc
@@ -192,6 +193,7 @@ def _divider_source_rate(clock: Any, cfg: Dict) -> Optional[float]:
         listed here or whose configuration lacks a value.
     """
     formulas: Dict[str, Callable[[Dict], float]] = {
+        "ad9516": lambda c: c["vcxo"] / c["vco_divider"],
         "hmc7044": lambda c: c["vcxo"] * c["vcxo_doubler"] * c["n2"] / c["r2"],
         "ad9523_1": lambda c: c["vcxo"] / c["r2"] * c["n2"] / c["m1"],
         "ad9528": lambda c: c["vco"] / c["m1"],
@@ -423,6 +425,88 @@ def check_clock_chip_outputs(
     if any(cls.__name__ == "ad9528" for cls in type(system.clock).__mro__):
         violations += _sysref_generator_violations(system, cfg)
         violations += _requested_sysref_violations(system, cfg)
+    if any(cls.__name__ == "ad9516" for cls in type(system.clock).__mro__):
+        violations += _distribution_violations(system.clock, cfg)
+    return violations
+
+
+def _distribution_violations(clock: Any, cfg: Dict) -> List[Violation]:
+    """Check the dividers, the outputs and the limits of an AD9516.
+
+    Its five channel dividers have two outputs each, and the last two of
+    them have two stages. Each output makes one clock, the one that
+    ``clock.outputs`` gives it where that has one.
+
+    Args:
+        clock: The AD9516.
+        cfg: Its solved configuration, with a ``vcxo`` and a
+            ``vco_divider``.
+
+    Returns:
+        List[Violation]: One entry per divider that no setting allows, per
+        output with another clock or another divider than it can have, and
+        per rate above its limit.
+    """
+    violations: List[Violation] = []
+    unknown = float("nan")
+
+    def differs(
+        what: str, expected: Any, actual: Any, why: str, relation: str = "=="
+    ) -> None:
+        violations.append(
+            Violation(what, expected, actual, why, relation, unit="")
+        )
+
+    for name, allowed in clock._divider_choices().items():
+        value = cfg.get(name)
+        if value is not None and value not in allowed:
+            nearest = min(allowed, key=lambda choice: abs(choice - value))
+            why = f"the setting {name} of the {clock.name}"
+            relation = "==" if len(allowed) == 1 else "in"
+            differs(f"divider {name}", nearest, value, why, relation)
+
+    limits = [
+        ("CLK", cfg["vcxo"], clock.clk_max, "clk_max"),
+        (
+            "input of the channel dividers",
+            cfg["vcxo"] / cfg["vco_divider"],
+            clock.channel_divider_max,
+            "channel_divider_max",
+        ),
+    ]
+    made: Dict[str, str] = {out: name for name, out in clock.outputs.items()}
+    seen = set()
+    for name, entry in cfg["output_clocks"].items():
+        out = entry.get("output")
+        if out not in clock.output_names:
+            why = f"output of the {clock.name} that makes it"
+            differs(name, unknown, unknown, why, "in")
+            continue
+        number = clock.output_names.index(out)
+        wanted = clock.outputs.get(name, out)
+        if wanted != out:
+            why = f"the setting outputs has {wanted} for it, not {out}"
+            differs(name, clock.output_names.index(wanted), number, why)
+        elif made.get(out, name) != name or out in seen:
+            why = f"{out} makes {made.get(out)}"
+            differs(name, unknown, number, why)
+        seen.add(out)
+        made[out] = name
+        stages = clock._stages_of(out)
+        values = [cfg.get(stage, unknown) for stage in stages]
+        if len(values) > 1 and values[0] == 1 and values[1] != 1:
+            why = f"{stages[1]} is not used without {stages[0]}"
+            differs(f"divider {stages[1]}", 1, values[1], why)
+        total = math.prod(values)
+        if entry.get("divider") != total:
+            why = f"{' * '.join(stages)}, of {out}"
+            differs(name, total, entry.get("divider", unknown), why)
+        limit, setting = clock._limit_of(out)
+        limits.append((f"{name} ({out})", entry["rate"], limit, setting))
+    for what, rate, limit, setting in limits:
+        if _exceeds(rate, limit):
+            why = f"{setting} of the {clock.name}"
+            violations.append(Violation(what, limit, rate, why, "<="))
     return violations
 
 

@@ -23,10 +23,8 @@ Which source wins on the AD9172 board:
 - SYSREF: the HMC7044 driver, which sets it from the LMFC when the link
   starts (rule ``hmc7044``).
 
-Every entry is ``blocked`` by a part adijif has no model of, which the
-registry reports by itself: the AD9516 or the AD9172. The references
-are the target of those models. Until then only their FPGA and clock rates can
-be solved, with other parts in place of the missing ones.
+The entries of the AD9172 are ``blocked``: adijif has no model of it, which the
+registry reports by itself. Their references are the target of that model.
 
 Derived from source, not observed on hardware.
 """
@@ -124,6 +122,9 @@ def _ad9516_reference(
     def table(value: object) -> Val:
         return Val(value, "runtime", cite=in_table)
 
+    def register(value: int, lines: str) -> Val:
+        return Val(value, "runtime", cite=f"{_STP}:{lines}")
+
     def out(
         label: str,
         channel: int,
@@ -185,7 +186,14 @@ def _ad9516_reference(
             ),
         ),
         # The rate on the CLK input. The PLL and its VCO are not used
-        clock={"vcxo": Val(2e9, "dt", cite=f"{dtsi}:13,30-31")},
+        clock={
+            "vcxo": Val(2e9, "dt", cite=f"{dtsi}:13,30-31"),
+            "vco_divider": register(1, "69 (0x1E1 = 01, bypassed)"),
+            "d3_1": register(8, "57,60 (0x199 = 33, 0x19C = 00)"),
+            "d3_2": register(8, "59-60 (0x19B = 33, 0x19C = 00)"),
+            "d4_1": register(8, "62,65 (0x19E = 33, 0x1A1 = 20)"),
+            "d4_2": register(1, "65 (0x1A1 = 20, bypassed)"),
+        },
         outputs=(
             out("out0", 0, (), 2e9, 1, "38,49"),
             out("out1", 1, ("dac.device-clock",), 2e9, 1, "39,49"),

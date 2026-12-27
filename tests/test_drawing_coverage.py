@@ -243,6 +243,7 @@ def test_system_draw_is_repeatable_across_light_and_dark_themes():
         ("hmc7044", 125e6, "adf4371"),
         ("hmc7044", 125e6, "adf4382"),
         ("ltc6953", 1e9, None),
+        ("ad9516", 1e9, None),
     ],
 )
 def test_a_system_is_rendered_once(clock, vcxo, pll):

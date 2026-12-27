@@ -2,6 +2,7 @@
 
 from typing import Dict, Literal, Type, Union, overload
 
+from adijif.clocks.ad9516 import ad9516
 from adijif.clocks.ad9523 import ad9523_1
 from adijif.clocks.ad9528 import ad9528
 from adijif.clocks.ad9545 import ad9545
@@ -94,6 +95,7 @@ COMPONENT_REGISTRY: Dict[str, Dict[str, ComponentType]] = {
     "clock": {
         cls.__name__.lower(): cls
         for cls in (
+            ad9516,
             ad9523_1,
             ad9528,
             ad9545,

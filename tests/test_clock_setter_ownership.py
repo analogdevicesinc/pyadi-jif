@@ -5,6 +5,10 @@ import pytest
 from adijif.registry import get_component_class
 
 SETTER_CASES = [
+    ("ad9516", "d0", [1, 2]),
+    ("ad9516", "d3_2", [1, 2]),
+    ("ad9516", "vco_divider", [1, 2]),
+    ("ad9516", "cmos_outputs", ["OUT6", "OUT7"]),
     ("ad9523_1", "m1", [3, 4]),
     ("ad9523_1", "d", [1, 2]),
     ("ad9523_1", "n2", [12, 16]),

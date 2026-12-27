@@ -2,7 +2,7 @@
 
 import copy
 from abc import ABCMeta, abstractmethod
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Mapping, Tuple, Union
 
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
@@ -91,6 +91,73 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             )
             for name in self._model_settings
         )
+
+    _shared_dividers: Tuple[str, ...] = ()
+    """Keys in the solution of the dividers in front of all outputs of a chip
+    without a PLL. A reference of a board states them, next to those of
+    :meth:`_dividers_of_channel`."""
+
+    @classmethod
+    def _dividers_of_channel(cls, channel: Union[int, None]) -> Tuple[str, ...]:
+        """Keys of the solution the divider of an output is the product of.
+
+        Several sets of them make one rate, and a board has one of the sets.
+
+        Args:
+            channel (int): Number of the output, None when it isn't known.
+
+        Returns:
+            Tuple[str, ...]: The keys, empty for an output with one divider.
+        """
+        return ()
+
+    def _given_dividers(self) -> Dict[str, int]:
+        """Dividers of the chip the solver has no choice of.
+
+        They come back as they were set, so a solution confirms the rates and
+        not the dividers. A chip of which that is reported overrides this.
+
+        Returns:
+            Dict[str, int]: Value by the key in the solution, empty by
+            default.
+        """
+        return {}
+
+    def _has_given_divider(self, output: Mapping[str, Any]) -> bool:
+        """Say whether the divider of a clock in a solution was given.
+
+        Args:
+            output (Mapping[str, Any]): Entry of ``output_clocks``.
+
+        Returns:
+            bool: False by default, see :meth:`_given_dividers`.
+        """
+        return False
+
+    def _made_at_channel(
+        self, config: Mapping[str, Any], channel: Union[int, None]
+    ) -> Union[Tuple[float, int], None]:
+        """Rate and divider of an output whose divider others share.
+
+        A solution then has them also when it has no clock on the output.
+
+        Args:
+            config (Mapping[str, Any]): Solved configuration of the chip.
+            channel (int): Number of the output, None when it isn't known.
+
+        Returns:
+            Tuple[float, int]: Rate in hertz and divider. None by default,
+            and where the solution doesn't say it.
+        """
+        return None
+
+    def _describe_no_solution(self) -> str:
+        """Say what the chip can't do, for a solve that found nothing.
+
+        Returns:
+            str: A sentence to append, empty by default.
+        """
+        return ""
 
     def _given_rates(self) -> Dict[str, Union[int, float]]:
         """Rates of the outputs that are given and not solved for.
@@ -255,7 +322,7 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
         apply_objectives(self.model, self.solver, self._objectives)
         self._solution = self.model.solve(LogVerbosity="Quiet")
         if self._solution.solve_status not in ["Feasible", "Optimal"]:
-            raise Exception("Solution Not Found")
+            raise Exception("Solution Not Found" + self._describe_no_solution())
         return self._solution
 
     def solve(self) -> Union[None, CpoSolveResult]:
