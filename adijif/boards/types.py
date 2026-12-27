@@ -707,9 +707,10 @@ class RefLink:
     """Expected values of the transceiver of the link, by their name in
     the FPGA section of the link in the solved configuration.
     Ex: ``{"vco": Val(10e9, "hdl", cite=...), "progdiv": Val(40,
-    "derived")}``. Several divider sets give the same clocks, so assert
-    only what the design pins (:attr:`Variant.fpga_attrs`) and give the
-    rest the source ``derived``."""
+    "derived")}``. Several divider sets give the same clocks. Assert
+    what the design pins (:attr:`Variant.fpga_attrs`) or the driver works
+    out, and say in a blocker where the model may choose another set. Give
+    the rest the source ``derived``."""
 
     fpga_jesd: Mapping[str, Val] = field(default_factory=dict)
     """The link as the FPGA has it, where it differs from ``jesd``: chips
