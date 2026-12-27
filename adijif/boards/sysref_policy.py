@@ -819,3 +819,61 @@ def evaluate(policy: SysrefPolicy, links: Sequence[LinkSetup]) -> Fraction:
             f"Unknown SYSREF rule {policy.rule!r}. Choices: {', '.join(RULES)}"
         )
     return RULES[policy.rule](policy.params, links)
+
+
+GENERATOR_RULES = ("ad9528",)
+"""Rules of a clock chip that makes SYSREF with a divider of its own, which
+the model of the chip does not have. The divider of such an output (K) is
+compared with the rule and not with a channel divider of the model."""
+
+
+def source_hz(policy: SysrefPolicy) -> Fraction | None:
+    """Rate the SYSREF divider of a policy divides.
+
+    Args:
+        policy: Rule name and inputs.
+
+    Returns:
+        Fraction | None: Exact rate in hertz: the parent rate of a SYSREF
+        output. ``None`` for a rule added with :func:`register_rule`.
+    """
+    params = policy.params
+    if policy.rule == "ad9528":
+        # vco / (2 * M1 * N2) with vco = vcxo * (2) * M1 * N2 / R1
+        rate = Fraction(params["vcxo_hz"]) * (2 if params.get("doubler") else 1)
+        return rate / (2 * params.get("r1", 1))
+    key = {
+        "dt_divider": "parent_hz",
+        "hmc7044": "pll2_hz",
+        "adf4030": "vco_hz",
+    }.get(policy.rule)
+    return None if key is None else Fraction(params[key])
+
+
+def chip_inputs(policy: SysrefPolicy) -> dict[str, Any]:
+    """Values of the chip that makes SYSREF, as a policy repeats them.
+
+    A policy is typed next to the settings of the clock chip and states
+    some of them again. This names them as the chip's configuration and
+    attributes do, so that the two can be compared.
+
+    Args:
+        policy: Rule name and inputs.
+
+    Returns:
+        dict[str, Any]: Value by name. Empty for a rule that repeats none.
+    """
+    params = policy.params
+    if policy.rule == "ad9528":
+        return {
+            "vcxo": params["vcxo_hz"],
+            "m1": params["m1"],
+            "n2": params["n2"],
+            "r1": params.get("r1", 1),
+            "use_vcxo_double": bool(params.get("doubler", False)),
+        }
+    if policy.rule == "hmc7044":
+        return {"vco": params["pll2_hz"]}
+    if policy.rule == "adf4030":
+        return {"vco": params["vco_hz"]}
+    return {}

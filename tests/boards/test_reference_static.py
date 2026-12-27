@@ -20,6 +20,7 @@ from adijif.boards.reference import (
     CHIP_KINDS,
     TOLERANCE_HZ,
     chip_kind,
+    chip_values,
     iter_values,
     known_paths,
     parent_rate,
@@ -316,6 +317,50 @@ def test_sysref_policy_reproduces_the_stored_sysref(preset):
     for link in subclass1:
         lmfc = sysref_policy.link_lmfc_lemc_hz(link)
         assert (lmfc / rate).denominator == 1, link.name
+
+
+def test_sysref_policy_repeats_the_settings_of_the_chip(preset):
+    # The inputs of the rule are typed a second time. They are those of the
+    # chip that makes SYSREF: a rule evaluated for another PLL setup can
+    # give the right rate by chance.
+    design, reference = preset.design, preset.reference
+    policy = design.sysref
+    if policy is None:
+        pytest.skip("no SYSREF rule")
+    on_pll = policy.rule == "adf4030"
+    kinds = ("pll",) if on_pll else ("clock", "mirror")
+    outputs = [
+        output
+        for output in reference.outputs
+        if any(role.endswith("sysref") for role in output.roles)
+        and chip_kind(preset, output.chip) in kinds
+    ]
+    inputs = sysref_policy.chip_inputs(policy)
+    for chip in {output.chip for output in outputs}:
+        stated = {
+            key: value.value
+            for key, value in chip_values(reference, preset, chip).items()
+        }
+        for key, value in inputs.items():
+            if key in stated:
+                assert Fraction(value) == Fraction(stated[key]), key
+    if not on_pll and preset.board.clock is not None:
+        pinned = {**preset.board.clock.attrs, **design.clock_attrs}
+        for key, value in inputs.items():
+            if key in pinned and not isinstance(pinned[key], tuple):
+                assert Fraction(value) == Fraction(pinned[key]), key
+    source = sysref_policy.source_hz(policy)
+    for output in outputs:
+        parent = parent_rate(reference, preset, output)
+        if source is not None and parent is not None:
+            assert parent == source, (
+                f"{output.label}: the rule divides {source} Hz and the"
+                f" reference {parent} Hz"
+            )
+    for name, value in policy.params.get("multiblocks_in_emb", {}).items():
+        jesd = {link.name: link.jesd for link in reference.links}[name]
+        if "E" in jesd:
+            assert jesd["E"].value == value, f"{name}.jesd.E"
 
 
 def test_roles_are_well_formed(preset):

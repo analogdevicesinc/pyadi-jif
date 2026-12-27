@@ -372,6 +372,35 @@ def test_adf4030_rule_from_a_variant():
         sysref_policy.evaluate(SysrefPolicy("adf4030"), (link,))
 
 
+def test_the_rate_a_rule_divides():
+    # What the parent of a SYSREF output has to be, and which values of the
+    # clock chip a policy repeats
+    ad9528 = {"vcxo_hz": 122_880_000, "m1": 3, "n2": 10}
+    policy = SysrefPolicy("ad9528", ad9528)
+    assert sysref_policy.source_hz(policy) == 61_440_000
+    assert sysref_policy.chip_inputs(policy) == {
+        "vcxo": 122_880_000,
+        "m1": 3,
+        "n2": 10,
+        "r1": 1,
+        "use_vcxo_double": False,
+    }
+    policy = SysrefPolicy("ad9528", {**ad9528, "doubler": True, "r1": 3})
+    assert sysref_policy.source_hz(policy) == 40_960_000
+    policy = SysrefPolicy("hmc7044", {"pll2_hz": 3_000_000_000})
+    assert sysref_policy.source_hz(policy) == 3_000_000_000
+    assert sysref_policy.chip_inputs(policy) == {"vco": 3_000_000_000}
+    policy = SysrefPolicy("adf4030", {"vco_hz": 2_500_000_000})
+    assert sysref_policy.source_hz(policy) == 2_500_000_000
+    assert sysref_policy.chip_inputs(policy) == {"vco": 2_500_000_000}
+    policy = SysrefPolicy("dt_divider", {"parent_hz": 1e9, "divider": 128})
+    assert sysref_policy.source_hz(policy) == 1_000_000_000
+    assert sysref_policy.chip_inputs(policy) == {}
+    # A rule a family registers states none
+    assert sysref_policy.source_hz(SysrefPolicy("another")) is None
+    assert sysref_policy.chip_inputs(SysrefPolicy("another")) == {}
+
+
 def test_the_class_names_are_those_of_a_link():
     # One table for the lane rate of a link and for the rules
     for name in ("jesd204c_8b10b", "jesd204c_64b80b", "jesd204a"):

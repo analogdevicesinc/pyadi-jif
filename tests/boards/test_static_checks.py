@@ -8,7 +8,7 @@ import dataclasses
 
 import pytest
 
-from adijif.boards.types import Conflict, Val
+from adijif.boards.types import Conflict, SysrefPolicy, Val
 
 from . import synthetic
 from . import test_reference_static as static
@@ -24,6 +24,24 @@ def _with(reference=None, **design):
     if reference:
         base = dataclasses.replace(base, **reference)
     return synthetic.preset(spec, "zcu102", reference=base)
+
+
+def _trx(outputs=None, policy=None, **reference):
+    """The AD9528 bench with outputs, policy inputs or fields replaced."""
+    spec = synthetic.BENCH_TRX
+    (variant,) = spec.carriers["zc706"]
+    if policy:
+        params = {**variant.sysref.params, **policy}
+        sysref = dataclasses.replace(variant.sysref, params=params)
+        variant = dataclasses.replace(variant, sysref=sysref)
+        spec = dataclasses.replace(spec, carriers={"zc706": (variant,)})
+    base = synthetic.BENCH_TRX_REFERENCE
+    changed = tuple(
+        dataclasses.replace(output, **(outputs or {}).get(output.label, {}))
+        for output in base.outputs
+    )
+    base = dataclasses.replace(base, outputs=changed, **reference)
+    return synthetic.preset(spec, "zc706", reference=base)
 
 
 def _outputs(**changes):
@@ -52,6 +70,14 @@ def _links(reference=None, design=None):
     return found
 
 
+def _bench_pll_with_e(value):
+    """The two-PLL bench with another E in the inputs of the rule."""
+    (variant,) = synthetic.BENCH_PLL.carriers["zcu102"]
+    params = {**variant.sysref.params, "multiblocks_in_emb": {"rx": value}}
+    sysref = dataclasses.replace(variant.sysref, params=params)
+    return synthetic.bench_pll(sysref=sysref)
+
+
 def _jesd(**changes):
     jesd = dict(synthetic.BENCH_MXFE_REFERENCE.links[0].jesd)
     for key, value in changes.items():
@@ -62,8 +88,9 @@ def _jesd(**changes):
     return jesd
 
 
-def test_the_unbroken_bench_passes():
-    preset = _with()
+@pytest.mark.parametrize("make", [_with, _trx])
+def test_the_unbroken_bench_passes(make):
+    preset = make()
     for name in dir(static):
         check = getattr(static, name)
         if name.startswith("test_") and check.__code__.co_varnames[:1] == (
@@ -145,6 +172,48 @@ CASES = {
             }
         ),
         "SYSREF",
+    ),
+    "a rule evaluated for another PLL setup": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _trx(policy={"m1": 3, "n2": 10}),
+        "m1",
+    ),
+    "a rule evaluated for another VCXO": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _trx(policy={"vcxo_hz": 61_440_000}),
+        "vcxo",
+    ),
+    "a rule evaluated with the doubler": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _trx(policy={"doubler": True}),
+        "DEV_SYSREF: the rule divides 122880000",
+    ),
+    "K and its parent twice what they are": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _trx(
+            {
+                "DEV_SYSREF": {
+                    "divider": Val(16, "runtime", cite="x"),
+                    "parent": Val(122_880_000, "derived"),
+                }
+            }
+        ),
+        "DEV_SYSREF: the rule divides 61440000 Hz",
+    ),
+    "a rule evaluated for another PLL2 rate": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _with(
+            sysref=SysrefPolicy(
+                "hmc7044",
+                {"pll2_hz": 2_500_000_000, "max_sysref_hz": 2_000_000},
+            )
+        ),
+        "vco",
+    ),
+    "a rule with another E than the link": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _bench_pll_with_e(2),
+        "rx.jesd.E",
     ),
     "another rate into the clock chip": (
         static.test_design_states_what_the_reference_states,
