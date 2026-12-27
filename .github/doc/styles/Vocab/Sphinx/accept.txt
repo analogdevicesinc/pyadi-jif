@@ -56,6 +56,7 @@ Altera
 Arria
 Stratix
 Versal
+Kuiper
 Mykonos
 Nyquist
 Streamlit
