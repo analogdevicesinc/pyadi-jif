@@ -54,13 +54,18 @@ for board in catalog["boards"]:
     lines += [f"### {text(board['title'])}", ""]
     # A blocker that several presets of a board share is listed once
     shared = {}
+    named = set()
     for p in blocked:
         for blocker in p["blockers"]:
             name = f"`{p['carrier']}/{p['variant']}`"
             shared.setdefault(blocker, []).append(name)
+            # "... on zcu102, variant 'm8_l4'" and "... for <boot directory>"
+            preset = f"on {p['carrier']}, variant '{p['variant']}'"
+            if preset in blocker or f" {p['kuiper']['boot_dir']} " in blocker:
+                named.add(blocker)
     for blocker, names in shared.items():
         where = f" ({', '.join(names)})"
-        if len(names) == len(board["presets"]):
+        if blocker in named or len(names) == len(board["presets"]):
             where = ""
         lines.append(f"- {text(blocker)}{where}")
     lines.append("")
@@ -75,7 +80,7 @@ with open("source/boards/kuiper_2026_r1_blockers.inc", "w") as f:
 
 ## Blockers
 
-What stops each blocked entry, by board. A blocker that applies to some of the entries of a board names them in parentheses, as carrier and variant.
+What stops each blocked entry, by board. If a blocker applies to some of the entries of a board, they're in parentheses, as carrier and variant.
 
 ```{include} kuiper_2026_r1_blockers.inc
 ```
