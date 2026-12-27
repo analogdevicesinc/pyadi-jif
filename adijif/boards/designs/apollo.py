@@ -45,10 +45,9 @@ _FDUC = [True, True] + [False] * 6
 # Coarse path that feeds each fine receive path (mux2_fddc_input_sel)
 _FDDC_SOURCE = [1, 1, 2, 2, 3, 3, 4, 4]
 
-# Coarse path that a fine transmit path adds to. The first two are those of
-# the profiles (fduc_cduc_summer); the others are off and have the value the
-# model starts with.
-_FDUC_SOURCE = [1, 2, 2, 2, 3, 3, 4, 4]
+# Coarse path that a fine transmit path adds to (fduc_cduc_summer). The paths
+# that are off add to none.
+_FDUC_SOURCE = [1, 2, 0, 0, 0, 0, 0, 0]
 
 # Coarse paths that feed each DAC: path n on DAC n (mux1_sel, mux0_sel). The
 # DACs of side B take nothing from side A.

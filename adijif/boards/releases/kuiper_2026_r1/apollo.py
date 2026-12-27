@@ -281,6 +281,14 @@ def _converter(name: str, profile: _Profile) -> dict[str, Val]:
         "fduc.interpolation": Val(
             profile.fine, "profile", cite=f"{file}:231,284,337,390"
         ),
+        # Coarse path, from 1, that each fine path adds to. The profile has
+        # a mask of fine paths by coarse path, [1, 2, 0, 0] on both sides;
+        # 0 here is a fine path in no mask, or one of side B, which is off
+        "fduc.sources": Val(
+            (1, 2, 0, 0, 0, 0, 0, 0),
+            "profile",
+            cite=f"{file}:500 ({_TYPES}:1069-1070,1135-1137)",
+        ),
         # Coarse paths, from 1, that feed each DAC. The part has two DACs a
         # side (is_8t8r is false), and those of side B take nothing here.
         "cduc.sources": Val(
@@ -531,9 +539,6 @@ def _reference(
             " take those of side A)",
             f"{tree.project}/system_top.v:{tree.tops[1]} (SYSREF of the FPGA)",
             f"{_BD}:81-82,107-108,381-383,460-461,693,700-704",
-            # The model has the setting (fduc_source) and does not report it
-            f"{profile.file}:500 ({_TYPES}:1069-1070,1135-1137: fine transmit"
-            " path n of a side feeds its coarse path n)",
             f"{_AD9088}/ad9088_jesd204_fsm.c:42-106 (link parameters)",
             f"{_AD9088}/ad9088_jesd204_fsm.c:199-215 (SYSREF for the"
             " synchronization of the converter)",
