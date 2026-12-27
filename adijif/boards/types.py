@@ -1152,9 +1152,22 @@ class ReportRow:
 
 @dataclass(frozen=True)
 class ReferenceReport:
-    """Outcome of comparing a solved system with a reference."""
+    """Outcome of comparing a solved system with a reference.
+
+    A row that matches can still need a word: the release may contradict
+    itself there, or the board may do something its parts are not specified
+    for. The two other fields say so.
+    """
 
     rows: tuple[ReportRow, ...] = ()
+
+    conflicts: tuple[Conflict, ...] = ()
+    """Values the sources of the release state differently
+    (:attr:`Reference.conflicts`)."""
+
+    deviations: tuple[Deviation, ...] = ()
+    """Rules of the models the solve did not hold the board to
+    (:attr:`Variant.deviations`), without those an override replaced."""
 
     __hash__ = None  # type: ignore[assignment]
 
@@ -1186,11 +1199,23 @@ class ReferenceReport:
         raise KeyError(path)
 
     def __str__(self) -> str:
-        """Render one line per row."""
+        """Render one line per row, then one per conflict and deviation."""
         lines = [
             f"{row.verdict:<12} {row.path}: expected {row.expected!r}"
             f" ({row.source}), got {row.actual!r}"
             for row in self.rows
+        ]
+        for item in self.conflicts:
+            values = ", ".join(
+                f"{source} {value!r}" for source, value in item.values.items()
+            )
+            lines.append(
+                f"{'conflict':<12} {item.path}: {values}. Used:"
+                f" {item.chosen}. {item.note}".rstrip()
+            )
+        lines += [
+            f"{'deviation':<12} {item.key} = {item.value!r}: {item.reason}"
+            for item in self.deviations
         ]
         return "\n".join(lines)
 

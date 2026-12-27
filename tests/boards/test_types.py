@@ -12,7 +12,9 @@ from adijif.boards.types import (
     BoardNotBuildable,
     BoardSpec,
     ClockNode,
+    Conflict,
     ConverterSlot,
+    Deviation,
     KuiperEntry,
     LinkSetup,
     PllNode,
@@ -217,6 +219,30 @@ def test_exceptions():
     assert "clock.n2" in text and "24" in text and "25" in text
     assert "runtime" in text and "clock.m1" not in text
     assert "mismatch" in str(report)
+
+
+def test_a_report_says_what_a_matching_row_does_not_show():
+    row = ReportRow("outputs.REF.rate_hz", 360e6, 360e6, "dt", "match")
+    report = ReferenceReport(
+        (row,),
+        (
+            Conflict(
+                "outputs.REF.rate_hz",
+                "dt",
+                {"dt": 360e6, "hdl": 180e6},
+                {"dt": "a.dts:1", "hdl": "b.txt"},
+                "The two do not run together.",
+            ),
+        ),
+        (Deviation("rx.bit_clock_min", 5.9e9, "below the data sheet"),),
+    )
+    # Neither is a failure of the solve
+    assert report.ok
+    assert str(report).splitlines()[1:] == [
+        "conflict     outputs.REF.rate_hz: dt 360000000.0, hdl 180000000.0."
+        " Used: dt. The two do not run together.",
+        "deviation    rx.bit_clock_min = 5900000000.0: below the data sheet",
+    ]
 
 
 def _reference(**fields):

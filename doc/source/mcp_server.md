@@ -238,7 +238,7 @@ both links of `daq2` at half the rate:
 | `overrides` | The overrides that were applied.                                                 |
 | `solution`  | The solved configuration, as `solve_system` returns it.                          |
 | `upstream`  | The configuration of each clock chip that is solved on its own.                  |
-| `report`    | `ok`, the number of rows per verdict in `verdicts`, and the compared `rows`. `null` for a preset without a reference. |
+| `report`    | `ok`, the number of rows per verdict in `verdicts`, the compared `rows`, the `conflicts` between the sources of the release, and the `deviations` of the board from the rules of the models. `null` for a preset without a reference. |
 | `contract`  | The exported contract, when asked for.                                           |
 
 On failure the dict has an `error` text. These cases carry more:

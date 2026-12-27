@@ -271,6 +271,18 @@ def test_partial_preset_lists_its_gaps(monkeypatch) -> None:
     assert f"- {link}.jesd.K" in _text(at)
 
 
+def test_a_lane_rate_below_the_data_sheet_is_a_known_difference() -> None:
+    skip_solver("CPLEX")
+    preset = boards.get_preset(
+        "ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1"
+    )
+    at = _open(preset)
+    assert not at.error
+    assert "Known differences" in _subheaders(at)
+    # 181.25 MHz * 66 / 2, which the AD9081 has as 6 Gbps at least
+    assert "- rx.bit\\_clock\\_min is set to 5981250000\\: " in _text(at)
+
+
 def test_undeclared_gap_is_listed_and_fits_the_table(monkeypatch) -> None:
     preset = synthetic.bench_mxfe(reference=True)
     reference = preset.reference

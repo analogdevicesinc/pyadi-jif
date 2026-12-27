@@ -311,6 +311,14 @@ def test_solve_board_reproduces_the_reference(carrier):
     assert sum(verdicts.values()) == len(result["report"]["rows"])
     rows = {row["path"]: row for row in result["report"]["rows"]}
     assert rows["clock.m1"]["expected"] == rows["clock.m1"]["actual"] == 3
+    # What a matching row does not show
+    (deviation,) = result["report"]["deviations"]
+    assert deviation["key"] == "fpga.ref_clock_constraint"
+    assert "link clock" in deviation["reason"]
+    conflicts = boards.reference("daq2", carrier).conflicts
+    assert [item["path"] for item in result["report"]["conflicts"]] == [
+        item.path for item in conflicts
+    ]
     sysref = result["solution"]["clock"]["output_clocks"]["AD9680_sysref"]
     assert sysref["rate"] == 7812500
     assert "contract" not in result

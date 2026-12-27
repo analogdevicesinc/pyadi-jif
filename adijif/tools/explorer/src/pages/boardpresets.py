@@ -250,9 +250,19 @@ class BoardPresets(Page):
             height=560,
             column_config=_COLUMN_WIDTHS,
         )
-        if reference.waived:
+        if reference.waived or report.deviations:
             self.section("Known differences")
-            st.markdown(_bullets(path_reasons(reference.waived)))
+            st.markdown(
+                _bullets(
+                    [
+                        *path_reasons(reference.waived),
+                        *(
+                            f"{item.key} is set to {item.value}: {item.reason}"
+                            for item in report.deviations
+                        ),
+                    ]
+                )
+            )
         if reference.not_modelled:
             self.section("Not modelled")
             st.markdown(_bullets(path_reasons(reference.not_modelled)))

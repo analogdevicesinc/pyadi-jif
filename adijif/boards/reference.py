@@ -1703,8 +1703,9 @@ def check(
             solved here.
 
     Returns:
-        ReferenceReport: One row per expected value. Empty when the preset
-        has no reference.
+        ReferenceReport: One row per expected value, with the conflicts of
+        the reference and the deviations of the design. Empty when the
+        preset has no reference.
 
     Raises:
         ValueError: The system was not built by ``adijif.boards.build``,
@@ -1743,4 +1744,13 @@ def check(
     _chip_rows(rows, system, config, upstream)
     _output_rows(rows, system, config, upstream)
     rows.add_gaps()
-    return ReferenceReport(tuple(rows.rows))
+    design = board.preset.design
+    return ReferenceReport(
+        tuple(rows.rows),
+        reference.conflicts,
+        tuple(
+            item
+            for item in (design.deviations if design else ())
+            if item.key not in board.overrides
+        ),
+    )

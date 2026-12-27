@@ -720,13 +720,17 @@ def _report_json(report: _boards.ReferenceReport) -> AgentResult:
         report: Report of a solved preset.
 
     Returns:
-        ``ok``, the number of rows per verdict and the rows.
+        ``ok``, the number of rows per verdict, the rows, and what a
+        matching row does not show: ``conflicts`` between the sources and
+        ``deviations`` from the rules of the models.
     """
     rows: List[AgentResult] = [_json_safe(row) for row in report.rows]
     return {
         "ok": report.ok,
         "verdicts": dict(Counter(row["verdict"] for row in rows)),
         "rows": rows,
+        "conflicts": _json_safe(report.conflicts),
+        "deviations": _json_safe(report.deviations),
     }
 
 

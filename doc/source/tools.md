@@ -1104,6 +1104,9 @@ no setting.
 - **Blockers**: what is missing, for a preset that can't be built yet
 - **Reference and solution**: each value of the release next to the solved one,
   with a verdict and the file and line it was read from
+- **Known differences**: values that are known to differ, and rules of the
+  models that the board doesn't follow, such as a lane rate below the data
+  sheet of the converter, each with the reason
 - **Conflicts**: where the device tree, the HDL project, and the drivers
   disagree, and which one is used
 - **Diagram**: the solved system. The drawing code doesn't support every board.
