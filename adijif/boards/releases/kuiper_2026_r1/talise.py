@@ -42,8 +42,10 @@ transmitter, ``adrv9009_rx`` and ``adrv9009_tx`` in place of the ADRV9008,
 the carrier of the module. With the output clock select of the transceiver
 left open, a longer channel divider of the AD9528 on zc706 and the filters
 left out, these solve to the clocks, rates and framing below, the other
-HMC7044 of the module included. When the model changes, test the reasons
-again and remove what no longer holds.
+HMC7044 of the module included. The observation link of the zc706 trees is
+the exception: the receive model refuses its lane rate. Nothing stands in
+for the Arria 10, so a solve has not shown what its model has to do. When
+the model changes, test the reasons again and remove what no longer holds.
 
 Kuiper calls the Arria 10 SoC development kit ``socdk`` and the
 ADRV2CRR-FMC carrier ``adrv9009zu11eg_adrv2crr``; adijif names them
@@ -647,8 +649,8 @@ def _ad9528_reference(
             " :1544 no upper limit on SYSREF unless the tree sets one",
             f"{_ADRV9009}:5580-5616 the driver sets the device clock to the"
             " rate the profile names, which is the one of the tree",
-            f"{_ADRV9009}:5651-5670 the observation bandwidth is not above"
-            " 200 MHz, so the driver keeps the framing of framer B",
+            f"{at(243)} the observation bandwidth is not above 200 MHz, so"
+            f" the driver keeps the framing of framer B ({_ADRV9009}:5651-5670)",
             f"{_JESD_RX}:135-143,854-856 and {_JESD_TX}:107-115,615-617 the"
             " drivers of the link cores set the clock generators to the link"
             " clock, lane rate / 40",
@@ -979,13 +981,27 @@ _RX_REF = ("rx.fpga-ref",)
 _RX_CORE = ("rx.fpga-link",)
 _RX_SYSREF = ("rx.fpga-sysref",)
 
-_HMC7044_EVIDENCE = (
-    f"{_ADRV9009}:5580-5616 the driver sets the device clock to the rate the"
-    " profile names, which is the one of the tree",
-    f"{_ADRV9009}:5651-5670 the observation bandwidth is not above 200 MHz,"
-    " so the driver keeps the framing of framer B",
-    f"{_JESD_CORE}:304-341 link clock, lane rate / 40; :396-447 LMFC rate",
-)
+
+def _hmc7044_evidence(dts: str, bandwidth: str) -> tuple[str, ...]:
+    """Files and lines behind every HMC7044 board.
+
+    Args:
+        dts: File of the profiles.
+        bandwidth: Lines of ``adi,orx-profile-rf-bandwidth_hz``, one for
+            each transceiver of the file.
+
+    Returns:
+        tuple[str, ...]: The evidence.
+    """
+    return (
+        f"{_ADRV9009}:5580-5616 the driver sets the device clock to the rate"
+        " the profile names, which is the one of the tree",
+        f"{dts}:{bandwidth} the observation bandwidth is 200 MHz and not"
+        " above, so the driver keeps the framing of framer B"
+        f" ({_ADRV9009}:5651-5670)",
+        f"{_JESD_CORE}:304-341 link clock, lane rate / 40; :396-447 LMFC rate",
+    )
+
 
 # Neither project sets the selects, so they are those of the core
 _CORE_PLL = ("XCVR_QPLL", f"{_CORE_DEFAULT}:59 (SYS_CLK_SEL)")
@@ -1185,7 +1201,7 @@ def _fmcomms8_zcu102() -> Reference:
             " clocks",
             f"{top}:339,340,358 RX takes the SYSREF of channel 7, ORX and TX"
             " that of channel 6",
-            *_HMC7044_EVIDENCE,
+            *_hmc7044_evidence(base, "142,493"),
         ),
     )
 
@@ -1253,7 +1269,7 @@ def _fmcomms8_a10soc() -> Reference:
             " than on zcu102",
             f"{_ALTERA}:506-510 the ATX PLL makes the transmit lane clock and"
             " the CDR the receive ones",
-            *_HMC7044_EVIDENCE,
+            *_hmc7044_evidence(base, "144,495"),
         ),
     )
 
@@ -1411,7 +1427,7 @@ def _module(variant: str, chips: int, evidence: tuple[str, ...]) -> Reference:
             " SYSREF of channel 9, ORX and TX that of channel 8",
             f"{_CARRIER}:334-352 the AD9545 makes 30.72 MHz. No device tree"
             " node takes it",
-            *_HMC7044_EVIDENCE,
+            *_hmc7044_evidence(_MODULE, "319,683"),
         ),
     )
 
@@ -1423,6 +1439,7 @@ _PLUGGED_EVIDENCE = (
     f"{_PLUGGED}:121-127,141-147,161-170,191-194,225-228,256-261 and"
     " :491-497,511-517,531-540,561-564,595-598,626-631 the two transceivers"
     " of FMCOMMS8 have the same framing and rates as those of the module",
+    f"{_PLUGGED}:229,599 their observation bandwidth is 200 MHz as well",
     f"{_PLUGGED}:831 channel 9 of the carrier is the reference of the HMC7044"
     " of FMCOMMS8",
     f"{_BOARD}-sync-fmcomms8-jesd204-fsm.dts:78,86,94 the device clocks of"
@@ -1462,9 +1479,9 @@ _GAPS: dict[str, str] = {
         " observation link of this board runs at 2457.6 Mbps"
     ),
     "filters-not-in-the-solution": (
-        "The solved configuration of an ADRV9009 states neither decimation"
-        " nor interpolation, so the filters of the profile cannot be"
-        " compared with it"
+        "The solved configuration of the ADRV9009 models, those with one"
+        " link included, states neither decimation nor interpolation, so the"
+        " filters of the profile cannot be compared with it"
     ),
 }
 
@@ -1579,6 +1596,8 @@ ENTRIES = (
         "zcu102",
         "zynqmp-zcu102-rev10-adrv9008-1-2/zynqmp-zcu102-rev10-adrv9008-1",
         "adrv9008_1",
+        "default",
+        "filters-not-in-the-solution",
         reference=_adrv9008_1("zcu102"),
     ),
     _entry(
@@ -1589,6 +1608,7 @@ ENTRIES = (
         "adrv9008_1",
         "default",
         "sysref-generator",
+        "filters-not-in-the-solution",
         reference=_adrv9008_1("zc706"),
     ),
     _entry(
@@ -1599,6 +1619,7 @@ ENTRIES = (
         "adrv9008_2",
         "default",
         "reference-is-not-the-link-clock",
+        "filters-not-in-the-solution",
         reference=_adrv9008_2("zcu102"),
     ),
     _entry(
@@ -1611,6 +1632,7 @@ ENTRIES = (
         "reference-is-not-the-link-clock",
         "sysref-generator",
         "observation-lane-rate",
+        "filters-not-in-the-solution",
         reference=_adrv9008_2("zc706"),
     ),
     _entry(
