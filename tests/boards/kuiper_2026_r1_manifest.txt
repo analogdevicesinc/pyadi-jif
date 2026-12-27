@@ -22,9 +22,9 @@ zynq    zc706   ad6676evb  zynq-zc706-adv7511-ad6676-fmc       blocked
 zynq    zc706   fmcomms11  zynq-zc706-adv7511-fmcomms11        blocked
 
 # family: apollo
-versal  vck190  ad9084        versal_apollo/versal-vck190-reva-ad9084        blocked
-versal  vpk180  ad9084        versal_apollo/versal-vpk180-reva-ad9084        blocked
-versal  vpk180  ad9084_m4_l1  versal_apollo/versal-vpk180-reva-ad9084/m4_l1  blocked
+versal  vck190  ad9084        versal_apollo/versal-vck190-reva-ad9084        ready
+versal  vpk180  ad9084        versal_apollo/versal-vpk180-reva-ad9084        ready
+versal  vpk180  ad9084_m4_l1  versal_apollo/versal-vpk180-reva-ad9084/m4_l1  ready
 
 # family: dac_fmc
 zynqmp  zcu102  ad9144        zynqmp-zcu102-rev10-ad9144-fmc-ebz        blocked
