@@ -58,7 +58,8 @@ a mismatch.
 The on-chip PLL of a converter (R, D, and the two factors of the feedback)
 is the same: several sets make the clocks, and the driver of the part takes
 one. A reference states it for every part that runs on its PLL and whose
-model has the dividers.
+model has the dividers. Those the design gives say ``design``, as does the
+divider L of the ADC clock where it gives it, and the others follow.
 
 A Versal transceiver has no such set in any source of a release. The HDL
 project gives the lane rate, the reference, the PLL and the output clock to
@@ -788,6 +789,25 @@ def _on_chip_dividers(slot: ConverterSlot) -> list[str]:
         # The rates of the two sides of any other part say it
         found.append("l")
     return found + [f"pll_config.{name}" for name in names]
+
+
+def _given_on_chip_dividers(slot: ConverterSlot, pin: str) -> set[str]:
+    """Dividers of a converter that the solver was given.
+
+    Args:
+        slot: Converter slot of a preset.
+        pin: Pin level of the build.
+
+    Returns:
+        set[str]: Keys in the section of the converter. Those of the on-chip
+        PLL are given under ``pin="reference"`` only.
+    """
+    return {
+        key
+        for key in _on_chip_dividers(slot)
+        if (key == "l" or key.startswith("pll_config.") and pin == "reference")
+        and key.removeprefix("pll_config.") in slot.attrs
+    }
 
 
 def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:
@@ -1629,6 +1649,10 @@ def _chip_rows(
         upstream: Configuration of the solved upstream chips, by name.
     """
     slots = roles.slot_objects(system, system.board.preset)
+    given = {
+        slot.slot: _given_on_chip_dividers(slot, system.board.pin)
+        for slot in system.board.preset.converters
+    }
     for name, values in rows.reference.converters.items():
         part = getattr(slots.get(name), "name", "")
         # A part with one link has a section of its own; a part that holds
@@ -1640,6 +1664,7 @@ def _chip_rows(
                 expected,
                 _lookup(sections, key),
                 tree=True,
+                agrees="design" if key in given.get(name, ()) else "match",
             )
     clock = config.get("clock", {})
     fixed = roles.is_a_fixed_source(system.board.preset.board.clock)

@@ -239,7 +239,8 @@ class BoardPresets(Page):
         self.section("Reference and solution")
         st.caption(
             f"{verdict_summary(report)}. Solved with the transceiver, clock"
-            " chip and clock rate settings of the release pinned. A reported"
+            " chip, converter PLL and clock rate settings of the release"
+            " pinned. A reported"
             " value is shown and not compared. A design value is one the"
             " model repeats from the preset and does not work out."
         )

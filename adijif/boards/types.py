@@ -1122,7 +1122,8 @@ class ReportRow:
       repeats (the subclass, a JESD parameter the mode table of the part
       has no column for, often K, N and CS, the output clock select of
       a transceiver whose output clock is unused, the reference and
-      feedback dividers of a transceiver PLL, the oscillator of a
+      feedback dividers of a transceiver PLL, the dividers of a converter
+      clock that the converter slot gives, the oscillator of a
       ``fixed_clock``, the rate of a clock from outside the board, and the
       period of a SYSREF made in the FPGA);
     - ``reported``: derived in the reference, shown and not compared;

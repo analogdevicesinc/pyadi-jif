@@ -364,6 +364,34 @@ def test_the_on_chip_dividers_of_a_design_are_pins():
     assert part.l == 3 and part.r != 1
 
 
+@pytest.mark.parametrize(
+    "name, pin, given",
+    [
+        (("ad9081_fmca_ebz", "vck190"), "reference", {"pll_config.r"}),
+        (("ad9081_fmca_ebz", "vck190"), "topology", set()),
+        (
+            ("ad9081_fmca_ebz", "zc706", "np12"),
+            "reference",
+            {"pll_config.r", "pll_config.d"},
+        ),
+        (("ad9209_fmca_ebz", "vck190"), "reference", {"l", "pll_config.r"}),
+        (("ad9209_fmca_ebz", "vck190"), "topology", {"l"}),
+    ],
+)
+def test_the_report_tells_given_converter_dividers(name, pin, given):
+    report = boards.solve(*name, pin=pin).report
+    start = "converters.mxfe."
+    found = {
+        row.path.removeprefix(start): row.verdict
+        for row in report.rows
+        if row.path.startswith(start)
+    }
+    assert {key for key, how in found.items() if how == "design"} == given
+    # What follows from them is worked out
+    if pin == "reference":
+        assert found["pll_config.n_vco"] == "match"
+
+
 def _dividers(config, name):
     keys = ("m", "n", "n1", "n2")
     link = config[f"fpga_{name}"]
@@ -1424,6 +1452,9 @@ def test_converter_and_transceiver_values_of_a_reference():
     assert (row.actual, row.verdict) == ("integrated_pll", "match")
     row = report.row("converters.mxfe.pll_config.m_vco")
     assert (row.actual, row.verdict) == (8, "match")
+    # The slot gives R, and nothing chose it
+    row = report.row("converters.mxfe.pll_config.r")
+    assert (row.actual, row.verdict) == (1, "design")
     row = report.row("converters.mxfe.pll_config.serdes_pll_div")
     assert (row.actual, row.verdict) == (1, "reported")
     # Of a link: its JESD section first, then its datapath
