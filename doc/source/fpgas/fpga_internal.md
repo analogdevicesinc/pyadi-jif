@@ -47,6 +47,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **`sys_clk_select`**: Select the transceiver PLL by name. Options are *XCVR_CPLL*, *XCVR_QPLL0*, *XCVR_QPLL1* (*XCVR_QPLL*, the device tree name, is accepted for *XCVR_QPLL0*). One name is the same pin as the matching **force_** flag; a list of names lets the solver choose among them. Not set by default (7000 Series and UltraScale/UltraScale+). A Versal solve reports *XCVR_RPLL* or *XCVR_LCPLL* here, but the Versal PLLs cannot be selected through this setting yet: leave it unset on a Versal part
 - **disable_qpll1**: Never use QPLL1. ADI HDL designs wire only QPLL0 on several boards (UltraScale/UltraScale+ only)
 - **qpll_clkout_rate**: Output rate of the QPLLs (the *QPLL0CLKOUT_RATE* / *QPLL1CLKOUT_RATE* attribute): *2* for HALF, where lane rate = VCO / D, or *1* for FULL, where lane rate = 2 × VCO / D. GTH transceivers have HALF only, and ADI HDL designs are built with HALF. GTY transceivers have both. Unless this is set, a GTY solve uses HALF wherever HALF can make the lane rate and FULL, with `d` = 1, only where it cannot (lane rates above the VCO range); FULL with a larger `d` is the same VCO as HALF with `d` / 2 and is reported as that, as the Linux driver does. Set to *1*, any `d` can be used at FULL. Not set by default; the rate in use is reported as `clkout_rate` (UltraScale/UltraScale+ only)
+- **`xcvr_pll_dividers`**: Reference and feedback dividers of the transceiver PLL, per link. See [Dividers of the Transceiver PLL](#xcvr-pll-dividers)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
 - **device_clock_source**: Control the source of the **device clock**, for every link or per link. See [Device Clock Source](#device-clock-source). This would be:
@@ -134,9 +135,51 @@ sys.solve()
 
 The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names. How strictly the keys are checked depends on the setting:
 
-- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1** and **qpll_clkout_rate**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
+- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1**, **qpll_clkout_rate** and **`xcvr_pll_dividers`**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
 - **out_clk_select** needs an entry for every link, and a key that is not a converter object is an error. A converter object that is not a link of the system is ignored.
 - **requires_separate_link_layer_out_clock**: the keys are not checked.
+
+(xcvr-pll-dividers)=
+### Dividers of the Transceiver PLL
+
+The VCO of a CPLL runs at **ref clock** × `n1` × `n2` / `m`, that of every other transceiver PLL at **ref clock** × `n` / `m`. Several sets of dividers make the same VCO. The solver returns any of them, because it has no reason to prefer one, and nothing in the solution depends on the choice.
+
+It matters if the solution has to be what a board runs. Set `xcvr_pll_dividers` then: a dict keyed by the converter object of the link, with the dividers by the names they have in a solution.
+
+```{exec_code}
+:caption_output: "System output"
+import adijif
+
+sys = adijif.system("ad9680", "ad9523_1", "xilinx", 125e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.converter.sample_clock = 1e9
+sys.converter.set_quick_configuration_mode("136")
+
+sys.fpga.xcvr_pll_dividers = {sys.converter: {"m": 1, "n": 40}}
+
+link = sys.solve()["fpga_AD9680"]
+print({key: link[key] for key in ("type", "m", "n", "d", "vco")})
+```
+
+- **Form**: the dividers depend on the rates of a link, so there is no form for every link at once. A divider that isn't named is left to the solver, and so is a link with `None`. The output divider `d` can't be given: it follows from the VCO and the lane rate.
+- **PLL**: the dividers are those of the PLL the link uses, so they also restrict which one that is. `n1` and `n2` imply the CPLL, `n` rules it out, and a PLL that can't hold one of the values is left out. If the solver has several PLLs left, it chooses. If none is left, or only one that `sys_clk_select`, a **force_** flag or **disable_qpll1** rules out, building the model raises an error that lists what each PLL takes.
+- **Rates**: a set that doesn't make the lane rate, or takes the VCO out of its range, has no solution.
+- **Versal**: a given `n` is a whole number, and the PLL then has no fractional part.
+
+The solution repeats the dividers. That they are in it means that the PLL can run with them, not that the solver has found them.
+
+#### What the Linux driver programs
+
+The ADI driver for 7 Series, UltraScale and UltraScale+ transceivers works the dividers out by itself, from the rate of the **ref clock** and the lane rate, and takes the first set that fits (`drivers/iio/jesd204/xilinx_transceiver.c` at Linux `4b2e305bc496`). The output dividers of all types are 1, 2, 4 and so on. The first loop in the table is the outer one.
+
+| PLL | Search order | Transceivers |
+| --- | --- | --- |
+| CPLL (:397-421) | `m` 1, 2; `d` 1 to 8; `n1` 5, 4; `n2` 5 to 1 | GTXE2, GTHE3, GTHE4, GTYE4 |
+| QPLL (:535-591) | `m` 1 to 4; `d` 1 to 16; `n` 16, 20, 32, 40, 64, 66, 80, 100 | GTXE2 |
+| QPLL (:535-591) | the same with `n` 16, 20, 32, 40, 64, 66, 75, 80, 100, 112, 120, 125, 150, 160 | GTHE3, GTHE4 |
+| QPLL (:535-591) | the same with 33, 99 and 132 as well; HALF rate before FULL rate at each `n` | GTYE4 |
+
+A smaller `m` comes first, but that is no rule to rely on: the reference is compared in whole kilohertz with integer divisions. At the 616.67 MHz and 12.33 Gbps of the AD-FMCDAQ3-EBZ the set `m` = 1, `n` = 20 fails that comparison, and the driver takes `m` = 2, `n` = 40. The [board presets](../boards/index.md) give the set of each entry with its source. The driver has no code for Versal, where the HDL project fixes the dividers.
 
 ### Separate SYSREF Sources
 

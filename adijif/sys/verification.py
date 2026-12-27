@@ -36,7 +36,7 @@ class Violation:
         rule: What asks for the expected rate.
         relation: ``"=="``, ``">="``, ``"<="`` or ``"in"``.
         unit: What ``expected`` and ``actual`` count. ``Hz``, except for a
-            rule about the size of a link.
+            rule about the size of a link. Empty for a divider.
     """
 
     clock: str
@@ -52,9 +52,10 @@ class Violation:
         Returns:
             str: Clock name, expected and returned rate, and the rule.
         """
+        unit = f" {self.unit}" if self.unit else ""
         return (
-            f"{self.clock}: expected {self.relation} {self.expected} "
-            f"{self.unit}, got {self.actual} {self.unit} ({self.rule})"
+            f"{self.clock}: expected {self.relation} {self.expected}"
+            f"{unit}, got {self.actual}{unit} ({self.rule})"
         )
 
 
@@ -724,6 +725,44 @@ def check_fpga_link_size(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def check_fpga_pll_dividers(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the transceiver PLL of each link against the dividers given.
+
+    ``fpga.xcvr_pll_dividers`` says which of the sets with one VCO a link
+    has. The rates of a solution with another set are right all the same.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per divider with another value, or that
+        the PLL of the solution does not have.
+    """
+    fpga = system.fpga
+    if not getattr(fpga, "xcvr_pll_dividers", None):
+        return []
+    violations: List[Violation] = []
+    for name, link in system._named_links():
+        fpga_cfg = config.get(f"fpga_{name}")
+        dividers = fpga._get_for_converter("xcvr_pll_dividers", link)
+        if dividers is None or not isinstance(fpga_cfg, dict):
+            continue
+        for divider, expected in dividers.items():
+            actual = fpga_cfg.get(divider, float("nan"))
+            if actual != expected:
+                violations.append(
+                    Violation(
+                        f"divider {divider} of the transceiver PLL of {name}",
+                        expected,
+                        actual,
+                        "xcvr_pll_dividers of the FPGA gives this divider",
+                        unit="",
+                    )
+                )
+    return violations
+
+
 DEFAULT_CHECKS: List[SolutionCheck] = [
     check_user_clock_constraints,
     check_given_rates,
@@ -732,5 +771,6 @@ DEFAULT_CHECKS: List[SolutionCheck] = [
     check_fpga_device_clock,
     check_fpga_sysref,
     check_fpga_link_size,
+    check_fpga_pll_dividers,
 ]
 """Checks a new system runs after every solve, in this order."""

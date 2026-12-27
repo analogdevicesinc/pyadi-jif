@@ -93,10 +93,11 @@ can make. `adijif.utils.get_max_sample_rates` uses the same two.
   have raises `ValueError`, as it does in a solve.
 - **Not taken into account:** the settings that choose or restrict the PLL
   of a link (`sys_clk_select`, `force_cpll`, `force_qpll`, `force_qpll1`,
-  `disable_qpll1`), a `qpll_clkout_rate` given as a dict per link, and
-  `out_clk_select` and `ref_clock_constraint`. The cap stays that of
-  QPLL0 even when the link is pinned to the CPLL, so with one of these set
-  the result can be a rate that a system with that FPGA cannot solve.
+  `disable_qpll1`), a `qpll_clkout_rate` given as a dict per link,
+  `xcvr_pll_dividers`, `out_clk_select` and `ref_clock_constraint`. The
+  cap stays that of QPLL0 even when the link is pinned to the CPLL, so with
+  one of these set the result can be a rate that a system with that FPGA
+  cannot solve.
 
 To have every setting applied, add a clock chain (Step 5): the search
 then solves a full `adijif.system`.

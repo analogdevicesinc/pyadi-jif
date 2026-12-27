@@ -1,7 +1,7 @@
 """Xilinx FPGA clocking model."""
 
 from fractions import Fraction
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 from docplex.cp.modeler import if_then
 
@@ -21,6 +21,29 @@ from .sevenseries import SevenSeries as SSTransceiver
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
 from .versal import Versal as VersalTransceiver
 from .xilinx_draw import xilinx_draw
+
+
+def _ranges(values: List[int]) -> str:
+    """Write a sorted list of whole numbers, for an error message.
+
+    Args:
+        values (List[int]): The numbers.
+
+    Returns:
+        str: The numbers, with three or more in a row as "5 to 25".
+    """
+    runs: List[List[int]] = []
+    for value in values:
+        if runs and value == runs[-1][-1] + 1:
+            runs[-1].append(value)
+        else:
+            runs.append([value])
+    return ", ".join(
+        f"{run[0]} to {run[-1]}"
+        if len(run) > 2
+        else ", ".join(str(value) for value in run)
+        for run in runs
+    )
 
 
 class xilinx(xilinx_bf, xilinx_draw):
@@ -48,6 +71,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     UltraScale+ QPLLs in the same way: 2 for HALF (lane rate = VCO / D, the
     rate ADI HDL designs are built with), 1 for FULL (GTY only). Unpinned,
     a GTY uses FULL only where HALF cannot make the lane rate.
+
+    ``xcvr_pll_dividers`` pins the reference and feedback dividers of the
+    transceiver PLL, in a dict keyed by the converter object of a link.
+    Several sets make the same VCO, and the solver returns any of them.
 
     ``out_clk_select`` pins the link clock mux in the same way, except that
     a dict has to name every link.
@@ -289,6 +316,13 @@ class xilinx(xilinx_bf, xilinx_draw):
         the solver every rate the transceiver has. See the qpll_clkout_rate
         property """
 
+    _xcvr_pll_dividers = None
+
+    _pll_divider_names = ("m", "n", "n1", "n2")
+    """ Dividers that xcvr_pll_dividers names, spelled as in a solution. The
+        output divider D is none: it follows from the VCO and the lane
+        rate """
+
     _per_converter_settings = {
         "force_cpll": False,
         "force_qpll": False,
@@ -296,6 +330,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "disable_qpll1": False,
         "sys_clk_select": None,
         "qpll_clkout_rate": None,
+        "xcvr_pll_dividers": None,
         "device_clock_source": ["external"],
         "link_clock_source": None,
         "sysref_period": 128,
@@ -347,6 +382,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "disable_qpll1",
         "sys_clk_select",
         "qpll_clkout_rate",
+        "xcvr_pll_dividers",
     )
     """Every setting that is read while the solver model is built, by the
     system (name, lane count, link keys) and by this class. A system
@@ -1159,6 +1195,196 @@ class xilinx(xilinx_bf, xilinx_draw):
                 )
             pll.QPLL_CLKOUTRATE = selection
 
+    @property
+    def xcvr_pll_dividers(
+        self,
+    ) -> Optional[Dict[conv, Optional[Dict[str, int]]]]:
+        """Get the dividers that are given for the transceiver PLLs.
+
+        A CPLL has ``m``, ``n1`` and ``n2`` with VCO = reference * N1 * N2
+        / M, the other PLLs have ``m`` and ``n`` with VCO = reference * N /
+        M. Several sets make one VCO: a 250 MHz reference makes 10 GHz with
+        N = 40 and M = 1, and with N = 80 and M = 2. The solver returns any
+        of them. The Linux driver takes the first in a search order of its
+        own, so a design that has to report what a board runs gives the
+        set here.
+
+        - None (default): the solver chooses every divider.
+        - A dict {converter: dividers}, keyed by the converter object of
+          the link, with the dividers by the name they have in a solution:
+          ``{"m": 1, "n": 40}``. Dividers that are not named, and links
+          left out or given None, are not pinned. There is no form for
+          every link: the dividers depend on the rates of the link.
+
+        The output divider ``d`` cannot be given. It follows from the VCO
+        and the lane rate.
+
+        The dividers are those of the PLL the link uses, so they also say
+        which PLL that can be: one that has all of them and can hold their
+        values. ``n1`` or ``n2`` imply the CPLL and ``n`` rules it out. The
+        solver chooses among the PLLs that are left, and it is an error
+        when the model is built if none is, or if the other settings
+        (``sys_clk_select``, the ``force_`` flags, ``disable_qpll1``) leave
+        only others.
+
+        On a Versal transceiver a feedback divider that is given is a
+        whole number: the PLL then has no fractional part.
+
+        Returns:
+            None, dict: Dividers per link.
+        """
+        return self._xcvr_pll_dividers
+
+    @xcvr_pll_dividers.setter
+    def xcvr_pll_dividers(
+        self, value: Optional[Dict[conv, Optional[Dict[str, int]]]]
+    ) -> None:
+        """Set the dividers of the transceiver PLLs.
+
+        See the getter for what can be given.
+
+        Args:
+            value (None, dict): Dividers per link.
+
+        Raises:
+            ValueError: The value is no dict per link, or an entry of it
+                is no set of dividers.
+        """
+        if value is not None:
+            if not isinstance(value, Mapping):
+                raise ValueError(
+                    f"Invalid xcvr_pll_dividers {value!r}: the dividers are "
+                    + "given per link, as {converter: {'m': 1, 'n': 40}}, "
+                    + "or None for no restriction"
+                )
+            self._check_converter_keys("xcvr_pll_dividers", value)
+            value = {
+                converter: self._check_xcvr_pll_dividers(item)
+                for converter, item in value.items()
+            }
+        self._xcvr_pll_dividers = value
+
+    def _check_xcvr_pll_dividers(
+        self, value: Optional[Dict[str, int]]
+    ) -> Optional[Dict[str, int]]:
+        """Check the xcvr_pll_dividers of one link.
+
+        What a PLL can hold is checked when the model is built, because the
+        transceiver type can still change.
+
+        Args:
+            value (None, dict): Dividers by name.
+
+        Returns:
+            None, dict: The value, copied when it is a dict.
+
+        Raises:
+            ValueError: The value names no divider or an unknown one, or a
+                divider is no whole number above zero.
+        """
+        if value is None:
+            return None
+        names = ", ".join(self._pll_divider_names)
+        if not isinstance(value, Mapping) or not value:
+            raise ValueError(
+                f"Invalid xcvr_pll_dividers {value!r}, which has no divider: "
+                + f"give a dict with at least one of {names}, or None for no "
+                + "restriction"
+            )
+        for name, divider in value.items():
+            if name not in self._pll_divider_names:
+                raise ValueError(
+                    f"Invalid divider {name!r} in xcvr_pll_dividers, options "
+                    + f"are {names}. The output divider d follows from the "
+                    + "VCO and the lane rate"
+                )
+            if type(divider) is not int or divider < 1:
+                raise ValueError(
+                    f"Invalid xcvr_pll_dividers: {name} {divider!r} is not a "
+                    + "whole number above zero"
+                )
+        return dict(value)
+
+    def _refused_dividers(self, pll: Any, dividers: Dict[str, int]) -> str:
+        """Say why a transceiver PLL cannot have a set of dividers.
+
+        Args:
+            pll (Any): Model of the PLL.
+            dividers (Dict[str, int]): Dividers by name.
+
+        Returns:
+            str: What it lacks or takes instead, empty when it can have
+                them.
+        """
+        choices = {
+            name: getattr(pll, name.upper() + "_available")
+            for name in self._pll_divider_names
+            if hasattr(pll, name.upper() + "_available")
+        }
+        found = []
+        for name, value in dividers.items():
+            if name not in choices:
+                found.append(f"has no {name} (it has {', '.join(choices)})")
+            elif value not in choices[name]:
+                found.append(f"takes {name} {_ranges(choices[name])}")
+        return " and ".join(found)
+
+    def _get_plls_without_dividers(
+        self, converter: conv, candidates: List[str]
+    ) -> List[str]:
+        """Find the PLLs that cannot have the xcvr_pll_dividers of a link.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            candidates (List[str]): PLLs the other settings leave the link.
+
+        Returns:
+            List[str]: Those of the candidates the link may not use.
+
+        Raises:
+            ValueError: None of the candidates can have the dividers.
+        """
+        dividers = self._check_xcvr_pll_dividers(
+            self._get_for_converter("xcvr_pll_dividers", converter)
+        )
+        if dividers is None:
+            return []
+        plls = self._transceiver_models[converter.name].plls
+        refused = {
+            pll: self._refused_dividers(plls[pll.upper()], dividers)
+            for pll in candidates
+        }
+        if all(refused.values()):
+            raise ValueError(
+                f"xcvr_pll_dividers {dividers} for {converter.name} fit no "
+                + f"PLL this link can use on {self.transceiver_type}: "
+                + "; ".join(f"{pll} {why}" for pll, why in refused.items())
+            )
+        return [pll for pll, why in refused.items() if why]
+
+    def _pin_xcvr_pll_dividers(
+        self, converter: conv, excluded_plls: List[str]
+    ) -> None:
+        """Apply xcvr_pll_dividers to the transceiver model of a converter.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            excluded_plls (List[str]): PLLs the link may not use, as
+                _get_pll_pins gives them.
+        """
+        dividers = self._get_for_converter("xcvr_pll_dividers", converter)
+        if dividers is None:
+            return
+        for name, pll in self._transceiver_models[converter.name].plls.items():
+            if name.lower() in excluded_plls or self._refused_dividers(
+                pll, dividers
+            ):
+                continue
+            for divider, value in dividers.items():
+                setattr(pll, divider.upper(), [value])
+            if "n" in dividers and hasattr(pll, "force_integer_mode"):
+                pll.force_integer_mode = True
+
     def _check_converter_keys(
         self, name: str, value: Dict, links: Optional[List[conv]] = None
     ) -> None:
@@ -1298,9 +1524,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     ) -> Tuple[Dict[str, Any], List[str]]:
         """Work out which transceiver PLLs the link of a converter may use.
 
-        Combines force_cpll, force_qpll, force_qpll1, sys_clk_select and
-        disable_qpll1 for the transceiver model of the converter. With
-        none of them set nothing is forced and nothing is excluded.
+        Combines force_cpll, force_qpll, force_qpll1, sys_clk_select,
+        disable_qpll1 and xcvr_pll_dividers for the transceiver model of
+        the converter. With none of them set nothing is forced and nothing
+        is excluded.
 
         Args:
             converter (conv): Converter object connected to FPGA
@@ -1311,8 +1538,9 @@ class xilinx(xilinx_bf, xilinx_draw):
                 solver must not use.
 
         Raises:
-            ValueError: The settings contradict each other, or select only
-                PLLs the transceiver does not have.
+            ValueError: The settings contradict each other, select only
+                PLLs the transceiver does not have, or give dividers that
+                none of the PLLs left can have.
         """
         names = {pll: name for name, pll in self._sys_clk_select_plls.items()}
         transceiver = self._transceiver_models[converter.name]
@@ -1368,11 +1596,19 @@ class xilinx(xilinx_bf, xilinx_draw):
                     )
                 )
 
+        excluded = [pll for pll in available if pll not in allowed]
         if select is not None and len(allowed) == 1:
             # One PLL left: the same pin as its force flag
             force[allowed[0]] = True
-            return force, []
-        return force, [pll for pll in available if pll not in allowed]
+            excluded = []
+
+        # The PLLs of a Versal transceiver have no name in the settings above
+        left = [pll.lower() for pll in transceiver.plls]
+        forced = [pll for pll in left if force.get(pll)]
+        left = forced or [pll for pll in left if pll not in excluded]
+        return force, excluded + self._get_plls_without_dividers(
+            converter, left
+        )
 
     @property
     def _ref_clock_max(self) -> int:
@@ -2177,6 +2413,7 @@ class xilinx(xilinx_bf, xilinx_draw):
             ]
 
         self._pin_qpll_clkout_rate(converter)
+        self._pin_xcvr_pll_dividers(converter, excluded_plls)
 
         config = self._transceiver_models[converter.name].add_constraints(
             config, fpga_ref, converter

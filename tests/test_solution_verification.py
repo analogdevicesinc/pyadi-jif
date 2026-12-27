@@ -23,6 +23,7 @@ from adijif.sys.verification import (
     check_clock_chip_outputs,
     check_fpga_device_clock,
     check_fpga_link_size,
+    check_fpga_pll_dividers,
     check_fpga_reference_rule,
     check_fpga_sysref,
     check_given_rates,
@@ -87,6 +88,7 @@ def test_default_checks_cover_pins_chip_arithmetic_and_fpga_rule():
         check_fpga_device_clock,
         check_fpga_sysref,
         check_fpga_link_size,
+        check_fpga_pll_dividers,
     ]
     sys = _daq2()
     assert sys.solution_checks == DEFAULT_CHECKS
