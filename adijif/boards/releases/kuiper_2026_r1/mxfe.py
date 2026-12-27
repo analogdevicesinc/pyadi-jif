@@ -29,9 +29,11 @@ The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. Each was seen in a solve of the entry with
-its blockers taken away. When the model changes, test them again and remove
-what no longer holds.
+registry cannot find by itself. Those about HD follow from the mode tables.
+The others were seen in a solve of the entry with its blockers taken away;
+vck190 with GTYP transceivers stood in for vpk180, and the receive side of
+the AD9081 for the AD9209. When the model changes, test them again and
+remove what no longer holds.
 """
 
 import dataclasses
@@ -1545,8 +1547,8 @@ def _stingray_direct_clock(
         vcxo,
         dividers,
         (
-            f"{dts}:13 {includes}; :26-28 the clock of the converter is all"
-            " the tree changes",
+            f"{dts}:26-28 the clock of the converter is all the tree changes;"
+            f" :13 {includes}",
             "include/linux/clk/clkscale.h:14-40 the driver multiplies the"
             f" rate of the clock by 10 ({_AD9081}:2537-2538)",
         ),
@@ -1882,7 +1884,9 @@ def _versal_ad9082_vpk180_reference() -> Reference:
             f"{dts}:13 includes the AD9081 tree; :16 the part is all it"
             " changes",
             f"{project}:57-59 the project uses the top level and the pins of"
-            " the AD9081 project, and system_bd.tcl:10 its block design",
+            " the AD9081 project",
+            "projects/ad9082_fmca_ebz/vpk180/system_bd.tcl:10 it uses the block"
+            " design of the AD9081 project",
             *reference.evidence,
         ),
     )
@@ -1962,7 +1966,9 @@ def _versal_ad9082_vck190_reference() -> Reference:
             " 0 and 1",
             _defaults(project, "38-50", "RX and TX M 4, L 8, S 4"),
             f"{project}:57-59 the project uses the top level and the pins of"
-            " the AD9081 project, and system_bd.tcl:10 its block design",
+            " the AD9081 project",
+            "projects/ad9082_fmca_ebz/vck190/system_bd.tcl:10 it uses the block"
+            " design of the AD9081 project",
             f"{board}:434 the converter clock is channel 2",
             *_versal_board(board),
             *_CARRIER_WIRING["vck190"],
@@ -2112,7 +2118,9 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
                     " is all it changes",
                     "projects/ad9082_fmca_ebz/vck190/system_project.tcl:57-59"
                     " the project uses the top level and the pins of the"
-                    " AD9081 project, and system_bd.tcl:10 its block design",
+                    " AD9081 project",
+                    "projects/ad9082_fmca_ebz/vck190/system_bd.tcl:10 it uses"
+                    " the block design of the AD9081 project",
                 )
                 if part == "ad9082"
                 else ()
@@ -2120,6 +2128,8 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
             f"{dts}:27 includes the default tree; :66,184 deletes its clock"
             " chip and converter nodes and states new ones; :196 the"
             " converter clock is channel 2",
+            f"{dts}:32-43 the lane clocks are fixed clocks of 11.88 GHz, in"
+            " kHz",
             f"{dts}:140,155,178 channels 3, 8 and 13 are switched off. The"
             f" driver does not program them ({_HMC7044}:1288-1289,1809-1810)",
             f"{board}:148,169 the device clocks are channels 10 and 6. No"
@@ -2205,8 +2215,9 @@ def _versal_m1_l8_reference() -> Reference:
             f"{params} JESD_MODE=64B66B, REF_CLK_RATE=180, RX and TX: M 1,"
             " L 8, S 4, NP 16",
             "projects/ad9082_fmca_ebz/vpk180/system_project.tcl:57-59 the"
-            " project uses the top level and the pins of the AD9081 project,"
-            " and system_bd.tcl:10 its block design",
+            " project uses the top level and the pins of the AD9081 project",
+            "projects/ad9082_fmca_ebz/vpk180/system_bd.tcl:10 it uses the"
+            " block design of the AD9081 project",
             *_CARRIER_WIRING["vpk180"],
         ),
         _VERSAL_EVIDENCE,
