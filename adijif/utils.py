@@ -146,7 +146,7 @@ def get_max_sample_rates(
                 # Set mode
                 conv.set_quick_configuration_mode(mode, standard)
                 if max_lanes:
-                    if conv.L > max_lanes:
+                    if conv.instances * conv.L > max_lanes:
                         continue
 
                 # Set bit_clock
@@ -352,7 +352,8 @@ def _solve_one_mode(
     except Exception as e:
         raise _InfeasibleMode() from e
 
-    if fpga_max_lanes is not None and conv.L > fpga_max_lanes:
+    lanes = conv.instances * conv.L
+    if fpga_max_lanes is not None and lanes > fpga_max_lanes:
         raise _InfeasibleMode()
 
     bc_min = conv.bit_clock_min_available[jesd_class]
@@ -454,7 +455,7 @@ def _solve_one_mode_with_clock(
     except Exception as e:
         raise _InfeasibleMode() from e
 
-    if conv_local.L > fpga_local.max_serdes_lanes:
+    if conv_local.instances * conv_local.L > fpga_local.max_serdes_lanes:
         raise _InfeasibleMode()
 
     sys_obj = adijif.system(

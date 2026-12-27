@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from adijif.fpgas.fpga import fpga_link_size
+
 if TYPE_CHECKING:
     from adijif.system import system as systemc
 
@@ -33,6 +35,8 @@ class Violation:
         actual: Rate in hertz the solve returned.
         rule: What asks for the expected rate.
         relation: ``"=="``, ``">="``, ``"<="`` or ``"in"``.
+        unit: What ``expected`` and ``actual`` count. ``Hz``, except for a
+            rule about the size of a link.
     """
 
     clock: str
@@ -40,6 +44,7 @@ class Violation:
     actual: float
     rule: str
     relation: str = "=="
+    unit: str = "Hz"
 
     def __str__(self) -> str:
         """Describe the violation in one line.
@@ -48,8 +53,8 @@ class Violation:
             str: Clock name, expected and returned rate, and the rule.
         """
         return (
-            f"{self.clock}: expected {self.relation} {self.expected} Hz, "
-            f"got {self.actual} Hz ({self.rule})"
+            f"{self.clock}: expected {self.relation} {self.expected} "
+            f"{self.unit}, got {self.actual} {self.unit} ({self.rule})"
         )
 
 
@@ -601,10 +606,52 @@ def check_fpga_device_clock(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def check_fpga_link_size(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the converters and lanes of each FPGA link against its chips.
+
+    An FPGA link over several identical chips (``converter.instances``) has
+    the converters and the lanes of all of them. Both scale by the same
+    number, or the lanes would run at another rate than those of a chip.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per number of converters or lanes that
+        is not that of all chips together.
+    """
+    violations: List[Violation] = []
+    converters = system.converter
+    for conv in converters if isinstance(converters, list) else [converters]:
+        chips = conv.instances
+        for name in conv._nested if conv._nested else [conv.name]:
+            fpga_cfg = config.get(f"fpga_{name}")
+            jesd_cfg = config.get(f"jesd_{name}")
+            if not isinstance(fpga_cfg, dict) or not isinstance(jesd_cfg, dict):
+                continue
+            size = fpga_link_size(fpga_cfg, jesd_cfg)
+            for key, unit in (("M", "converters"), ("L", "lanes")):
+                expected = chips * jesd_cfg[key]
+                if size[key] != expected:
+                    violations.append(
+                        Violation(
+                            f"FPGA link of {name}",
+                            expected,
+                            size[key],
+                            f"{conv.name}.instances: {chips} chips with "
+                            f"{jesd_cfg[key]} each",
+                            unit=unit,
+                        )
+                    )
+    return violations
+
+
 DEFAULT_CHECKS: List[SolutionCheck] = [
     check_user_clock_constraints,
     check_clock_chip_outputs,
     check_fpga_reference_rule,
     check_fpga_device_clock,
+    check_fpga_link_size,
 ]
 """Checks a new system runs after every solve, in this order."""

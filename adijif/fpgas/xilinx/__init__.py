@@ -75,6 +75,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._transceiver_models = {}
         self._use_gearbox = {}
         self._sps = {}
+        self._link_sizes = {}
 
     force_separate_device_clock: bool = False
     """Force generation of separate device clock from the clock chip. In many
@@ -433,6 +434,7 @@ class xilinx(xilinx_bf, xilinx_draw):
     _transceiver_models = {}  # type: ignore
     _use_gearbox = {}  # type: ignore
     _sps = {}  # type: ignore
+    _link_sizes = {}  # type: ignore
 
     @property
     def device_clock_source(self) -> Union[List[str], Dict[conv, List[str]]]:
@@ -1502,6 +1504,10 @@ class xilinx(xilinx_bf, xilinx_draw):
                 converter.name
             ]
             pll_config["use_gearbox"] = self._use_gearbox[converter.name]
+            size = self._link_sizes[converter.name]
+            if size["instances"] > 1:
+                # A link of one chip has the M and L of its converter
+                pll_config["jesd"] = dict(size)
 
             out.append(pll_config)
 
@@ -1590,6 +1596,26 @@ class xilinx(xilinx_bf, xilinx_draw):
                 + str(self.transceiver_type)
             )
 
+    def _get_link_size(self, converter: conv) -> Dict[str, int]:
+        """Get the converters and lanes of one link of the FPGA.
+
+        Identical chips share the link: the link layer has the lanes and
+        the transport layer the converters of all of them.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            Dict[str, int]: ``instances``, the number of chips, and ``M``
+            and ``L`` over all of them.
+        """
+        chips = converter.instances
+        return {
+            "instances": chips,
+            "M": int(chips * converter.M),
+            "L": int(chips * converter.L),
+        }
+
     def _get_link_layer_output(self, converter: conv) -> Tuple[Any, Any, bool]:
         """Work out the clock at the output of the link layer of one link.
 
@@ -1608,7 +1634,8 @@ class xilinx(xilinx_bf, xilinx_draw):
         Raises:
             Exception: Invalid JESD class.
         """
-        L, M, S, Np = converter.L, converter.M, converter.S, converter.Np
+        size = self._get_link_size(converter)
+        L, M, S, Np = size["L"], size["M"], converter.S, converter.Np
         if converter.jesd_class == "jesd204b":
             link_layer_div = 40
             data_path_width = 4  # Bytes
@@ -2017,6 +2044,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         )
         self._sps[converter.name] = sps
         self._use_gearbox[converter.name] = use_gearbox
+        self._link_sizes[converter.name] = self._get_link_size(converter)
 
         sources = self._get_for_converter("device_clock_source", converter)
         if self._get_link_clock_source(converter) == "device_clock":

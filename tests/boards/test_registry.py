@@ -489,14 +489,10 @@ def test_a_carrier_adijif_does_not_have_blocks_with_its_name():
     assert len(preset.blockers) == 1
 
 
-def test_identical_chips_in_one_slot_block_until_a_model_has_instances():
+def test_identical_chips_in_one_slot_block_nothing():
     slot = synthetic.BENCH_MXFE.converters[0]
     preset = _bench(converters=(dataclasses.replace(slot, instances=2),))
-    assert preset.status == "blocked"
-    (blocker,) = preset.blockers
-    assert "2 chips share slot 'mxfe'" in blocker
-    assert "'instances'" in blocker
-    assert _bench().blockers == ()
+    assert preset.blockers == ()
 
 
 def test_a_subclass_0_link_blocks_nothing():
@@ -517,7 +513,8 @@ def test_a_link_on_a_part_the_model_does_not_have_blocks():
         "link 'orx' is on part 'obs' of slot 'trx', which the adijif model"
         " adrv9009 does not have (parts: adc, dac)"
     ) in preset.blockers
-    assert not any("'rx'" in text for text in preset.blockers)
+    # Four chips on its links are not a reason
+    assert len(preset.blockers) == 1
     # A link without a path on a part that holds its links in parts is a
     # mistake of the design, not something adijif lacks: no blocker
     (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]

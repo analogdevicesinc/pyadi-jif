@@ -59,6 +59,9 @@ value differs from TX. Single-direction systems emit no overrides.
   the `xgt_wizard` flow does not cover it.
 - The FPGA must be configured with `setup_by_dev_kit_name()` so the
   solved clock names (`<carrier>_<link>_ref_clk`) can be located.
+- With several identical chips on one FPGA link
+  ([instances](#converters-instances)), the lane counts are
+  those of the FPGA link, over all chips.
 - Note: the `ad9081_fmca_ebz/zcu102` HDL project has not yet adopted the
   `xgt_wizard` flow (`daq2`, `daq3`, and `adrv9371x` carriers have). The
   generated Tcl variables are exactly what such a conversion sources.

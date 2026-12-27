@@ -2,6 +2,7 @@
 
 import inspect
 from abc import ABCMeta, abstractmethod
+from numbers import Integral
 from typing import Any, Dict, List, Optional, Union
 
 from ..common import core
@@ -34,6 +35,15 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             Empty for a part that is its own link.
         """
         return list(self._nested or [])
+
+    def _link_attributes(self) -> List[str]:
+        """Names of every link of the part, those switched off included.
+
+        Returns:
+            List[str]: Attribute names, empty for a part that is its own
+            link.
+        """
+        return list(getattr(self, "_link_names", None) or self.nested_links)
 
     @classmethod
     def link_parts(cls) -> Optional[List[str]]:
@@ -477,6 +487,79 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """Whether this link asks for a SYSREF clock."""
         return self.sysref_source != "none"
 
+    _instances = 1
+
+    @property
+    def instances(self) -> int:
+        """How many identical chips share the FPGA links of the converter.
+
+        With two ADRV9009 on one FPGA (AD-FMCOMMS8-EBZ) the HDL design has
+        one JESD204 link per direction, over the lanes of both chips. The
+        same goes for the two sides of an AD9084, which have a link each.
+        ``M`` and ``L`` of the FPGA link are then those of one chip times
+        this number. All that is a ratio of the two is that of one chip:
+        ``F``, ``S``, ``K``, the lane rate, the LMFC, and the samples per
+        clock of the transport layer.
+
+        The settings of the converter are those of one chip, and so is its
+        part of a solution. The totals are in the FPGA part
+        (``config["fpga_<link>"]["jesd"]``) when there is more than one
+        chip.
+
+        A part with several links, such as an MxFE or a transceiver, has
+        one number for all of them: ``converter.instances``. Its links
+        report the same number, and refuse another one when the system is
+        solved.
+
+        The system still asks for one clock of each kind. Not modelled:
+        the clock chip outputs of the other chips, a difference in the
+        settings of the chips, and their synchronisation.
+
+        Returns:
+            int: Number of chips, 1 by default.
+        """
+        return self._instances
+
+    @instances.setter
+    def instances(self, value: int) -> None:
+        """Set how many identical chips share the FPGA links.
+
+        Args:
+            value (int): Number of chips.
+
+        Raises:
+            ValueError: Not a whole number of 1 or more.
+        """
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, Integral)
+            or value < 1
+        ):
+            raise ValueError(
+                "instances is the number of identical chips on one FPGA"
+                f" link, a whole number of 1 or more, got {value!r}"
+            )
+        self._instances = int(value)
+        for name in self._link_attributes():
+            getattr(self, name).instances = value
+
+    def _check_instances(self) -> None:
+        """Check that every link of the part has the number of the part.
+
+        Raises:
+            ValueError: ``instances`` was set on a link of the part, or a
+                link was replaced after it was set on the part.
+        """
+        for name in self._link_attributes():
+            count = getattr(self, name).instances
+            if count != self.instances:
+                raise ValueError(
+                    f"{name}.instances is {count} and that of the"
+                    f" {self.name} is {self.instances}. The chips share"
+                    " every link of the part, so there is one number: set"
+                    " instances on the converter itself"
+                )
+
     _sysref_from_generator = False
     """A clock chip makes the SYSREF of this link with a generator. The
     system sets it on every link each time it builds the model."""
@@ -534,7 +617,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """
         if type(self).link_parts() == []:
             return
-        names = getattr(self, "_link_names", None) or self.nested_links
+        names = self._link_attributes()
         raise AttributeError(
             f"{self.name} has several links and each has its own {setting}: "
             + ", ".join(f"{name}.{setting}" for name in names)

@@ -157,7 +157,7 @@ add an expression to `sys.model` using the solver's native API.
   `adijif.SolutionVerificationError`, which names the clock, the expected
   rate and the returned rate. Its `violations` attribute holds one
   `adijif.sys.Violation` per broken rule, with the fields `clock`,
-  `expected`, `actual`, `rule` and `relation`. The usual cause is a pin
+  `expected`, `actual`, `rule`, `relation` and `unit`. The usual cause is a pin
   that contradicts a built-in rule: with the default
   `sys.fpga.ref_clock_constraint = "CORE_CLOCK"` the FPGA reference must be
   the lane rate / 40 (or / 66), so set it to `"Unconstrained"` before

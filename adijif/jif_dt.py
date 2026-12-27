@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from adijif.fpgas.fpga import fpga_link_size
+
 CONTRACT_NAME = "adi.jif-dt"
 CONTRACT_VERSION = "1.0"
 
@@ -186,6 +188,15 @@ class JifDtContract:
         name = converter.name
         jesd = solution[f"jesd_{name}"]
         fpga_config = solution[f"fpga_{name}"]
+        chips = fpga_link_size(fpga_config, jesd)["instances"]
+        if chips > 1:
+            raise ValueError(
+                f"{CONTRACT_NAME} {CONTRACT_VERSION} cannot describe {chips}"
+                f" chips on one FPGA link ({name}.instances): a"
+                " link has one set of JESD parameters for the converter and"
+                " the FPGA, and each clock one sink"
+            )
+
         converter_type = converter.converter_type.lower()
         if converter_type == "adc":
             direction = "adc-to-fpga"

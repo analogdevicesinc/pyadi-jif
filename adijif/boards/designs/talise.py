@@ -22,9 +22,9 @@ chips of such a board share one FPGA link per direction. A slot states the
 link of one chip and how many chips there are.
 
 Every variant states what the release selects, and every preset is
-``blocked``: adijif has no model of the observation link, of the ADRV9008,
-of several chips on one link, and lacks two of the carriers. The blockers
-of a preset say what it waits for.
+``blocked``: adijif has no model of the observation link and of the
+ADRV9008, and lacks two of the carriers. The blockers of a preset say what
+it waits for.
 """
 
 import dataclasses

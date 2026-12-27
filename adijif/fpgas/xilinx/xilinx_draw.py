@@ -4,6 +4,7 @@ from typing import Dict, List, Optional
 
 from adijif.converters.converter import converter as Converter
 from adijif.draw import Layout, Node
+from adijif.fpgas.fpga import fpga_link_size
 
 
 class xilinx_draw:
@@ -304,6 +305,35 @@ class xilinx_draw:
         div = 40 if converter.encoding == "8b10b" else 66
         return converter.bit_clock / div
 
+    @staticmethod
+    def _draw_other_chips(
+        lo: Layout, converter: Converter, chips: int, jesd: Node
+    ) -> List[Node]:
+        """Add the other chips on the link of a converter to a diagram.
+
+        Only their framer or deframer is drawn: the clock chip outputs that
+        feed them are not modelled.
+
+        Args:
+            lo (Layout): Layout object that has the first chip.
+            converter (Converter): Converter that stands for all chips.
+            chips (int): Number of chips, the first included.
+            jesd (Node): Framer or deframer of the first chip.
+
+        Returns:
+            List[Node]: Framer or deframer of each chip added.
+        """
+        found = []
+        for number in range(2, chips + 1):
+            chip = Node(
+                f"{converter.name.upper()} chip {number}",
+                ntype="jif-container-converter",
+            )
+            found.append(Node(jesd.name, ntype=jesd.ntype))
+            chip.add_child(found[-1])
+            lo.add_node(chip)
+        return found
+
     def draw(
         self,
         config: Dict,
@@ -519,7 +549,12 @@ class xilinx_draw:
         # Replace the converter-side remote placeholder with a SERDES
         # node owned by JESD204-PHY-IP, then chain through link + transport.
         new_serdes = None
+        lanes = 0
         if system_draw:
+            size = fpga_link_size(
+                config["fpga"], {"M": converter.M, "L": converter.L}
+            )
+            lanes = size["L"]
             remote_node = lo.get_node(remote_node_name)
             assert remote_node, f"No {remote_node_name} found in layout"
             parent = lo.get_node(converter.name.upper())
@@ -543,21 +578,26 @@ class xilinx_draw:
             # Each lane traverses the cable. For ADCs the converter
             # framer drives the FPGA deserializer; for DACs the FPGA
             # serializer drives the converter deframer.
-            for _ in range(converter.L):
-                lane_rate = converter.bit_clock
-                src, dst = (
-                    (new_serdes, converter_jesd)
-                    if is_dac
-                    else (converter_jesd, new_serdes)
-                )
-                lo.add_connection(
-                    {
-                        "from": src,
-                        "to": dst,
-                        "rate": lane_rate,
-                        "type": "data",
-                    }
-                )
+            # Every chip on the link brings its own lanes.
+            others = self._draw_other_chips(
+                lo, converter, size["instances"], converter_jesd
+            )
+            for chip_jesd in (converter_jesd, *others):
+                for _ in range(lanes // size["instances"]):
+                    lane_rate = converter.bit_clock
+                    src, dst = (
+                        (new_serdes, chip_jesd)
+                        if is_dac
+                        else (chip_jesd, new_serdes)
+                    )
+                    lo.add_connection(
+                        {
+                            "from": src,
+                            "to": dst,
+                            "rate": lane_rate,
+                            "type": "data",
+                        }
+                    )
 
         if system_draw:
             # Add the link-layer counterpart to the SERDES.
@@ -570,7 +610,7 @@ class xilinx_draw:
             link_child = Node(link_child_label, ntype=link_child_ntype)
             link_layer.add_child(link_child)
             div = 40 if converter.encoding == "8b10b" else 66
-            for _ in range(converter.L):
+            for _ in range(lanes):
                 src, dst = (
                     (link_child, new_serdes)
                     if is_dac

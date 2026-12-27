@@ -471,12 +471,6 @@ def _part_blockers(
         cls = converters.get(slot.part.lower())
         if cls is None:
             found.append(f"adijif has no converter model {slot.part!r}")
-            continue
-        if slot.instances > 1 and not hasattr(cls, "instances"):
-            found.append(
-                f"{slot.instances} chips share slot {slot.slot!r} and"
-                " adijif converters have no 'instances' setting"
-            )
     parts = {slot.slot: slot.part for slot in slots}
     for link in links:
         cls = converters.get(parts.get(link.slot, "").lower())

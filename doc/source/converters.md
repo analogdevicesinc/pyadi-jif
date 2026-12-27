@@ -115,6 +115,45 @@ print([name for name in config["clock"]["output_clocks"] if "sysref" in name])
 
 You can change the setting after a solve. The next `sys.solve()` builds the model again and keeps your clock constraints. A constraint on a SYSREF clock that is gone raises a `KeyError`: call `sys.clear_clock_constraints()` and add the others again.
 
+(converters-instances)=
+## Several identical chips on one FPGA link
+
+Some boards have two or four identical converters that share one JESD204 link of the FPGA. The AD-FMCOMMS8-EBZ has two ADRV9009, and its HDL design has one receive and one transmit link over the lanes of both. The two sides of an AD9084 are used in the same way. Configure the converter as one of the chips, and set **instances** to how many there are:
+
+```{exec_code}
+:caption_output: Links of one chip and of the FPGA
+import adijif
+
+sys = adijif.system("adrv9009", "hmc7044", "xilinx", 122.88e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.converter.adc.set_quick_configuration_mode("17", "jesd204b")
+sys.converter.dac.set_quick_configuration_mode("7", "jesd204b")
+sys.converter.adc.sample_clock = 245.76e6
+sys.converter.dac.sample_clock = 245.76e6
+sys.converter.instances = 2
+config = sys.solve()
+for link in ("adc", "dac"):
+    chip = config[f"jesd_{link}"]
+    print(link, "chip:", {"M": chip["M"], "L": chip["L"]})
+    print(link, "FPGA:", config[f"fpga_{link}"]["jesd"])
+```
+
+| Part of the model | With `instances` set to n |
+| --- | --- |
+| `M` and `L` of the FPGA link | n times those of one chip, in `config["fpga_<link>"]["jesd"]`. The entry isn't there for a single chip |
+| Lanes counted against `fpga.max_serdes_lanes` | n times those of one chip |
+| `config["jesd_<link>"]` and the settings of the converter | Those of one chip |
+| `F`, `S`, `K`, lane rate, LMFC, samples per clock, all clock rates | The same as for one chip |
+
+A part with several links has one number for all of them. Set it on the part, `sys.converter.instances`, and not on one of its links. The next solve after a change builds the model again and keeps your clock constraints.
+
+The number doesn't model:
+
+- the clock chip outputs of the other chips. The system asks for one clock of each kind. The board needs an output with the same rate and divider for every chip, so check that the clock chip has enough of them.
+- chips that differ in rate, mode, or data path. Use a list of converters for those: each has its own FPGA link.
+- the synchronization of the chips, such as SYSREF delays between them.
+
 ## External PLL Clocking
 
 Sometimes it is necessary to use an external PLL to clock a converter which may not necessarily come directly from a clock chip. This is done be inserting a PLL between the clock chip and the converter. The API do insert an external PLL is done through the system class's **add_pll_inline** method. Below is a basic example with the ADF4371:

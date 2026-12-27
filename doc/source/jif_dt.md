@@ -97,3 +97,7 @@ For a SYSREF from the generator of an AD9528, the error names `clock.sysref` and
 Nested transceivers and MxFE systems require an explicit follow-up extension so
 their multiple links retain stable identities rather than relying on computed
 dictionary key parsing.
+
+The contract has one set of JESD parameters per link and one sink per clock. It
+can't describe several chips on one FPGA link, so the export raises a
+`ValueError` for a solution with `instances` above 1.

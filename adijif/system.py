@@ -545,8 +545,9 @@ class system(SystemPLL, system_draw):
 
         The solver model of the first call is kept for the next ones, with
         the constraints added to it. It is built again when a PLL was
-        added, a converter profile changed or a setting of ``self.fpga``
-        or the ``sysref_source`` of a link changed since. After a changed
+        added, a converter profile changed or a setting of ``self.fpga``,
+        the ``instances`` of a converter or the ``sysref_source`` of a
+        link changed since. After a changed
         setting the clock constraints are added to the new model as well,
         and one on a clock that is gone (the SYSREF or the FPGA device clock
         of a link that no longer takes it from the clock chip) raises; after
@@ -716,9 +717,10 @@ class system(SystemPLL, system_draw):
     def _invalidate_changed_configuration(self) -> None:
         """Rebuild the model when a setting it was built from has changed.
 
-        Covers converters that track editable profile state, the source
-        of SYSREF of every link, the FPGA settings, and the settings of a
-        clock chip that lists them: they are read while the model is
+        Covers converters that track editable profile state, the number
+        of chips of every converter, the source of SYSREF of every link,
+        the FPGA settings, and the settings of a clock chip that lists
+        them: they are read while the model is
         built, so one changed after a solve would otherwise be ignored
         without notice. An unchanged system keeps its model, and with it
         the constraints that live with the model.
@@ -758,14 +760,29 @@ class system(SystemPLL, system_draw):
         self._settings_signature = settings
 
     def _settings_signatures(self) -> Dict[str, Optional[tuple]]:
-        """Snapshot of the settings of the links, the FPGA and the clock chip.
+        """Snapshot of the settings of the parts and the links.
 
         Returns:
             Dict[str, Optional[tuple]]: Signature by the kind of component,
             as :meth:`_describe_changes` names it.
         """
         clock = getattr(self.clock, "_configuration_signature", None)
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
         return {
+            "Converter": tuple(
+                (
+                    f"{conv.name}.instances",
+                    (
+                        conv.instances,
+                        *(link.instances for _, link in self._links_of(conv)),
+                    ),
+                )
+                for conv in converters
+            ),
             "Link": tuple(
                 (f"{name}.sysref_source", link.sysref_source)
                 for name, link in self._named_links()
@@ -855,6 +872,43 @@ class system(SystemPLL, system_draw):
             return [(name, getattr(conv, name)) for name in conv._nested]
         return [(conv.name, conv)]
 
+    def _check_lanes(self, links: List[convc]) -> None:
+        """Check that the links fit on the transceivers of the FPGA.
+
+        Every chip of a converter has lanes of its own, also where several
+        share one FPGA link.
+
+        Args:
+            links: Converter object of every link counted.
+
+        Raises:
+            Exception: The ADC links or the DAC links need more lanes than
+                the FPGA has, or a link is of neither kind.
+        """
+        needed = {"adc": 0, "dac": 0}
+        for link in links:
+            ctype = link.converter_type.lower()
+            if ctype not in needed:
+                raise Exception(f"Unknown converter type: {ctype}")
+            needed[ctype] += link.instances * link.L
+        if max(needed.values()) <= self.fpga.max_serdes_lanes:
+            return
+        text = (
+            f"Max SERDES lanes exceeded. {self.fpga.max_serdes_lanes} "
+            "only available"
+        )
+        several = [
+            f"{link.instances} x {link.L} for {link.name}"
+            for link in links
+            if link.instances > 1
+        ]
+        if several:
+            text += (
+                f", and the ADC links need {needed['adc']} and the DAC links "
+                f"{needed['dac']} (instances x L: {', '.join(several)})"
+            )
+        raise Exception(text)
+
     def _check_sysref_plls(self) -> None:
         """Refuse a SYSREF PLL that has no clock to make.
 
@@ -909,7 +963,8 @@ class system(SystemPLL, system_draw):
         system is then as it was before the call: correct the setting and
         solve again on the same object. The clock constraints the wiring
         started with stay: the persistent ones, and after a changed FPGA,
-        clock chip or ``sysref_source`` setting the others as well.
+        clock chip, ``instances`` or ``sysref_source`` setting the others
+        as well.
 
         Args:
             out_clock_constraints: Dict of exact target rates of generated
@@ -996,6 +1051,8 @@ class system(SystemPLL, system_draw):
             # this system would be ignored by every link. Checked before
             # anything is written to the model.
             self.fpga._check_link_settings(self._links())
+            for conv in convs:
+                conv._check_instances()
             self._check_sysref_plls()
             self._prepare_sysref()
 
@@ -1004,8 +1061,7 @@ class system(SystemPLL, system_draw):
 
             # Initialize loop variables for clock constraints
             self.fpga.configs = []  # reset
-            serdes_used_tx: int = 0
-            serdes_used_rx: int = 0
+            counted: List[convc] = []
             sys_refs = []  # DEBUG ONLY
             sys_ref_names = []  # DEBUG ONLY
 
@@ -1034,33 +1090,8 @@ class system(SystemPLL, system_draw):
                         pll._setup_bsync_reference(pll._bsync_reference)
 
             for conv in convs:
-                if conv._nested:  # MxFE, Transceivers
-                    for name in conv._nested:
-                        ctype = getattr(conv, name).converter_type.lower()
-                        if ctype == "adc":
-                            serdes_used_rx += getattr(conv, name).L
-                        elif ctype == "dac":
-                            serdes_used_tx += getattr(conv, name).L
-                        else:
-                            raise Exception(f"Unknown converter type {ctype}")
-                else:
-                    ctype = conv.converter_type.lower()
-                    if ctype == "adc":
-                        serdes_used_rx += conv.L
-                    elif ctype == "dac":
-                        serdes_used_tx += conv.L
-                    else:
-                        raise Exception(f"Unknown converter type: {ctype}")
-
-                if (
-                    serdes_used_rx > self.fpga.max_serdes_lanes
-                    or serdes_used_tx > self.fpga.max_serdes_lanes
-                ):
-                    raise Exception(
-                        "Max SERDES lanes exceeded. {} only available".format(
-                            self.fpga.max_serdes_lanes
-                        )
-                    )
+                counted.extend(link for _, link in self._links_of(conv))
+                self._check_lanes(counted)
 
                 # Check to make sure static configurations are in range
                 conv.validate_config()
@@ -1168,8 +1199,8 @@ class system(SystemPLL, system_draw):
 
         Raises:
             RuntimeError: A setting of ``self.fpga`` or ``self.clock``
-                that the model build reads, or the ``sysref_source`` of a
-                link, was changed since :meth:`initialize` built the model.
+                that the model build reads, the ``instances`` of a converter
+                or the ``sysref_source`` of a link, was changed since :meth:`initialize` built the model.
         """
         built_with = getattr(self, "_settings_signature", None)
         if not self._initialized or built_with is None:
@@ -1198,8 +1229,8 @@ class system(SystemPLL, system_draw):
         """Solve actual solver on model which has been fully configured.
 
         The model is solved as :meth:`initialize` built it. An FPGA
-        setting changed since then is not in it, nor is the
-        ``sysref_source`` of a link or a setting of a clock chip that lists
+        setting changed since then is not in it, nor are the ``instances``
+        of a converter, the ``sysref_source`` of a link or a setting of a clock chip that lists
         what its model reads, so this raises instead of returning a result
         without the change.
 
@@ -1208,8 +1239,9 @@ class system(SystemPLL, system_draw):
 
         Raises:
             Exception: Solver invalid
-            RuntimeError: A setting of ``self.fpga`` or ``self.clock``, or
-                the ``sysref_source`` of a link, was changed after
+            RuntimeError: A setting of ``self.fpga`` or ``self.clock``, the
+                ``instances`` of a converter or the ``sysref_source`` of a
+                link, was changed after
                 :meth:`initialize` built the model. Call
                 :meth:`initialize` or :meth:`solve` again.
             SolutionVerificationError: The returned solution breaks a clock

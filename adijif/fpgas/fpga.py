@@ -9,6 +9,30 @@ from adijif.gekko_trans import gekko_translation
 from adijif.solvers import CpoSolveResult
 
 
+def fpga_link_size(fpga_config: Dict, jesd_config: Dict) -> Dict[str, int]:
+    """Get the converters and lanes of a solved link as the FPGA has it.
+
+    Several identical chips share one FPGA link (``converter.instances``),
+    and the ``jesd_<link>`` section of a solution describes the link of one
+    of them.
+
+    Args:
+        fpga_config (Dict): The ``fpga_<link>`` section of a solution.
+        jesd_config (Dict): The ``jesd_<link>`` section of the solution.
+
+    Returns:
+        Dict[str, int]: ``instances``, the number of chips, and ``M`` and
+        ``L`` over all of them. Those of the link itself when the FPGA
+        section states none: then there is one chip.
+    """
+    if "jesd" in fpga_config:
+        return dict(fpga_config["jesd"])
+    size = {
+        key: int(jesd_config[key]) for key in ("M", "L") if key in jesd_config
+    }
+    return {"instances": 1, **size}
+
+
 class fpga(core, gekko_translation, metaclass=ABCMeta):
     """Parent metaclass for all FPGA classes."""
 
