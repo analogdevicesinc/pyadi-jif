@@ -906,6 +906,80 @@ def check_fpga_pll_dividers(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def check_fpga_pll_rates(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the arithmetic of the transceiver PLL of each link.
+
+    The reference and the dividers in front of the VCO make its rate, and the
+    dividers behind it the lane rate. The model of the FPGA has these rules
+    too. Here they hold for a stored or edited configuration as well, also
+    where nothing gives the dividers (``xcvr_pll_dividers``).
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per VCO that the reference and the
+        dividers do not make, per lane rate that the VCO does not make, and
+        per feedback divider that is not its whole part and its fraction.
+    """
+    fpga = system.fpga
+    lane_rate_of = getattr(fpga, "_lane_rate_of", None)
+    if lane_rate_of is None:
+        return []
+    violations: List[Violation] = []
+    rates = output_clock_rates(config)
+    for name, link in system._named_links():
+        pll = config.get(f"fpga_{name}")
+        if not isinstance(pll, dict) or not all(
+            _is_number(pll.get(key)) for key in ("vco", "m", "d")
+        ):
+            continue
+        what = f"of the transceiver PLL of {name}"
+        n = pll.get("n")
+        if n is None and "n1" in pll and "n2" in pll:
+            n = pll["n1"] * pll["n2"]
+        divider = pll.get("n_dot_frac", n)
+        if _is_number(n) and "n_dot_frac" in pll:
+            parts = n + pll.get("sdm_data", 0) / 2 ** pll.get("sdm_width", 0)
+            if parts != divider:
+                violations.append(
+                    Violation(
+                        f"feedback divider {what}",
+                        parts,
+                        divider,
+                        "n + sdm_data / 2**sdm_width",
+                        unit="",
+                    )
+                )
+        reference = rates.get(f"{fpga.name}_{name}_ref_clk")
+        if _is_number(reference) and _is_number(divider):
+            vco = reference * divider / pll["m"]
+            if abs(vco - pll["vco"]) > TOLERANCE_HZ:
+                violations.append(
+                    Violation(
+                        f"VCO {what}",
+                        vco,
+                        pll["vco"],
+                        "transceiver reference * N / M",
+                    )
+                )
+        lane_rate = lane_rate_of(pll)
+        if (
+            _is_number(link.bit_clock)
+            and abs(lane_rate - link.bit_clock) > TOLERANCE_HZ
+        ):
+            violations.append(
+                Violation(
+                    f"lane rate {what}",
+                    link.bit_clock,
+                    lane_rate,
+                    "2 * VCO / D, less the divider at the output of the PLL",
+                )
+            )
+    return violations
+
+
 def check_fpga_shared_quads(system: "systemc", config: Dict) -> List[Violation]:
     """Check the QPLLs of the links that share a transceiver quad.
 
@@ -1062,6 +1136,7 @@ DEFAULT_CHECKS: List[SolutionCheck] = [
     check_fpga_sysref,
     check_fpga_link_size,
     check_fpga_pll_dividers,
+    check_fpga_pll_rates,
     check_fpga_shared_quads,
 ]
 """Checks a new system runs after every solve, in this order."""

@@ -47,6 +47,27 @@ class xilinx_draw:
             }
         )
 
+    @staticmethod
+    def _lane_rate_of(pll: Dict) -> float:
+        """Work the lane rate out from the PLL of a transceiver.
+
+        A lane sends a bit on both edges of the clock, so it runs at twice
+        the VCO, less the dividers behind it. A QPLL of UltraScale and
+        UltraScale+ and the LCPLL of Versal report the one at their output as
+        ``clkout_rate``. The QPLL of a 7 series part always halves the VCO.
+        A CPLL and the RPLL of Versal have no divider there.
+
+        Args:
+            pll (Dict): FPGA section of a solution, with ``type``, ``vco``
+                and ``d``.
+
+        Returns:
+            float: Lane rate in bits per second.
+        """
+        behind_the_vco = 1 if pll["type"] in ("cpll", "rpll") else 2
+        rate = pll.get("clkout_rate") or behind_the_vco
+        return pll["vco"] * 2 / (rate * pll["d"])
+
     def _draw_phy(self, config: Dict, converter: Converter = None) -> tuple:
         """Draw the PHY layer for the Xilinx FPGA.
 
@@ -137,10 +158,11 @@ class xilinx_draw:
             # Define common in/out
             in_c = m
             xcvr_out = d
-            xcvr_out_rate = config["fpga"]["vco"] / config["fpga"]["d"]
 
         else:
-            qpll = Node("QPLL", ntype="qpll")
+            # A QPLL, or the RPLL or LCPLL of a Versal part
+            pll_name = config["fpga"]["type"]
+            qpll = Node(pll_name.upper(), ntype=pll_name)
             phy.add_child(qpll)
 
             # Put stuff in QPLL
@@ -189,22 +211,10 @@ class xilinx_draw:
             phy.add_connection({"from": n, "to": pfd})
 
             xcvr_out = d
-            # The transceiver output is the lane rate. A QPLL that reports
-            # its output rate (UltraScale and UltraScale+ QPLL0/QPLL1,
-            # Versal LCPLL) makes 2 * VCO / (clkout_rate * D): VCO / D at
-            # HALF rate (2), twice that at FULL rate (1). The 7 series
-            # QPLL has no such setting and makes VCO / D.
-            clkout_rate = config["fpga"].get("clkout_rate")
-            if clkout_rate:
-                xcvr_out_rate = (
-                    config["fpga"]["vco"]
-                    * 2
-                    / (clkout_rate * config["fpga"]["d"])
-                )
-            else:
-                xcvr_out_rate = config["fpga"]["vco"] / config["fpga"]["d"]
-
             in_c = m
+
+        # The transceiver output is the lane rate
+        xcvr_out_rate = self._lane_rate_of(config["fpga"])
 
         # Divider complex
         trx_dividers = Node("Transceiver Dividers", ntype="trx-dividers")

@@ -143,6 +143,12 @@ def test_gty_qpll_pinned_to_a_rate_is_drawn_at_the_lane_rate(
         ({"type": "qpll1", "vco": 10e9, "d": 4, "clkout_rate": 2}, 2.5e9),
         # Versal LCPLL reports its output rate the same way
         ({"type": "lcpll", "vco": 10e9, "d": 2, "clkout_rate": 1}, 10e9),
+        # The Versal RPLL and a CPLL have none, and make 2 * VCO / D (AM002,
+        # UG476): a 10 Gbps lane runs from 5 GHz
+        ({"type": "rpll", "vco": 5e9, "d": 1}, 10e9),
+        ({"type": "rpll", "vco": 8e9, "d": 4}, 4e9),
+        ({"type": "cpll", "vco": 5e9, "d": 1, "n1": 5, "n2": 4}, 10e9),
+        ({"type": "cpll", "vco": 5e9, "d": 2, "n1": 5, "n2": 4}, 5e9),
         # The 7 series QPLL has no output rate setting: VCO / D
         ({"type": "qpll", "vco": 10e9, "d": 1}, 10e9),
         ({"type": "qpll", "vco": 10e9, "d": 2}, 5e9),
@@ -162,6 +168,30 @@ def test_qpll_output_is_drawn_from_the_reported_output_rate(
 
     assert drawn["PLLCLKSEL-Mux"] == [lane_rate]
     assert drawn["OUTCLKSEL-Mux"] == [lane_rate / 40]
+
+
+@pytest.mark.drawing
+def test_an_rpll_is_drawn_at_the_lane_rate_and_by_its_name(drawn, monkeypatch):
+    # It was drawn as a QPLL, with the VCO of 5 GHz and 125 MHz behind the
+    # dividers
+    skip_solver("CPLEX")
+    names = []
+    add_child = Node.add_child
+
+    def spy(self, child):
+        names.append(child.name)
+        return add_child(self, child)
+
+    monkeypatch.setattr(Node, "add_child", spy)
+    system = _ad9680("vck190")
+    system.fpga.force_rpll = True
+
+    fpga, lane_rate = _solve_and_draw(system)
+
+    assert (fpga["type"], fpga["vco"], fpga["d"]) == ("rpll", 5e9, 1)
+    assert drawn["PLLCLKSEL-Mux"] == [10e9]
+    assert drawn["OUTCLKSEL-Mux"] == [250e6]
+    assert "RPLL" in names and "QPLL" not in names
 
 
 @pytest.mark.parametrize(

@@ -153,7 +153,8 @@ add an expression to `sys.model` using the solver's native API.
   constraints on that clock for the new ones.
 - **Every solve is checked.** After the solver returns, the rates in the
   result are compared with your constraints, with the arithmetic of the
-  clock chip and of the on-chip PLL of an AD9081, and with the FPGA
+  clock chip, of the transceiver PLLs and of the on-chip PLL of an AD9081,
+  and with the FPGA
   reference rules (`ref_clock_constraint` and
   the reported `out_clk_select`, where the link clock is the output clock of
   the transceiver). A result that breaks one of them raises
