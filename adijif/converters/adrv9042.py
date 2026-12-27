@@ -360,6 +360,7 @@ class adrv9042(_adrv9042_clock, converter):
         F_available
     ) = []
     _link_names = ("framer0", "framer1", "framer2", "deframer0", "deframer1")
+    _one_sysref = True
 
     def __init__(self, model=None, solver=None) -> None:
         if solver not in (None, "CPLEX"):

@@ -103,6 +103,20 @@ class fpga(core, gekko_translation, metaclass=ABCMeta):
     """Whether the class models SYSREF made in the FPGA, for the links whose
     ``sysref_source`` is ``"fabric"``."""
 
+    def _check_one_sysref(
+        self, part: str, links: List[Tuple[str, conv]]
+    ) -> None:
+        """Check the SYSREF of links that have to get the same one.
+
+        Called by the system for a part with one SYSREF, when the FPGA makes
+        it for its links. FPGA classes with a counter per link override it.
+
+        Args:
+            part (str): Name of the part.
+            links (List[Tuple[str, conv]]): Name and converter object of
+                every link of the part that takes the SYSREF.
+        """
+
     request_sysref: bool = False
     """Ask for an output with SYSREF for the FPGA, ``<fpga name>_sysref``.
     Its rate is the SYSREF of every link that takes one, so they all get one

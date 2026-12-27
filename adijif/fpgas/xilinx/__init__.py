@@ -786,8 +786,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             ValueError: The period is no whole number of multiframes.
         """
         period = self._get_for_converter("sysref_period", converter)
-        octets, _, transport_width = self._get_data_path(converter)
-        cycles = Fraction(octets) * converter.K / Fraction(transport_width)
+        cycles = self._get_multiframe_cycles(converter)
         if (period / cycles).denominator == 1:
             return
         fits = cycles.numerator * (1 + cycles.numerator % 2)
@@ -801,6 +800,77 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             f"LMFC or LEMC, and {period} cycles of the device clock are "
             f"{float(period / cycles):g} multiframes of {float(cycles):g} "
             f"cycles. {advice}"
+        )
+
+    def _get_multiframe_cycles(self, converter: conv) -> Fraction:
+        """Get the length of a multiframe in cycles of the device clock.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            Fraction: Cycles per multiframe, or per extended multiblock.
+        """
+        octets, _, transport_width = self._get_data_path(converter)
+        return Fraction(octets) * converter.K / Fraction(transport_width)
+
+    def _check_one_sysref(
+        self, part: str, links: List[Tuple[str, conv]]
+    ) -> None:
+        """Check that the counters of links with one SYSREF give one rate.
+
+        Every link has a counter on its device clock. The device clocks of
+        the links of a part can differ, and one period for all of them then
+        makes as many rates.
+
+        Args:
+            part (str): Name of the part.
+            links (List[Tuple[str, conv]]): Name and converter object of
+                every link of the part that takes the SYSREF.
+
+        Raises:
+            ValueError: The rates differ.
+        """
+        if not all(_is_known(link.multiframe_clock) for _, link in links):
+            # The check of the solution compares them
+            return
+        rates = {}
+        options = {}
+        for name, link in links:
+            cycles = self._get_multiframe_cycles(link)
+            clock = Fraction(link.multiframe_clock) * cycles
+            period = self._get_for_converter("sysref_period", link)
+            rates[name] = clock / period
+            options[name] = {
+                clock / count: count
+                for count in range(2, self._sysref_period_max + 1, 2)
+                if (count / cycles).denominator == 1
+            }
+        if max(rates.values()) - min(rates.values()) <= 1:
+            return
+        common = set.intersection(*(set(option) for option in options.values()))
+        advice = (
+            f"No sysref_period up to {self._sysref_period_max} gives them "
+            "one rate"
+        )
+        if common:
+            slower = [rate for rate in common if rate <= min(rates.values())]
+            rate = max(slower) if slower else min(common)
+            advice = (
+                f"A sysref_period per link gives {float(rate) / 1e3:g} kHz "
+                "with "
+                + ", ".join(
+                    f"{name} {option[rate]}" for name, option in options.items()
+                )
+            )
+        raise ValueError(
+            f"{part} has one SYSREF for its links, and the counters in the "
+            "FPGA make "
+            + ", ".join(
+                f"{name} {float(rate) / 1e3:g} kHz"
+                for name, rate in rates.items()
+            )
+            + f": sysref_period counts the device clock of each link. {advice}"
         )
 
     def _get_link_clock_source(self, converter: conv) -> str:

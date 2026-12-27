@@ -676,7 +676,8 @@ def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
     (``sysref_source`` ``"fabric"``). Its rate is that clock over
     ``fpga.sysref_period``, and has to divide the LMFC or LEMC. The second
     is an output of the clock chip or a SYSREF PLL (``fpga.request_sysref``)
-    with the rate of every link that takes SYSREF.
+    with the rate of every link that takes SYSREF. A part with one SYSREF
+    for all of its links has one rate for them, whoever makes it.
 
     Args:
         system: Solved system.
@@ -687,6 +688,7 @@ def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
         that does not divide the LMFC or LEMC.
     """
     violations = _violations_of_the_sysref_to_the_fpga(system, config)
+    violations += _violations_of_one_sysref(system, config)
     for name, link in system._named_links():
         fpga_cfg = config.get(f"fpga_{name}")
         jesd_cfg = config.get(f"jesd_{name}")
@@ -723,6 +725,48 @@ def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
                     f"SYSREF has to divide the LMFC or LEMC {multiframe} Hz",
                 )
             )
+    return violations
+
+
+def _violations_of_one_sysref(
+    system: "systemc", config: Dict
+) -> List[Violation]:
+    """Compare the SYSREF rates of the links of a part that has one SYSREF.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per link with another rate than the
+        first link of the part that takes SYSREF.
+    """
+    violations: List[Violation] = []
+    outputs = output_clock_rates(config)
+    converters = system.converter
+    for conv in converters if isinstance(converters, list) else [converters]:
+        if not conv._one_sysref:
+            continue
+        rates = {}
+        for name, link in system._links_of(conv):
+            if link.sysref_source == "clock":
+                rates[name] = outputs.get(f"{name}_sysref")
+            elif link.sysref_source == "fabric":
+                fpga_cfg = config.get(f"fpga_{name}") or {}
+                rates[name] = fpga_cfg.get("sysref_rate")
+        # One that is missing is for the checks of the outputs to report
+        known = [(name, rate) for name, rate in rates.items() if rate]
+        for name, rate in known[1:]:
+            first, expected = known[0]
+            if abs(rate - expected) > TOLERANCE_HZ:
+                violations.append(
+                    Violation(
+                        f"SYSREF of {name}",
+                        expected,
+                        rate,
+                        f"{conv.name} has one SYSREF: that of {first}",
+                    )
+                )
     return violations
 
 

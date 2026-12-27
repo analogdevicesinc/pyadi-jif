@@ -290,6 +290,25 @@ def test_the_adrv9042_with_one_link_and_with_none():
     assert system.converter.sysref_candidates() == []
 
 
+def test_the_adrv9042_has_one_sysref():
+    # The clock chip cannot follow a counter in the FPGA
+    system = adrv9042(framer0="fabric")
+    with pytest.raises(
+        ValueError,
+        match="ADRV9042 has one SYSREF.*'fabric' for framer0 and 'clock' for "
+        "deframer0",
+    ):
+        system.solve()
+    for link in ("framer0", "deframer0"):
+        getattr(system.converter, link).sysref_source = "fabric"
+    config = system.solve()
+    rates = {
+        config[f"fpga_{link}"]["sysref_rate"]
+        for link in ("framer0", "deframer0")
+    }
+    assert len(rates) == 1
+
+
 def test_a_single_adrv9042_link_without_sysref():
     system = build("adrv9042_rx", "hmc7044", 122_880_000)
     system.converter.reference_clock = 245_760_000

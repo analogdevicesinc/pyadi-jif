@@ -329,7 +329,7 @@ A board without a clock chip that makes SYSREF can have a counter for it in the 
 
 `sysref_period` is the period in cycles of that clock. It's a parameter of the design, `SYSREF_PERIOD`, so the solver doesn't choose it. The default is 128, as in the HDL. The counter takes even numbers up to 512. Give a dict to set it per link.
 
-SYSREF has to divide the LMFC or LEMC, so a period has to be a whole number of multiframes. The solve stops with an error if it isn't. The configuration of the link in the FPGA has the result:
+SYSREF has to divide the LMFC or LEMC, so a period has to be a whole number of multiframes. The solve stops with an error if it isn't. An AD9371 or ADRV9042 has one SYSREF for all of its links: they have to take it from one place, and the periods have to make it at one rate. The device clocks of the links can differ, so this can need a period per link. The error names the periods that do. The configuration of the link in the FPGA has the result:
 
 ```{exec_code}
 :caption_output: "SYSREF of the FPGA"

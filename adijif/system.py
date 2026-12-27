@@ -1106,6 +1106,40 @@ class system(SystemPLL, system_draw):
             f"makes that SYSREF from its device clock, and {why}"
         )
 
+    def _check_one_sysref(self) -> None:
+        """Refuse different SYSREFs for the links of a part that has one.
+
+        Raises:
+            ValueError: The links take it from different places, or the FPGA
+                makes it at different rates.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        for conv in converters:
+            if not conv._one_sysref:
+                continue
+            links: Dict[str, List[Tuple[str, convc]]] = {}
+            for name, link in self._links_of(conv):
+                if link.sysref_source != "none":
+                    links.setdefault(link.sysref_source, []).append(
+                        (name, link)
+                    )
+            if len(links) > 1:
+                raise ValueError(
+                    f"{conv.name} has one SYSREF for its links, and "
+                    "sysref_source is "
+                    + " and ".join(
+                        f"{source!r} for {', '.join(name for name, _ in some)}"
+                        for source, some in links.items()
+                    )
+                    + ". Give the links that take it the same source"
+                )
+            if "fabric" in links:
+                self.fpga._check_one_sysref(conv.name, links["fabric"])
+
     def _fpga_configuration_signature(self) -> Optional[tuple]:
         """Snapshot of the FPGA settings as the model build reads them.
 
@@ -1230,6 +1264,7 @@ class system(SystemPLL, system_draw):
             self._check_converter_names()
             self._scope_variable_names()
             self._check_sysref_of_the_fpga()
+            self._check_one_sysref()
             self._check_sysref_for_the_fpga()
             self._check_sysref_plls()
             self._prepare_sysref()

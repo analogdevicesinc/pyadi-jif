@@ -23,6 +23,10 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
     transceivers"""
     _nested = False
 
+    _one_sysref = False
+    """Whether the links of the part get one common SYSREF, as its model has
+    it. They then take it from one place, at one rate."""
+
     @property
     def nested_links(self) -> List[str]:
         """Names of the attributes that hold the links of the part.

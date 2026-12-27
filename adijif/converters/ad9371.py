@@ -202,6 +202,7 @@ class ad9371(adrv9009):
 
     name = "AD9371"
     _nested = ["adc", "obs", "dac"]
+    _one_sysref = True
     _lmfc_divisor_sysref_available = [*range(1, 65)]
 
     def __init__(

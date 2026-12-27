@@ -266,6 +266,96 @@ def test_a_period_for_no_link_of_the_system():
         system.solve()
 
 
+# -- a part with one SYSREF for all of its links ----------------------------
+
+
+def ad9371(period=None, **sources):
+    """AD9371 with one SYSREF input for RX, observation RX and TX.
+
+    All three run at 122.88 MSPS with S1 K32, an LMFC of 3.84 MHz. A frame
+    has F 4, 2 and 2 octets a lane, and a cycle of the device clock 4: that
+    clock is 122.88, 61.44 and 61.44 MHz, and a multiframe 32, 16 and 16
+    cycles.
+    """
+    skip_solver("CPLEX")
+    system = adijif.system("ad9371", "ad9528", "xilinx", 122.88e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    for link, source in sources.items():
+        getattr(system.converter, link).sysref_source = source
+    if period is not None:
+        system.fpga.sysref_period = {
+            getattr(system.converter, link): cycles
+            for link, cycles in period.items()
+        }
+    return system
+
+
+ALL_FABRIC = {"adc": "fabric", "obs": "fabric", "dac": "fabric"}
+
+
+def test_one_sysref_comes_from_one_place():
+    system = ad9371(adc="fabric")
+    with pytest.raises(
+        ValueError,
+        match="AD9371 has one SYSREF.*'fabric' for adc and 'clock' for obs, "
+        "dac",
+    ):
+        system.solve()
+
+
+def test_one_sysref_has_one_rate():
+    system = ad9371(**ALL_FABRIC)
+    with pytest.raises(ValueError, match="AD9371 has one SYSREF") as error:
+        system.solve()
+    assert "adc 960 kHz" in str(error.value)
+    assert "dac 480 kHz" in str(error.value)
+    assert "480 kHz with adc 256, obs 128, dac 128" in str(error.value)
+
+
+def test_one_sysref_with_the_period_of_each_link():
+    system = ad9371({"adc": 256}, **ALL_FABRIC)
+    config = system.solve()
+    for link in ALL_FABRIC:
+        assert config[f"fpga_{link}"]["sysref_rate"] == 480e3
+    # Links that take no SYSREF are not asked for the rate
+    for period, sources in (
+        (None, {"adc": "fabric", "obs": "none", "dac": "none"}),
+        (None, {"adc": "none", "obs": "fabric", "dac": "fabric"}),
+    ):
+        assert ad9371(period, **sources).solve()
+
+
+def test_no_period_gives_the_links_one_sysref(monkeypatch):
+    # A counter that ends before the 32 cycles of a multiframe of adc
+    system = ad9371(**ALL_FABRIC)
+    monkeypatch.setattr(type(system.fpga), "_sysref_period_max", 30)
+    system.fpga.sysref_period = 2
+    with pytest.raises(ValueError, match="No sysref_period up to 30"):
+        system.solve()
+
+
+def test_the_check_of_one_sysref_after_the_solve():
+    system = ad9371({"adc": 256}, **ALL_FABRIC)
+    config = system.solve()
+    assert check_fpga_sysref(system, config) == []
+    system.fpga.sysref_period = 128
+    config["fpga_adc"]["sysref_rate"] = 960e3
+    violations = check_fpga_sysref(system, config)
+    assert [str(violation) for violation in violations] == [
+        f"SYSREF of {link}: expected == 960000.0 Hz, got 480000.0 Hz "
+        "(AD9371 has one SYSREF: that of adc)"
+        for link in ("obs", "dac")
+    ]
+
+    system = ad9371()
+    config = system.solve()
+    assert check_fpga_sysref(system, config) == []
+    outputs(config)["obs_sysref"]["rate"] /= 2
+    (violation,) = check_fpga_sysref(system, config)
+    assert violation.clock == "SYSREF of obs"
+
+
 # -- what cannot make it ----------------------------------------------------
 
 
