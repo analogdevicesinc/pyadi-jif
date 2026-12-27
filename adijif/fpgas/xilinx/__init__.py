@@ -1644,11 +1644,13 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             fpga_ref (int, float): Reference of the transceiver in hertz.
 
         Returns:
-            str: "fraction" when no whole feedback divider of a PLL the
-                link can use makes its lane rate, and xcvr_pll_fractional_n
-                would help. "any" when a fraction does not make it either.
-                Empty when a divider the link may have does, or when that
-                cannot be told.
+            str: "fraction" when no whole feedback divider the settings of
+                the link leave makes its lane rate, and xcvr_pll_fractional_n
+                would help. "settings" when the transceiver has a divider
+                that does and the settings exclude it, and "settings and
+                fraction" when that one needs xcvr_pll_fractional_n too.
+                "any" when it has none. Empty when a divider the link may
+                have does, or when that cannot be told.
         """
         model = self._transceiver_models.get(converter.name)
         plls = self._link_plls.get(converter.name, [])
@@ -1661,18 +1663,45 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         ):
             return ""
         candidates = [model.plls[pll.upper()] for pll in plls]
-        lane_rate = converter.bit_clock
-        if not any(pll.vcos(lane_rate) for pll in candidates) or any(
-            pll.makes(lane_rate, fpga_ref) for pll in candidates
+        link = (converter.bit_clock, fpga_ref)
+        if not any(pll.vcos(converter.bit_clock) for pll in candidates) or any(
+            pll.makes(*link) for pll in candidates
         ):
             return ""
+        allowed = self._allows_fractional_n(converter)
         # A lane never runs from an RPLL with a fraction
-        if "lcpll" in plls and model.plls["LCPLL"].makes(
-            lane_rate, fpga_ref, fraction=True
-        ):
-            allowed = self._allows_fractional_n(converter)
+        if "lcpll" in plls and model.plls["LCPLL"].makes(*link, fraction=True):
             return "" if allowed else "fraction"
+        # The settings are in the dividers of the model of the link
+        every = VersalTransceiver(
+            parent=self,
+            transceiver_type=self.transceiver_type,
+            speed_grade=self.speed_grade,
+        ).plls
+        if any(pll.makes(*link) for pll in every.values()):
+            return "settings"
+        if every["LCPLL"].makes(*link, fraction=True):
+            return "settings" if allowed else "settings and fraction"
         return "any"
+
+    def _pll_settings(self, converter: conv) -> List[str]:
+        """List the settings that restrict the transceiver PLL of a link.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            List[str]: Names of those that are set on a Versal part.
+        """
+        names = (
+            "force_rpll",
+            "force_lcpll",
+            "sys_clk_select",
+            "xcvr_pll_dividers",
+        )
+        return [
+            name for name in names if self._get_for_converter(name, converter)
+        ]
 
     def _check_converter_keys(
         self, name: str, value: Dict, links: Optional[List[conv]] = None

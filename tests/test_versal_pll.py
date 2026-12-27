@@ -472,14 +472,91 @@ def test_a_failed_solve_says_that_no_fraction_helps(allowed, pll):
     assert "xcvr_pll_fractional_n" not in text
 
 
-def test_a_lane_rate_without_an_rpll_fraction_is_told_too():
-    # 256 MHz makes 10 Gbps with a fraction on the LCPLL only
-    sys = _daq2()
-    sys.fpga.sys_clk_select = "XCVR_RPLL"
+@pytest.mark.parametrize(
+    "reference, settings, names, solves",
+    [
+        # 10 GHz / 100 MHz is 100 on the LCPLL, and the RPLL ends at 80
+        (100e6, {"force_rpll": True}, ["force_rpll"], (1, 100)),
+        # 10 GHz * 3 / 375 MHz is 80
+        (
+            375e6,
+            {"xcvr_pll_dividers": {"m": 1}},
+            ["xcvr_pll_dividers"],
+            (3, 80),
+        ),
+        # Without the pin a whole one does, and a fraction with it is 26.67
+        (
+            375e6,
+            {"xcvr_pll_dividers": {"m": 1}, "xcvr_pll_fractional_n": True},
+            ["xcvr_pll_dividers"],
+            (3, 80),
+        ),
+        (
+            100e6,
+            {"sys_clk_select": "XCVR_RPLL", "xcvr_pll_dividers": {"m": 1}},
+            ["sys_clk_select", "xcvr_pll_dividers"],
+            (1, 100),
+        ),
+        # 39.0625, which the LCPLL makes and which has to be allowed as well
+        (
+            256e6,
+            {"sys_clk_select": "XCVR_RPLL"},
+            ["sys_clk_select", "xcvr_pll_fractional_n"],
+            None,
+        ),
+        (
+            256e6,
+            {"force_rpll": True, "xcvr_pll_fractional_n": True},
+            ["force_rpll"],
+            None,
+        ),
+    ],
+)
+def test_a_failed_solve_names_the_settings_that_exclude_a_divider(
+    reference, settings, names, solves
+):
+    sys = _daq2(reference=reference)
+    for name, value in settings.items():
+        if name == "xcvr_pll_dividers":
+            value = {sys.converter: value}
+        setattr(sys.fpga, name, value)
     with pytest.raises(Exception, match="No solution found") as error:
         sys.solve()
-    assert "whole or with a fraction" in str(error.value)
-    assert "xcvr_pll_fractional_n" not in str(error.value)
+    text = str(error.value)
+    assert f"from {reference / 1e6:g} MHz" in text
+    assert "Another transceiver reference is needed" not in text
+    every = (
+        "force_rpll",
+        "force_lcpll",
+        "sys_clk_select",
+        "xcvr_pll_dividers",
+        "xcvr_pll_fractional_n",
+    )
+    assert [name for name in every if f"fpga.{name}" in text] == names
+
+    # The same reference without what the message names
+    sys = _daq2(reference=reference)
+    sys.fpga.xcvr_pll_fractional_n = solves is None
+    link = sys.solve()["fpga_AD9680"]
+    if solves:
+        assert reference * link["n"] / link["m"] == link["vco"]
+        assert sys.fpga._missing_divider(sys.converter, reference) == ""
+    else:
+        assert link["n_dot_frac"] / link["m"] == 39.0625
+
+
+def test_a_pinned_m_can_need_a_fraction():
+    # 10 GHz / 160 MHz is 62.5, and 125 with M = 2
+    sys = _daq2(reference=160e6)
+    sys.fpga.xcvr_pll_dividers = {sys.converter: {"m": 1}}
+    with pytest.raises(Exception, match="No solution found") as error:
+        sys.solve()
+    assert "No whole feedback divider that the link may have" in str(
+        error.value
+    )
+    assert "xcvr_pll_fractional_n" in str(error.value)
+    sys.fpga.xcvr_pll_dividers = None
+    assert sys.solve()["fpga_AD9680"]["n"] == 125
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,31 @@ from adijif.gekko_trans import RATE_TOLERANCE, _is_known
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
 
+_MISSING_DIVIDERS = {
+    "fraction": (
+        ". No whole feedback divider that the link may have makes the lane "
+        "rate of {links}. The LCPLL can add a fraction to the divider: set "
+        "fpga.xcvr_pll_fractional_n to allow it"
+    ),
+    "settings": (
+        ". No feedback divider makes the lane rate of {links}. Without these "
+        "settings another PLL or reference divider M of the transceiver does"
+    ),
+    "settings and fraction": (
+        ". No feedback divider makes the lane rate of {links}. Without these "
+        "settings the LCPLL does, with a fraction: set "
+        "fpga.xcvr_pll_fractional_n as well to allow it"
+    ),
+    "any": (
+        ". No feedback divider of a transceiver PLL, whole or with a "
+        "fraction, makes the lane rate of {links}. It has to be exact, and a "
+        "fraction has up to 2**24 steps. Another transceiver reference is "
+        "needed"
+    ),
+}
+"""What to say of the links that lack a divider, by what
+``xilinx._missing_divider`` finds."""
+
 
 class SystemPLL:
     """PLL helper methods for System models."""
@@ -258,7 +283,8 @@ class SystemPLL:
 
         Returns:
             str: Sentences to append, empty unless the reference of a link
-            is given and no whole feedback divider makes its lane rate.
+            is given and no feedback divider the link may have makes its
+            lane rate.
         """
         missing_divider = getattr(self.fpga, "_missing_divider", None)
         if missing_divider is None:
@@ -267,7 +293,7 @@ class SystemPLL:
         for record in self._clock_constraints:
             if record.kind == "equal_to" and record.is_numeric:
                 rates[record.name] = record.value
-        found: Dict[str, List[str]] = {"fraction": [], "any": []}
+        found: Dict[str, List[str]] = {}
         for name, link in self._named_links():
             reference = rates.get(
                 f"{name}_fpga_ref_clk",
@@ -275,26 +301,20 @@ class SystemPLL:
             )
             missing = reference and missing_divider(link, reference)
             if missing:
-                found[missing].append(
+                item = (
                     f"{name} ({link.bit_clock / 1e9:.10g} Gbps from "
                     f"{reference / 1e6:.10g} MHz)"
                 )
-        text = ""
-        if found["fraction"]:
-            text += (
-                ". No whole feedback divider of a transceiver PLL makes the "
-                f"lane rate of {', '.join(found['fraction'])}. The LCPLL can "
-                "add a fraction to the divider: set "
-                "fpga.xcvr_pll_fractional_n to allow it"
-            )
-        if found["any"]:
-            text += (
-                ". No feedback divider of a transceiver PLL, whole or with a "
-                f"fraction, makes the lane rate of {', '.join(found['any'])}. "
-                "It has to be exact, and a fraction has up to 2**24 steps. "
-                "Another transceiver reference is needed"
-            )
-        return text
+                if missing.startswith("settings"):
+                    settings = self.fpga._pll_settings(link)
+                    item += " with " + " and ".join(
+                        f"fpga.{setting}" for setting in settings
+                    )
+                found.setdefault(missing, []).append(item)
+        return "".join(
+            _MISSING_DIVIDERS[missing].format(links=", ".join(links))
+            for missing, links in found.items()
+        )
 
     def _can_ask_for_more_than(self, limit: Union[int, float]) -> bool:
         """Say whether a setting can ask the generator for a faster SYSREF.
