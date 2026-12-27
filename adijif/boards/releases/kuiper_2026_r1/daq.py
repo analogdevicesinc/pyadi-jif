@@ -22,12 +22,13 @@ Which source wins on daq3:
 
 - framing, clock dividers and transceiver selects: the device tree, with the
   mode table of the AD9144 driver, which is also that of the AD9152;
-- AD9528 PLL2 dividers and the exact rates: the driver, from
-  ``adi,pll2-m1-frequency``. The tree states whole hertz;
+- AD9528 PLL2 dividers and every rate made from the M1 output: the driver,
+  from ``adi,pll2-m1-frequency``. The tree states whole hertz, and the exact
+  rates follow from the dividers;
 - SYSREF: the driver, which sets the K divider of the SYSREF generator from
   the LMFC of the RX link when the links start (rule ``ad9528``);
-- lane rate and transceiver PLL dividers: the driver. The HDL projects are
-  generated for other lane rates;
+- lane rate and transceiver PLL dividers: the driver. The HDL projects ask
+  for other lane rates and reference clocks;
 - S and the JESD class: the HDL project.
 
 Derived from source, not observed on hardware.
@@ -701,6 +702,7 @@ def _daq3_reference(
     dtsi: str,
     project: str,
     lane_rate: tuple[float, int],
+    ref_clk: tuple[float, int],
     rx_pll: Val,
     tx_pll: Val,
     rx_out: Val,
@@ -720,6 +722,8 @@ def _daq3_reference(
         project: Path of the carrier's ``system_project.tcl``.
         lane_rate: Lane rate the HDL project is generated for, and the line
             that states it.
+        ref_clk: Transceiver reference the HDL project is generated for, and
+            the line that states it.
         rx_pll: Transceiver PLL of the RX link.
         tx_pll: Transceiver PLL of the TX link.
         rx_out: Output clock select of the RX link.
@@ -741,15 +745,29 @@ def _daq3_reference(
         cite = f"{_AD9144}:93 (mode 4, adi,jesd-link-mode at {dtsi}:166)"
         return Val(value, "runtime", cite=cite)
 
+    pll2 = (
+        f"{_AD9528}:695-744 (ad9528_calc_dividers, from"
+        f" adi,pll2-m1-frequency at {dtsi}:45)"
+    )
+    m1_out = f"{_AD9528}:1052-1071 (VCO over M1)"
+
+    def from_m1(line: object) -> str:
+        return f"{m1_out}; {dtsi}:{line}"
+
     def out(
-        label: str, channel: int, role: str, rate: Fraction, div: int, line: int
+        label: str,
+        channel: int,
+        role: str,
+        div: int,
+        line: int,
+        alt: dict[str, float] | None = None,
     ) -> RefOut:
-        cite = f"{dtsi}:{line} (M1 output at :45 over the channel divider)"
+        cite = from_m1(f"{line} (the channel divider)")
         return RefOut(
             label,
             channel,
             (role,),
-            Val(rate, "dt", cite=cite),
+            Val(_DAQ3_RATE / div, "runtime", alt or {}, cite),
             dt(div, line),
             parent="m1_out",
         )
@@ -763,14 +781,11 @@ def _daq3_reference(
             ("ADC_SYSREF", 8, "rx.sysref", "110-111"),
         )
     ]
-    pll2 = (
-        f"{_AD9528}:695-744 (ad9528_calc_dividers, from"
-        f" adi,pll2-m1-frequency at {dtsi}:45)"
-    )
-    m1_out = f"{_AD9528}:1052-1071 (VCO over M1)"
+    adc_rate = from_m1("129,207 (ADC_CLK, input divider 1)")
     built_hz, built_line = lane_rate
     lane = f"{_JESD_CORE}:219-262 (M 2, 16 bits, 4 lanes)"
     built = f"{project}:{built_line} (LANE_RATE)"
+    ref_hz, ref_line = ref_clk
     return Reference(
         links=(
             RefLink(
@@ -788,8 +803,8 @@ def _daq3_reference(
                     "HD": Val(1, "derived"),
                     "jesd_class": Val("jesd204b", "hdl", cite=f"{_DAQ3_BD}:98"),
                 },
-                sample_rate_hz=dt(
-                    _DAQ3_RATE, "206 (1233333333, in whole hertz)"
+                sample_rate_hz=Val(
+                    _DAQ3_RATE, "runtime", {"dt": 1233333333}, adc_rate
                 ),
                 lane_rate_hz=Val(
                     _DAQ3_LANE, "runtime", {"hdl": built_hz}, lane
@@ -814,8 +829,10 @@ def _daq3_reference(
                     "subclass": dt(1, 168),
                     "jesd_class": Val("jesd204b", "hdl", cite=f"{_DAQ3_BD}:51"),
                 },
-                sample_rate_hz=dt(
-                    _DAQ3_RATE, "45,62,169 (DAC_CLK, interpolation 1)"
+                sample_rate_hz=Val(
+                    _DAQ3_RATE,
+                    "runtime",
+                    cite=from_m1("62,169 (DAC_CLK, interpolation 1)"),
                 ),
                 lane_rate_hz=Val(
                     _DAQ3_LANE, "runtime", {"hdl": built_hz}, lane
@@ -834,11 +851,11 @@ def _daq3_reference(
             "vco": Val(float(_DAQ3_VCO), "derived"),
         },
         outputs=(
-            out("DAC_CLK", 2, "dac.device-clock", _DAQ3_RATE, 1, 62),
-            out("DAC_CLK_FMC", 4, "tx.fpga-ref", _DAQ3_REF, 2, 71),
+            out("DAC_CLK", 2, "dac.device-clock", 1, 62),
+            out("DAC_CLK_FMC", 4, "tx.fpga-ref", 2, 71, {"hdl": ref_hz}),
             *(output for output, _ in sysref),
-            out("ADC_CLK_FMC", 9, "rx.fpga-ref", _DAQ3_REF, 2, 120),
-            out("ADC_CLK", 13, "adc.device-clock", _DAQ3_RATE, 1, 129),
+            out("ADC_CLK_FMC", 9, "rx.fpga-ref", 2, 120, {"hdl": ref_hz}),
+            out("ADC_CLK", 13, "adc.device-clock", 1, 129),
         ),
         # As on daq2: the link clocks are the output clocks of the
         # transceivers, and the FPGA takes a SYSREF per link
@@ -851,8 +868,36 @@ def _daq3_reference(
                 values={"runtime": _DAQ3_RATE, "dt": 1233333333},
                 cites={"runtime": m1_out, "dt": f"{dtsi}:45"},
                 note="The device tree asks for a whole number of hertz. The"
-                " driver takes 37/3 of the VCXO, which is a third of a"
-                " hertz more.",
+                " driver programs dividers that make 37/3 of the VCXO, a"
+                " third of a hertz more. The same holds for every rate made"
+                " from this one: the four outputs that divide it and the"
+                " sample rates.",
+            ),
+            Conflict(
+                path="rx.sample_rate_hz",
+                chosen="runtime",
+                values={"runtime": _DAQ3_RATE, "dt": 1233333333},
+                cites={"runtime": adc_rate, "dt": f"{dtsi}:206"},
+                note="The sampling frequency of the device tree is in whole"
+                " hertz. The AD9680 runs on ADC_CLK, the M1 output of the"
+                " clock chip.",
+            ),
+            *(
+                Conflict(
+                    path=f"outputs.{label}.rate_hz",
+                    chosen="runtime",
+                    values={"runtime": _DAQ3_REF, "hdl": ref_hz},
+                    cites={
+                        "runtime": from_m1(f"{line} (the channel divider)"),
+                        "hdl": f"{project}:{ref_line} (REF_CLK)",
+                    },
+                    note="REF_CLK is the transceiver reference the HDL"
+                    " project asks for, together with its lane rate. The"
+                    " clock chip gives another one. The driver reads that"
+                    " rate back and computes the transceiver PLL dividers"
+                    f" from it ({_ADXCVR}:938,950-952,612-642).",
+                )
+                for label, line in (("DAC_CLK_FMC", 71), ("ADC_CLK_FMC", 120))
             ),
             *(
                 Conflict(
@@ -923,6 +968,7 @@ _DAQ3_ZCU102 = _daq3_reference(
     "arch/arm64/boot/dts/xilinx/adi-daq3.dtsi",
     _DAQ3_ZCU102_TCL,
     (12.33e9, 50),
+    (616.5e6, 51),
     rx_pll=Val("XCVR_CPLL", "dt", {"hdl": "QPLL0"}, f"{_DAQ3_ZCU102_DTS}:111"),
     tx_pll=Val("XCVR_QPLL", "dt", cite=f"{_DAQ3_ZCU102_DTS}:149"),
     rx_out=Val(
@@ -987,6 +1033,7 @@ _DAQ3_ZC706 = _daq3_reference(
     "arch/arm/boot/dts/xilinx/adi-daq3.dtsi",
     _DAQ3_ZC706_TCL,
     (10e9, 50),
+    (500e6, 51),
     rx_pll=Val("XCVR_QPLL", "dt", cite=f"{_DAQ3_ZC706_DTS}:127"),
     tx_pll=Val("XCVR_QPLL", "dt", cite=f"{_DAQ3_ZC706_DTS}:150"),
     rx_out=Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DAQ3_ZC706_DTS}:128"),

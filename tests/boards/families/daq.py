@@ -240,7 +240,9 @@ def check_daq3_states_the_shipped_numbers():
         assert _plain(tx.jesd) == {**_plain(rx.jesd), "N": 16, "CS": 0}
         for link in reference.links:
             assert link.sample_rate_hz.value == rate
+            assert link.sample_rate_hz.source == "runtime"
             assert link.lane_rate_hz.value == 10 * rate
+        assert dict(rx.sample_rate_hz.alt) == {"dt": 1233333333}
         assert _plain(reference.clock) == {
             "vcxo": 100e6,
             "vco": 3.7e9,
@@ -259,6 +261,19 @@ def check_daq3_states_the_shipped_numbers():
             "ADC_CLK_FMC": (9, rate / 2, 2),
             "ADC_CLK": (13, rate, 1),
         }
+        # The output rates follow from the PLL the driver programs. The HDL
+        # project asks for another transceiver reference
+        ref_clk = {"zcu102": 616.5e6, "zc706": 500e6}[carrier]
+        conflicts = {
+            conflict.path: conflict for conflict in reference.conflicts
+        }
+        for out in reference.outputs:
+            assert out.rate_hz.source == "runtime"
+            if out.label in ("DAC_CLK_FMC", "ADC_CLK_FMC"):
+                assert dict(out.rate_hz.alt) == {"hdl": ref_clk}
+                conflict = conflicts[f"outputs.{out.label}.rate_hz"]
+                assert conflict.chosen == "runtime"
+                assert "system_project.tcl:51" in conflict.cites["hdl"]
         # The tree starts with K 128, the driver replaces it
         for out in reference.outputs:
             if out.label.endswith("SYSREF"):
