@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta content="A board takes four files. The registry finds the modules by itself, and the manifest states the status that each entry has to have. The files of daq2 are a complete example." name="description" />
+
+    <title>Adding a board &#8212; pyadi-jif v0.1.8 documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../../_static/app.min.css?v=081d7bdb" />
+    <link rel="stylesheet" type="text/css" href="../../_static/css/style.css?v=632a43e7" />
+    <script async="async" src="../../_static/app.umd.js?v=6d6e615b"></script>
+    <link rel="icon" href="../../_static/favicon.png"/>
+    <link rel="index" title="Index" href="../../genindex/" />
+    <link rel="search" title="Search" href="../../search/" />
+    <link rel="next" title="Data converters" href="../../converters/" />
+    <link rel="prev" title="Reference values" href="../reference_values/" />
+   
+  
+  
+  
+  <meta name="repository" content="pyadi-jif">
+  <meta name="version" content="">
+  
+    <meta name="page_source_suffix" content=".md">
+  
+  
+  
+
+
+<style>
+  body {
+    
+  }
+
+  body.dark {
+    
+  }
+
+  @media (prefers-color-scheme: dark) {
+    body:not(.light) {
+      
+    }
+  }
+</style>
+  </head>
+  
+    <body>
+  
+  <input type="checkbox" id="input-show-toc">
+  <input type="checkbox" id="input-show-localtoc">
+  <input type="checkbox" id="input-show-repotoc">
+
+  
+  <div class="search-area">
+    <form action="" method="get">
+      <input type="text" name="q" aria-labelledby="search-documentation" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" role="search" placeholder="Search"/>
+      <button class="icon"></button>
+    </form>
+  </div>
+  
+
+  <header>
+    <div id="left">
+      <label id="show-sidebar" class="icon" for="input-show-toc" title="Show/hide index"></label>
+    </div>
+    <div id="right">
+      <span>
+        <a id="logo-org" href="https://developer.analog.com/" aria-label="Analog Devices Inc. landing page"></a>
+        <div class="vertical-divider"></div>
+        
+        <label id="show-repotoc" for="input-show-repotoc" title="Show/hide docs">Documentation</label>
+        
+        <a id="logo" href="../../">
+          <div>pyadi-jif</div>
+        </a>
+      </span>
+      <span class="reverse">
+        <label id="show-localtoc" class="icon" for="input-show-localtoc" title="Show/hide contents"></label>
+      </span>
+    </div>
+  </header>
+
+
+  <div class="repotoc-tree overlay">
+    <root>
+  <a href="../../index.html" class="current">pyadi-jif</a>
+</root>
+
+  </div>
+    <div class="localtoc">
+      <div class="tocwrapper">
+        <div class="header localtoc-header">
+          <a id="scroll-up" href="#top-anchor" title="Back to top"></a>
+        </div>
+        <nav>
+          <ul>
+<li><a class="reference internal" href="#">Adding a board</a><ul>
+<li><a class="reference internal" href="#the-design">1. The design</a></li>
+<li><a class="reference internal" href="#the-reference">2. The reference</a></li>
+<li><a class="reference internal" href="#the-tests">3. The tests</a></li>
+<li><a class="reference internal" href="#boards-outside-a-release">Boards outside a release</a></li>
+</ul>
+</li>
+</ul>
+
+        </nav>
+      </div>
+    </div>
+
+  
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+    <a id="logo" href="../../">
+      <img class="only-light" src="../../_static/logos/PyADI-JIF_logo_cropped.png"/>
+      <img class="only-dark" src="../../_static/logos/PyADI-JIF_logo_w_cropped.png"/>
+    </a><input id="input-switch-toc" type="checkbox">
+<label id="show-repotoc" for="input-switch-toc">
+All content
+</label>
+<label id="show-toc" for="input-switch-toc">
+Content on this topic
+</label>
+<div class="repotoc-tree">
+  <root>
+  <a href="../../index.html" class="current">pyadi-jif</a>
+</root>
+
+</div>
+<div class="toc-tree">
+  <p class="caption" role="heading">
+  <span class="caption-text">User Guide &amp; Workflows</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../install/">Installing PyADI-JIF</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../tools_quickstart/">JIF Tools Quick Start Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../tools/">JIF Tools Explorer</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../flow/">Usage Flows</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">AI &amp; Automation</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../local_agent_cli/">Local agent CLI</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../mcp_server/">pyadi-jif MCP Server</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Advanced Use Cases</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../optimization/">Constraints and Optimization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../jif_dt/">Export solved configurations to pyadi-dt</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../draw/">Drawings</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Hardware Models &amp; Parameters</span>
+</p>
+
+<ul class="current">
+<li class="toctree-l1 current"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-1" id="toctree-collapse-1" checked=""/><div class="collapse"><a class="reference internal" href="../">Board presets</a><label for="toctree-collapse-1"><div class="icon"></div></label></div><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="../kuiper_2026_r1/">Kuiper Linux 2026_R1</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../reference_values/">Reference values</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Adding a board</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../converters/">Data converters</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../converter_profiles/">Using externally generated converter profiles</a></li>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-2" id="toctree-collapse-2"/><div class="collapse"><a class="reference internal" href="../../clocking/">Clocking</a><label for="toctree-collapse-2"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/clock_chips/">Clock Chip Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/plls/">PLL Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/external_sysref/">External SYSREF Usage</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../clocking/adf4030_architecture/">ADF4030 Clock-Distribution Architectures</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-3" id="toctree-collapse-3"/><div class="collapse"><a class="reference internal" href="../../fpgas/">FPGAs</a><label for="toctree-collapse-3"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../fpgas/fpgas/">FPGA Configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../fpgas/fpga_internal/">FPGA Clocking</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../parts/">Supported Parts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../defs/">JESD204 Definitions</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Developer &amp; API Reference</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-4" id="toctree-collapse-4"/><div class="collapse"><a class="reference internal" href="../../devs/">Reference APIs</a><label for="toctree-collapse-4"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/converters/">Converter Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/adrv9042/">ADRV9042</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/clocks/">Clock Chip Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/plls/">PLLs Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/fpga_ref/">FPGA Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/jesd/">JESD204 Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../devs/architecture_tools/">Architecture Tools Reference</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../developers/">Developer documentation</a></li>
+</ul>
+
+
+</div>
+        </div>
+      </div>
+
+  <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper" id="top-anchor">
+          <div class="body-header">
+  <nav class="breadcrumb"><ol><li><a href="../">Board presets</a></li></ol></nav>
+</div>
+          <div class="body" role="main">
+            
+  <section id="adding-a-board">
+<h1>Adding a board<a class="headerlink" href="#adding-a-board" title="Link to this heading"></a></h1>
+<p>A board takes four files. The registry finds the modules by itself, and the manifest states the status that each entry has to have. The files of <code class="docutils literal notranslate"><span class="pre">daq2</span></code> are a complete example.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>File</p></th>
+<th class="head"><p>Content</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">adijif/boards/designs/&lt;family&gt;.py</span></code></p></td>
+<td><p>The design: parts, wiring, and settings that go into the solver</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">adijif/boards/releases/&lt;release&gt;/&lt;family&gt;.py</span></code></p></td>
+<td><p>The entries of a release and their expected values</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tests/boards/kuiper_2026_r1_manifest.txt</span></code></p></td>
+<td><p>The status each entry of Kuiper Linux 2026_R1 has to have</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tests/boards/families/&lt;family&gt;.py</span></code></p></td>
+<td><p>Values to check, typed in from the release a second time</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A family is a group of boards that share parts. The module has the same name in all three places.</p>
+<p>Before you start, check that <strong>pyadi-jif</strong> has a model for every converter, clock chip, and PLL of the board, and that <code class="docutils literal notranslate"><span class="pre">adijif/fpgas/carriers.py</span></code> has the carrier. You can enter the board without them. The preset is then blocked and says what is missing.</p>
+<section id="the-design">
+<h2>1. The design<a class="headerlink" href="#the-design" title="Link to this heading"></a></h2>
+<p>Register a <code class="docutils literal notranslate"><span class="pre">BoardSpec</span></code> with the converters, the clock chip, and one tuple of variants for each carrier. The first variant is the default. These are the arguments for <code class="docutils literal notranslate"><span class="pre">daq2</span></code> in the <code class="docutils literal notranslate"><span class="pre">daq</span></code> module, where <code class="docutils literal notranslate"><span class="pre">_daq2</span></code> returns its variant:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">name</span><span class="o">=</span><span class="s2">"daq2"</span><span class="p">,</span>
+<span class="n">title</span><span class="o">=</span><span class="s2">"AD-FMCDAQ2-EBZ"</span><span class="p">,</span>
+<span class="n">aliases</span><span class="o">=</span><span class="p">(</span><span class="s2">"fmcdaq2"</span><span class="p">,</span> <span class="s2">"ad-fmcdaq2-ebz"</span><span class="p">),</span>
+<span class="n">hdl_project</span><span class="o">=</span><span class="s2">"daq2"</span><span class="p">,</span>
+<span class="n">converters</span><span class="o">=</span><span class="p">(</span>
+    <span class="n">ConverterSlot</span><span class="p">(</span><span class="s2">"adc"</span><span class="p">,</span> <span class="s2">"ad9680"</span><span class="p">),</span>
+    <span class="n">ConverterSlot</span><span class="p">(</span><span class="s2">"dac"</span><span class="p">,</span> <span class="s2">"ad9144"</span><span class="p">),</span>
+<span class="p">),</span>
+<span class="n">clock</span><span class="o">=</span><span class="n">ClockNode</span><span class="p">(</span><span class="s2">"clk0"</span><span class="p">,</span> <span class="s2">"ad9523_1"</span><span class="p">,</span> <span class="n">vcxo_hz</span><span class="o">=</span><span class="mf">125e6</span><span class="p">),</span>
+<span class="n">carriers</span><span class="o">=</span><span class="p">{</span>
+    <span class="c1"># zcu102 (GTHE4): RX on the CPLL, TX on QPLL0, link clocks from</span>
+    <span class="c1"># the programmable divider. util_adxcvr builds the QPLL with</span>
+    <span class="c1"># QPLL0CLKOUT_RATE "HALF" (qpll_clkout_rate 2).</span>
+    <span class="s2">"zcu102"</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n">_daq2</span><span class="p">(</span>
+            <span class="s2">"XCVR_CPLL"</span><span class="p">,</span>
+            <span class="s2">"XCVR_QPLL"</span><span class="p">,</span>
+            <span class="s2">"XCVR_PROGDIV_CLK"</span><span class="p">,</span>
+            <span class="n">qpll_clkout_rate</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="n">_DAQ2_M4_L4</span><span class="p">,</span>
+    <span class="p">),</span>
+    <span class="c1"># zc706 (GTXE2): one QPLL serves both directions, link clocks</span>
+    <span class="c1"># are the reference clock divided by two.</span>
+    <span class="s2">"zc706"</span><span class="p">:</span> <span class="p">(</span><span class="n">_daq2</span><span class="p">(</span><span class="s2">"XCVR_QPLL"</span><span class="p">,</span> <span class="s2">"XCVR_QPLL"</span><span class="p">,</span> <span class="s2">"XCVR_REFCLK_DIV2"</span><span class="p">),),</span>
+<span class="p">},</span>
+</pre></div>
+</div>
+<p>A <code class="docutils literal notranslate"><span class="pre">Variant</span></code> holds one <code class="docutils literal notranslate"><span class="pre">LinkSetup</span></code> per link, and the settings that the release uses:</p>
+<ul class="simple">
+<li><p><strong>Framing</strong>: state <code class="docutils literal notranslate"><span class="pre">jesd_class</span></code>, <code class="docutils literal notranslate"><span class="pre">M</span></code>, <code class="docutils literal notranslate"><span class="pre">L</span></code>, <code class="docutils literal notranslate"><span class="pre">F</span></code>, <code class="docutils literal notranslate"><span class="pre">S</span></code>, <code class="docutils literal notranslate"><span class="pre">Np</span></code>, <code class="docutils literal notranslate"><span class="pre">K</span></code> and <code class="docutils literal notranslate"><span class="pre">N</span></code> on each link, and <code class="docutils literal notranslate"><span class="pre">CS</span></code> and <code class="docutils literal notranslate"><span class="pre">HD</span></code> where the reference asserts them. The builder looks the mode up in the table of the part. If more than one mode fits, add a <code class="docutils literal notranslate"><span class="pre">mode_hint</span></code> with a column that tells them apart.</p></li>
+<li><p><strong>Transceiver</strong>: <code class="docutils literal notranslate"><span class="pre">xcvr_pll</span></code> and <code class="docutils literal notranslate"><span class="pre">out_clk</span></code> of each link, in device tree spelling.</p></li>
+<li><p><strong>Pins</strong>: <code class="docutils literal notranslate"><span class="pre">clock_attrs</span></code>, <code class="docutils literal notranslate"><span class="pre">pll_attrs</span></code> and <code class="docutils literal notranslate"><span class="pre">fpga_attrs</span></code>. They are fixed under <code class="docutils literal notranslate"><span class="pre">pin=&quot;reference&quot;</span></code>. The values of a reference are compared and not fixed, except for clock rates. A clock tree that has to come out as shipped needs its dividers here.</p></li>
+<li><p><strong>Shared outputs</strong>: <code class="docutils literal notranslate"><span class="pre">shared</span></code> groups the clocks that one physical output drives.</p></li>
+<li><p><strong>SYSREF</strong>: <code class="docutils literal notranslate"><span class="pre">sysref</span></code> names the rule of the clock driver and its inputs. See <a class="reference internal" href="../reference_values/#board-sysref-rules"><span class="std std-ref">Reference values</span></a>.</p></li>
+<li><p><strong>Deviations</strong>: a <code class="docutils literal notranslate"><span class="pre">Deviation</span></code> changes a rule of a model that the board doesn’t follow, with the reason and the source. If the transceiver reference isn’t the link clock, set <code class="docutils literal notranslate"><span class="pre">fpga.ref_clock_constraint</span></code> to <code class="docutils literal notranslate"><span class="pre">&quot;Unconstrained&quot;</span></code> this way. Without it the pinned solve fails, either with an error that names <code class="docutils literal notranslate"><span class="pre">ref_clock_constraint</span></code> or with <code class="docutils literal notranslate"><span class="pre">PinnedSolveFailed</span></code>, which lists the pins and not this rule. A solve with <code class="docutils literal notranslate"><span class="pre">pin=&quot;topology&quot;</span></code> can still succeed, with another reference rate.</p></li>
+<li><p><strong>High density bit</strong>: some releases set <code class="docutils literal notranslate"><span class="pre">HD</span></code> to another value than the mode table of the part has for the framing. Leave <code class="docutils literal notranslate"><span class="pre">HD</span></code> out of the <code class="docutils literal notranslate"><span class="pre">LinkSetup</span></code> and add a <code class="docutils literal notranslate"><span class="pre">Deviation</span></code> with the key <code class="docutils literal notranslate"><span class="pre">&lt;link&gt;.jesd.HD</span></code>. No rate follows from this bit, so it’s the one JESD204 parameter that can deviate. The report gives it the verdict <code class="docutils literal notranslate"><span class="pre">design</span></code>.</p></li>
+</ul>
+<p>Clocks are named by what they serve and not by their name in the model:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Role</p></th>
+<th class="head"><p>Clock</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;slot&gt;.device-clock</span></code></p></td>
+<td><p>Clock of a converter</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;link&gt;.sysref</span></code></p></td>
+<td><p>SYSREF of a link, into the converter</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;link&gt;.fpga-ref</span></code></p></td>
+<td><p>Reference of the transceiver</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;link&gt;.fpga-link</span></code></p></td>
+<td><p>Link clock, into the FPGA</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;link&gt;.fpga-sysref</span></code></p></td>
+<td><p>SYSREF of a link, into the FPGA</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;pll&gt;.ref</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;pll&gt;.bsync</span></code></p></td>
+<td><p>Inputs of a PLL</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A PLL that the clock chip feeds is a <code class="docutils literal notranslate"><span class="pre">PllNode</span></code> with <code class="docutils literal notranslate"><span class="pre">&quot;clock&quot;</span></code> as its reference.</p>
+</section>
+<section id="the-reference">
+<h2>2. The reference<a class="headerlink" href="#the-reference" title="Link to this heading"></a></h2>
+<p>Add a <code class="docutils literal notranslate"><span class="pre">KuiperEntry</span></code> to the <code class="docutils literal notranslate"><span class="pre">ENTRIES</span></code> of the release module, and give it a <code class="docutils literal notranslate"><span class="pre">Reference</span></code>. The clock part of <code class="docutils literal notranslate"><span class="pre">daq2</span></code> looks like this:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">return</span> <span class="p">{</span>
+    <span class="s2">"vcxo"</span><span class="p">:</span> <span class="n">Val</span><span class="p">(</span><span class="mf">125e6</span><span class="p">,</span> <span class="s2">"dt"</span><span class="p">,</span> <span class="n">cite</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">dtsi</span><span class="si">}</span><span class="s2">:29"</span><span class="p">),</span>
+    <span class="s2">"m1_out"</span><span class="p">:</span> <span class="n">Val</span><span class="p">(</span><span class="mf">1e9</span><span class="p">,</span> <span class="s2">"dt"</span><span class="p">,</span> <span class="n">cite</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">dtsi</span><span class="si">}</span><span class="s2">:42"</span><span class="p">),</span>
+    <span class="s2">"m1"</span><span class="p">:</span> <span class="n">Val</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s2">"runtime"</span><span class="p">,</span> <span class="n">cite</span><span class="o">=</span><span class="n">pll2</span><span class="p">),</span>
+    <span class="s2">"n2"</span><span class="p">:</span> <span class="n">Val</span><span class="p">(</span><span class="mi">24</span><span class="p">,</span> <span class="s2">"runtime"</span><span class="p">,</span> <span class="n">cite</span><span class="o">=</span><span class="n">pll2</span><span class="p">),</span>
+    <span class="s2">"r2"</span><span class="p">:</span> <span class="n">Val</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"runtime"</span><span class="p">,</span> <span class="n">cite</span><span class="o">=</span><span class="n">pll2</span><span class="p">),</span>
+    <span class="s2">"vco"</span><span class="p">:</span> <span class="n">Val</span><span class="p">(</span><span class="mf">3e9</span><span class="p">,</span> <span class="s2">"derived"</span><span class="p">),</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>These are the outputs. <code class="docutils literal notranslate"><span class="pre">out</span></code> is a helper that makes a <code class="docutils literal notranslate"><span class="pre">RefOut</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">return</span> <span class="p">(</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"DAC_CLK"</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"dac.device-clock"</span><span class="p">,</span> <span class="mf">1e9</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">59</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"ADC_CLK_FMC"</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"rx.fpga-ref"</span><span class="p">,</span> <span class="mf">500e6</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">67</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"ADC_SYSREF"</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"rx.sysref"</span><span class="p">,</span> <span class="mf">7812500.0</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">75</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"CLKD_ADC_SYSREF"</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="s2">"rx.fpga-sysref"</span><span class="p">,</span> <span class="mf">7812500.0</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">83</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"CLKD_DAC_SYSREF"</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="s2">"tx.fpga-sysref"</span><span class="p">,</span> <span class="mf">7812500.0</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">91</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"DAC_SYSREF"</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="s2">"tx.sysref"</span><span class="p">,</span> <span class="mf">7812500.0</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">99</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"FMC_DAC_REF_CLK"</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="s2">"tx.fpga-ref"</span><span class="p">,</span> <span class="mf">500e6</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">107</span><span class="p">),</span>
+    <span class="n">out</span><span class="p">(</span><span class="s2">"ADC_CLK"</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="s2">"adc.device-clock"</span><span class="p">,</span> <span class="mf">1e9</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">115</span><span class="p">),</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>Rules for the values:</p>
+<ul class="simple">
+<li><p>Every compared value is a <code class="docutils literal notranslate"><span class="pre">Val</span></code> with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source <code class="docutils literal notranslate"><span class="pre">derived</span></code>, and isn’t compared.</p></li>
+<li><p>Rates are exact. Write <code class="docutils literal notranslate"><span class="pre">Fraction(3_700_000_000,</span> <span class="pre">3)</span></code> and not <code class="docutils literal notranslate"><span class="pre">1233333333</span></code>. The rounded number of a device tree goes in <code class="docutils literal notranslate"><span class="pre">alt</span></code>.</p></li>
+<li><p>State <code class="docutils literal notranslate"><span class="pre">CS</span></code> and <code class="docutils literal notranslate"><span class="pre">HD</span></code> of a link if the mode table of the part has them. If the release doesn’t, use the source <code class="docutils literal notranslate"><span class="pre">derived</span></code>.</p></li>
+<li><p>State the settings of the PLL in the clock chip, such as <code class="docutils literal notranslate"><span class="pre">vcxo_doubler</span></code>, <code class="docutils literal notranslate"><span class="pre">r1</span></code>, <code class="docutils literal notranslate"><span class="pre">r2</span></code> and <code class="docutils literal notranslate"><span class="pre">n2</span></code>. Other settings can make the same VCO rate, so the rate alone doesn’t show a difference.</p></li>
+<li><p>Dividers and counts are integers. A float is treated as a rate.</p></li>
+<li><p>Rate and divider of a <code class="docutils literal notranslate"><span class="pre">RefOut</span></code> come from the same source, and <code class="docutils literal notranslate"><span class="pre">parent</span></code> says what the divider divides. It’s a key of the values of the chip, or a <code class="docutils literal notranslate"><span class="pre">Val</span></code> with the rate.</p></li>
+<li><p>SYSREF on a board with an HMC7044, AD9528, or ADF4030 has the source <code class="docutils literal notranslate"><span class="pre">runtime</span></code>. The value of the device tree goes in <code class="docutils literal notranslate"><span class="pre">alt</span></code>.</p></li>
+<li><p>When two sources disagree, put the other value in <code class="docutils literal notranslate"><span class="pre">alt</span></code> and add a <code class="docutils literal notranslate"><span class="pre">Conflict</span></code> for the same path.</p></li>
+<li><p>An output that the model has no clock for goes in <code class="docutils literal notranslate"><span class="pre">board_only</span></code>. A clock that the model wants and the board doesn’t have goes in <code class="docutils literal notranslate"><span class="pre">model_only</span></code>.</p></li>
+</ul>
+<p>If <strong>pyadi-jif</strong> can’t reproduce something, say so in the data:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">waived</span></code> maps the path of a value that is known to differ to the reason.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">not_modelled</span></code> maps the path of a value that the models don’t have to the reason.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">blockers</span></code> of the entry holds sentences about what stops the whole entry, for a cause that the registry can’t work out from the parts. Users read these sentences, so say what is missing, without issue numbers or notes to other developers.</p></li>
+</ul>
+<p>The first two make the preset <code class="docutils literal notranslate"><span class="pre">partial</span></code>, and the last one <code class="docutils literal notranslate"><span class="pre">blocked</span></code>. A preset is also <code class="docutils literal notranslate"><span class="pre">partial</span></code> when its reference leaves something out that every board has: the framing and rates of a link, the VCO, or the rate and divider of a converter clock, a SYSREF, or a transceiver reference. <code class="docutils literal notranslate"><span class="pre">gaps(preset)</span></code> lists what is missing (<code class="docutils literal notranslate"><span class="pre">from</span> <span class="pre">adijif.boards.reference</span> <span class="pre">import</span> <span class="pre">gaps</span></code>). A test fails when a gap isn’t declared, and when a gap is declared that no longer exists.</p>
+</section>
+<section id="the-tests">
+<h2>3. The tests<a class="headerlink" href="#the-tests" title="Link to this heading"></a></h2>
+<p>Set the status of the entry in the manifest to <code class="docutils literal notranslate"><span class="pre">ready</span></code> or <code class="docutils literal notranslate"><span class="pre">partial</span></code>. The status is compared with the one that the registry works out, so an entry can’t become blocked again unnoticed.</p>
+<p>In <code class="docutils literal notranslate"><span class="pre">tests/boards/families/&lt;family&gt;.py</span></code>, add solved values to <code class="docutils literal notranslate"><span class="pre">SPOT_CHECKS</span></code> under the boot directory: at least the converter clocks, SYSREFs, transceiver references, lane rates, and the VCO. The test names the ones you left out. Read them from the release again. Values copied from the reference would repeat its mistakes. Functions whose names start with <code class="docutils literal notranslate"><span class="pre">check_</span></code> run as tests, for whatever is particular to your board.</p>
+<p>The shared tests cover the rest for every entry that has a reference: framing and lane rate arithmetic, dividers, SYSREF, citations, and one pinned and one free solve.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pytest<span class="w"> </span>tests/boards
+nox<span class="w"> </span>-s<span class="w"> </span>lint<span class="w"> </span>ty
+</pre></div>
+</div>
+<p>A failed pinned solve names the pins. Solve the preset with <code class="docutils literal notranslate"><span class="pre">pin=&quot;topology&quot;</span></code> to see what the solver does without them.</p>
+</section>
+<section id="boards-outside-a-release">
+<h2>Boards outside a release<a class="headerlink" href="#boards-outside-a-release" title="Link to this heading"></a></h2>
+<p>You don’t need a release entry for a board of your own. Make a preset from a <code class="docutils literal notranslate"><span class="pre">BoardSpec</span></code> and solve it:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">adijif</span><span class="w"> </span><span class="kn">import</span> <span class="n">boards</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">adijif.boards</span><span class="w"> </span><span class="kn">import</span> <span class="n">registry</span>
+
+<span class="n">link</span> <span class="o">=</span> <span class="n">boards</span><span class="o">.</span><span class="n">LinkSetup</span><span class="p">(</span>
+    <span class="s2">"rx"</span><span class="p">,</span> <span class="s2">"adc"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"jesd204b"</span><span class="p">,</span>
+    <span class="n">M</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">L</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">F</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">S</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">Np</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">K</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">N</span><span class="o">=</span><span class="mi">14</span><span class="p">,</span> <span class="n">sample_rate_hz</span><span class="o">=</span><span class="mf">1e9</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">spec</span> <span class="o">=</span> <span class="n">boards</span><span class="o">.</span><span class="n">BoardSpec</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"my_board"</span><span class="p">,</span>
+    <span class="n">title</span><span class="o">=</span><span class="s2">"My board"</span><span class="p">,</span>
+    <span class="n">converters</span><span class="o">=</span><span class="p">(</span><span class="n">boards</span><span class="o">.</span><span class="n">ConverterSlot</span><span class="p">(</span><span class="s2">"adc"</span><span class="p">,</span> <span class="s2">"ad9680"</span><span class="p">),),</span>
+    <span class="n">clock</span><span class="o">=</span><span class="n">boards</span><span class="o">.</span><span class="n">ClockNode</span><span class="p">(</span><span class="s2">"clk"</span><span class="p">,</span> <span class="s2">"hmc7044"</span><span class="p">,</span> <span class="n">vcxo_hz</span><span class="o">=</span><span class="mf">125e6</span><span class="p">),</span>
+    <span class="n">carriers</span><span class="o">=</span><span class="p">{</span><span class="s2">"zcu102"</span><span class="p">:</span> <span class="p">(</span><span class="n">boards</span><span class="o">.</span><span class="n">Variant</span><span class="p">(</span><span class="s2">"default"</span><span class="p">,</span> <span class="p">(</span><span class="n">link</span><span class="p">,)),)},</span>
+<span class="p">)</span>
+<span class="n">preset</span> <span class="o">=</span> <span class="n">registry</span><span class="o">.</span><span class="n">make_preset</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="s2">"zcu102"</span><span class="p">,</span> <span class="s2">"default"</span><span class="p">)</span>
+<span class="n">solution</span> <span class="o">=</span> <span class="n">boards</span><span class="o">.</span><span class="n">solve_preset</span><span class="p">(</span><span class="n">preset</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">preset</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="n">solution</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"jesd_AD9680"</span><span class="p">][</span><span class="s2">"bit_clock"</span><span class="p">])</span>
+</pre></div>
+</div>
+<div class="literal-block-wrapper docutils container" id="id1">
+<div class="code-block-caption"><span class="caption-text">A board with one converter</span><a class="headerlink" href="#id1" title="Link to this code"></a></div>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>ready 10000000000.0
+</pre></div>
+</div>
+</div>
+<p>It has no reference, so the report is empty. Call <code class="docutils literal notranslate"><span class="pre">boards.register(spec)</span></code> to make the board available by name.</p>
+</section>
+</section>
+
+
+          </div>
+              <div class="related">
+                &nbsp;
+    <a href="../reference_values/" title="Previous document (Alt+Shift+LeftArrow)" class="prev">Reference values</a>
+    <a href="../../converters/" title="Next document (Alt+Shift+RightArrow)" class="next">Data converters</a>
+              </div>
+          
+        </div>
+      </div>
+  </div>
+
+  <label id="cancel-area-show-toc" for="input-show-toc"></label>
+  <label id="cancel-area-show-localtoc" for="input-show-localtoc"></label>
+    <footer>
+      &#169;2020-2026, Analog Devices Inc.
+      
+      |
+      Made with <a href="https://www.sphinx-doc.org/">Sphinx</a>
+      &amp; <a href="https://github.com/analogdevicesinc/doctools">Doctools</a>
+      
+    </footer>
+  </body>
+</html>
