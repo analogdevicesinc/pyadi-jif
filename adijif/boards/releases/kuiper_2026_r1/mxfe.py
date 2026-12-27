@@ -853,7 +853,214 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
     )
 
 
+_ZC706_TOP = "projects/ad9081_fmca_ebz/zc706/system_top.v"
+_ZC706_DTS = "arch/arm/boot/dts/xilinx/zynq-zc706-adv7511-ad9081.dts"
+_ZC706_NP12_DTS = "arch/arm/boot/dts/xilinx/zynq-zc706-adv7511-ad9081-np12.dts"
+_ZC706_DTSI = "arch/arm/boot/dts/adi-ad9081-fmc-ebz.dtsi"
+
+_ZC706_WIRING = (
+    f"{_ZC706_TOP}:152-162,362-369 one transceiver reference and one SYSREF"
+    " serve both links; :164-172,184-190 the device clocks",
+    "projects/ad9081_fmca_ebz/zc706/system_constr.xdc:18-23,89-90 their"
+    " pins: CLKIN10, CLKIN6, GBTCLK0, SYSREF2",
+)
+
+
+def _zc706_link(
+    name: str,
+    dts: str,
+    line: int,
+    framing: tuple[int, int, int, int],
+    sample_rate: tuple[object, str],
+    converter: tuple[float, object],
+    lane_rate: Val,
+    HD: int | None = None,
+) -> RefLink:
+    """Reference of one link on zc706. All trees share the transceivers.
+
+    Args:
+        name: Link name.
+        dts: Device tree file that states the link.
+        line: Line of its ``adi,link-mode``.
+        framing: M, L, F and Np.
+        sample_rate: Sample rate and the lines it follows from.
+        converter: Rate of the ADC or DAC and its lines.
+        lane_rate: Lane rate.
+        HD: High density, where the model can state it.
+
+    Returns:
+        RefLink: Expected values of the link.
+    """
+    pll, out = (155, 156) if name == "rx" else (176, 177)
+    return _link(
+        name,
+        dts,
+        line,
+        framing,
+        sample_rate,
+        converter,
+        lane_rate,
+        Val("XCVR_QPLL", "dt", cite=f"{_ZC706_DTS}:{pll}"),
+        Val(
+            "XCVR_REFCLK",
+            "dt",
+            {"hdl": "XCVR_REFCLK_DIV2"},
+            f"{_ZC706_DTS}:{out}",
+        ),
+        HD,
+    )
+
+
+_ZC706_OUT_CLOCKS = (
+    _link_clock_select("rx", f"{_ZC706_DTS}:156"),
+    _link_clock_select("tx", f"{_ZC706_DTS}:177"),
+)
+
+
+def _zc706_m8_l4_reference(
+    project: str, evidence: tuple[str, ...]
+) -> Reference:
+    """Reference of M = 8, L = 4 on zc706, for the AD9081 and the AD9082.
+
+    Args:
+        project: ``system_project.tcl`` of the HDL project.
+        evidence: Files and lines particular to the entry.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = _ZC706_DTSI
+    links = (
+        _zc706_link(
+            "rx",
+            dts,
+            333,
+            (8, 4, 4, 16),
+            (250e6, "251,260,291 (ADC rate over both decimations)"),
+            (4e9, 251),
+            Val(10e9, "hdl", cite=f"{project}:38 (RX_LANE_RATE)"),
+            HD=0,
+        ),
+        _zc706_link(
+            "tx",
+            dts,
+            228,
+            (8, 4, 4, 16),
+            (250e6, "156,162,189 (DAC rate over both interpolations)"),
+            (12e9, 156),
+            Val(10e9, "hdl", cite=f"{project}:39 (TX_LANE_RATE)"),
+            HD=0,
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 12, 71),
+            _Out("DEV_REFCLK", 2, _DEVICE, 12, 78),
+            _Out("DEV_SYSREF", 3, _SYSREF, 1536, 85, 1536),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 93),
+            _Out("FPGA_REFCLK1", 8, (), 12, 100),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 107),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 12, 114),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 121, 1536),
+        ),
+        (3_000_000_000, 49),
+        Val(100e6, "dt", cite=f"{dts}:43"),
+        _ZC706_OUT_CLOCKS,
+        (
+            *evidence,
+            f"{project}:37-50 defaults of the project: 8B10B, RX and TX M 8,"
+            " L 4, S 1. The entry ships no make_parameters.txt, which a"
+            " build with other values has",
+            f"{dts}:137 the converter clock is channel 2; :28 SYSREF is at"
+            " most 2 MHz",
+            f"{dts}:260-278,291-312 decimation 4 in all four main data paths"
+            " and in channelizers 0, 1, 4 and 5; :162,189 interpolation 6"
+            " and 8",
+            f"{_ZC706_DTS}:149,170 both transceivers take channel 12;"
+            " :115,132 the device clocks are channels 10 and 6; :213"
+            " includes the board file",
+            *_ZC706_WIRING,
+        ),
+    )
+
+
+def _zc706_np12_reference() -> Reference:
+    """Reference of the 12-bit samples on zc706. HD: see ``_GAPS``.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = _ZC706_NP12_DTS
+    board = _ZC706_DTSI
+    params = "zynq-zc706-adv7511-ad9081/np12/make_parameters.txt"
+    rate = Fraction(500_000_000, 3)
+    links = (
+        _zc706_link(
+            "rx",
+            dts,
+            306,
+            (8, 2, 6, 12),
+            (rate, "224,233,264 (ADC rate over both decimations)"),
+            (2e9, 224),
+            Val(10e9, "hdl", cite=f"{params} RX_LANE_RATE=10"),
+        ),
+        _zc706_link(
+            "tx",
+            dts,
+            201,
+            (8, 2, 6, 12),
+            (rate, "129,135,162 (DAC rate over both interpolations)"),
+            (6e9, 129),
+            Val(10e9, "hdl", cite=f"{params} TX_LANE_RATE=10"),
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            # The tree calls channels 0 and 10 the same; the suffix is ours
+            _Out("CORE_CLK_RX_CH0", 0, (), 12, 71, dts=board),
+            _Out("DEV_REFCLK", 2, _DEVICE, 12, 57),
+            _Out("DEV_SYSREF", 3, _SYSREF, 576, 64, 576),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 18, 72),
+            _Out("FPGA_REFCLK1", 8, (), 12, 100, dts=board),
+            _Out("CORE_CLK_RX", 10, _RX_CORE, 18, 79),
+            _Out("FPGA_REFCLK", 12, _FPGA_REF, 12, 86),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 576, 93, 576),
+        ),
+        (3_000_000_000, 35),
+        Val(100e6, "dt", cite=f"{board}:43"),
+        _ZC706_OUT_CLOCKS,
+        (
+            f"{dts}:215,320 HD is 1 on the TX and on the RX link. It is not"
+            " compared",
+            f"{dts}:13 includes the tree of the default variant, which"
+            f" leaves channels 0 and 8 ({board}:69-71,98-100) and the VCXO",
+            f"{dts}:110 the converter clock is channel 2; :29 SYSREF is at"
+            " most 2 MHz",
+            f"{_HMC7044}:2274-2276 the LMFC rate, 10 Gbps / (10 * 6 * 32), is"
+            " 5208333333333 uHz in the driver. That is an odd number, so it"
+            " is not halved and SYSREF stays above 2 MHz",
+            f"{dts}:233-251,264-285 decimation 4 in all four main data paths"
+            " and 3 in channelizers 0, 1, 4 and 5; :135,162 interpolation 6"
+            " and 6",
+            f"{dts}:335,352 the device clocks are channels 10 and 6;"
+            f" {_ZC706_DTS}:149,170 both transceivers take channel 12",
+            f"{_BD}:72 the link layer is 6 octets wide with 12-bit samples",
+            f"{params} RX and TX: M 8, L 2, S 1, NP 12",
+            *_ZC706_WIRING,
+        ),
+    )
+
+
 _GAPS: dict[str, str] = {
+    "conv-ad9081-hd-np12": (
+        "The device tree sets the high density bit (HD) of both links to 1,"
+        " and the AD9081 mode tables of adijif have these framings with"
+        " HD = 0 only. The reference states no HD for this board"
+    ),
     "conv-ad9081-hd-m4-l8": (
         "The device tree sets the high density bit (HD) of the receive link"
         " to 0, and the AD9081 mode table of adijif has this framing with"
@@ -1010,6 +1217,9 @@ ENTRIES = (
         "zc706",
         "zynq-zc706-adv7511-ad9081",
         "ad9081_fmca_ebz",
+        reference=_zc706_m8_l4_reference(
+            "projects/ad9081_fmca_ebz/zc706/system_project.tcl", ()
+        ),
     ),
     _entry(
         "zynq",
@@ -1018,6 +1228,8 @@ ENTRIES = (
         "zynq-zc706-adv7511-ad9081/np12",
         "ad9081_fmca_ebz",
         "np12",
+        "conv-ad9081-hd-np12",
+        reference=_zc706_np12_reference(),
     ),
     _entry(
         "versal",

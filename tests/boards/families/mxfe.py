@@ -143,6 +143,60 @@ _M8_L4_OVERLAY = {
     "fpga_dac.vco": 11.52e9,
 }
 
+# adi-ad9081-fmc-ebz.dtsi and zynq-zc706-adv7511-ad9081.dts: PLL2 3 GHz, DAC
+# 12 GHz over 6 and 8, ADC 4 GHz over 4 and 4, modes 9 and 10. Every channel
+# but SYSREF is 250 MHz, and both links are on the QPLL.
+_ZC706 = {
+    "clock.vcxo": 100e6,
+    "clock.vco": 3e9,
+    "clock.output_clocks.AD9081_ref_clk.rate": 250e6,
+    "clock.output_clocks.AD9081_ref_clk.divider": 12,
+    # LMFC 7.8125 MHz, halved twice; the tree says 1536 too
+    "clock.output_clocks.adc_sysref.rate": 1953125.0,
+    "clock.output_clocks.adc_sysref.divider": 1536,
+    "clock.output_clocks.dac_sysref.rate": 1953125.0,
+    "clock.output_clocks.dac_sysref.divider": 1536,
+    "clock.output_clocks.zc706_adc_ref_clk.rate": 250e6,
+    "clock.output_clocks.zc706_adc_ref_clk.divider": 12,
+    "clock.output_clocks.zc706_dac_ref_clk.rate": 250e6,
+    "clock.output_clocks.zc706_dac_ref_clk.divider": 12,
+    "clock.output_clocks.zc706_adc_device_clk.rate": 250e6,
+    "clock.output_clocks.zc706_adc_device_clk.divider": 12,
+    "clock.output_clocks.zc706_dac_device_clk.rate": 250e6,
+    "clock.output_clocks.zc706_dac_device_clk.divider": 12,
+    "jesd_adc.converter_clock": 4e9,
+    "jesd_dac.converter_clock": 12e9,
+    "datapath_adc.cddc.decimations": [4, 4, 4, 4],
+    "datapath_dac.cduc.interpolation": 6,
+    "datapath_dac.fduc.interpolation": 8,
+    "jesd_adc.jesd_mode": "10.0",
+    "jesd_adc.bit_clock": 10e9,
+    "jesd_adc.sample_clock": 250e6,
+    "jesd_adc.M": 8,
+    "jesd_adc.L": 4,
+    "jesd_adc.F": 4,
+    "jesd_adc.S": 1,
+    "jesd_adc.K": 32,
+    "jesd_adc.Np": 16,
+    "jesd_adc.HD": 0,
+    "jesd_dac.jesd_mode": "9",
+    "jesd_dac.bit_clock": 10e9,
+    "jesd_dac.sample_clock": 250e6,
+    "jesd_dac.M": 8,
+    "jesd_dac.L": 4,
+    "jesd_dac.F": 4,
+    "jesd_dac.S": 1,
+    "jesd_dac.K": 32,
+    "jesd_dac.Np": 16,
+    "jesd_dac.HD": 0,
+    "fpga_adc.type": "qpll",
+    "fpga_adc.out_clk_select": "XCVR_REFCLK",
+    "fpga_adc.vco": 10e9,
+    "fpga_dac.type": "qpll",
+    "fpga_dac.out_clk_select": "XCVR_REFCLK",
+    "fpga_dac.vco": 10e9,
+}
+
 SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4,
     # Boards with the 122.88 MHz VCXO
@@ -153,6 +207,7 @@ SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd": _M8_L4,
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx": _M8_L4_QPLLRX,
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _M8_L4_OVERLAY,
+    "zynq-zc706-adv7511-ad9081": _ZC706,
 }
 
 
@@ -188,9 +243,13 @@ def check_sysref_is_the_rate_the_driver_leaves():
 def check_an_unstated_hd_blocks_the_entry():
     # The tree and the mode table of the model disagree about HD. The value
     # is not entered, so the entry has to say it and may not be ready.
-    for variant in ("m4_l8", "204b_txmode9_rxmode4"):
-        preset = boards.get_preset("ad9081_fmca_ebz", "zcu102", variant)
-        reference = boards.reference("ad9081_fmca_ebz", "zcu102", variant)
+    for place in (
+        ("ad9081_fmca_ebz", "zcu102", "m4_l8"),
+        ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4"),
+        ("ad9081_fmca_ebz", "zc706", "np12"),
+    ):
+        preset = boards.get_preset(*place)
+        reference = boards.reference(*place)
         assert preset.status == "blocked"
         assert ["(HD)" in text for text in preset.blockers] == [True]
         assert any("HD is" in text for text in reference.evidence)

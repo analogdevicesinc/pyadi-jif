@@ -53,7 +53,7 @@ zynqmp  zcu102  ad9081_m8_l4_overlay           zynqmp-zcu102-rev10-ad9081/m8_l4/
 zynqmp  zcu102  ad9081_m4_l8                   zynqmp-zcu102-rev10-ad9081/m4_l8                   blocked
 zynqmp  zcu102  ad9081_204b_txmode9_rxmode4    zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4    blocked
 zynqmp  zcu102  ad9081_204c_txmode0_rxmode1    zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1    blocked
-zynq    zc706   ad9081                         zynq-zc706-adv7511-ad9081                          blocked
+zynq    zc706   ad9081                         zynq-zc706-adv7511-ad9081                          ready
 zynq    zc706   ad9081_np12                    zynq-zc706-adv7511-ad9081/np12                     blocked
 versal  vck190  ad9081                         versal-vck190-reva-ad9081                          blocked
 versal  vck190  ad9081_204c_txmode22_rxmode23  versal-vck190-reva-ad9081-204c-txmode22-rxmode23   blocked

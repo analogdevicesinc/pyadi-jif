@@ -10,9 +10,11 @@ not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation, the transceiver PLL and the output clock
-select. The zcu102 variants are entered, except the 204C one. The other presets
-are ``blocked``.
+select. The AD9081 variants on zcu102 and zc706 are entered, except the 204C one.
+The other presets are ``blocked``.
 """
+
+from fractions import Fraction
 
 from adijif.boards.registry import register
 from adijif.boards.types import (
@@ -272,6 +274,36 @@ _204B_TXMODE9_RXMODE4 = _variant(
     **_ZCU102,
 )
 
+# zc706 (GTXE2): one QPLL serves both directions, and the transceiver
+# reference is the link clock, 250 MHz.
+_ZC706_M8_L4 = _variant(
+    "default",
+    _rx(4, 4, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 250e6, HD=0)),
+    _tx(6, 8, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 250e6, HD=0)),
+    3_000_000_000,
+)
+
+# 12-bit samples: 6 octets per frame, and a sample rate that is not a whole
+# number of hertz (2 GHz / 12)
+_ZC706_NP12 = _variant(
+    "np12",
+    _rx(
+        4,
+        3,
+        "XCVR_QPLL",
+        "XCVR_REFCLK",
+        **_framing(8, 2, 6, 12, Fraction(500_000_000, 3)),
+    ),
+    _tx(
+        6,
+        6,
+        "XCVR_QPLL",
+        "XCVR_REFCLK",
+        **_framing(8, 2, 6, 12, Fraction(500_000_000, 3)),
+    ),
+    3_000_000_000,
+)
+
 register(
     BoardSpec(
         name="ad9081_fmca_ebz",
@@ -304,6 +336,7 @@ register(
                 _m4_l8("m4_l8", (2, 1)),
                 _204B_TXMODE9_RXMODE4,
             ),
+            "zc706": (_ZC706_M8_L4, _ZC706_NP12),
         },
     )
 )
