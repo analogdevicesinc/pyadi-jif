@@ -208,6 +208,8 @@ SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx": _M8_L4_QPLLRX,
     "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _M8_L4_OVERLAY,
     "zynq-zc706-adv7511-ad9081": _ZC706,
+    # zynq-zc706-adv7511-ad9082.dts changes the part only
+    "zynq-zc706-adv7511-ad9082": _ZC706,
 }
 
 
@@ -247,6 +249,7 @@ def check_an_unstated_hd_blocks_the_entry():
         ("ad9081_fmca_ebz", "zcu102", "m4_l8"),
         ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4"),
         ("ad9081_fmca_ebz", "zc706", "np12"),
+        ("ad9082_fmca_ebz", "zcu102", "m4_l8"),
     ):
         preset = boards.get_preset(*place)
         reference = boards.reference(*place)
@@ -258,13 +261,21 @@ def check_an_unstated_hd_blocks_the_entry():
 
 
 def check_a_device_clock_the_driver_changes():
-    # 204b_txmode9_rxmode4: the tree sets 50 MHz, the driver of the RX link
-    # core asks for 25 MHz
+    # The tree, the driver of the link core, and its divider
+    for board, variant, label, tree, driver, divider in (
+        # F = 8 makes the transport layer 8 octets wide: half the link clock
+        ("ad9081_fmca_ebz", "204b_txmode9_rxmode4", "RX_ALT", 50e6, 25e6, 96),
+        ("ad9082_fmca_ebz", "m4_l8", "RX_ALT", 250e6, 375e6, 8),
+        ("ad9082_fmca_ebz", "m4_l8", "TX", 250e6, 375e6, 8),
+    ):
+        reference = boards.reference(board, "zcu102", variant)
+        outputs = {output.label: output for output in reference.outputs}
+        clock = outputs[f"CORE_CLK_{label}"]
+        assert (clock.rate_hz.value, clock.divider.value) == (driver, divider)
+        assert dict(clock.rate_hz.alt) == {"dt": tree}
+    # The other clock of 204b_txmode9_rxmode4 is right in the tree
     reference = boards.reference(
         "ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4"
     )
     outputs = {output.label: output for output in reference.outputs}
-    clock = outputs["CORE_CLK_RX_ALT"]
-    assert (clock.rate_hz.value, clock.divider.value) == (25e6, 96)
-    assert dict(clock.rate_hz.alt) == {"dt": 50e6}
     assert outputs["CORE_CLK_TX"].rate_hz.source == "dt"

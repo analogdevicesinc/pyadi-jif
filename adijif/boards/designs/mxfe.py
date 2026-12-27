@@ -10,8 +10,8 @@ not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation, the transceiver PLL and the output clock
-select. The AD9081 variants on zcu102 and zc706 are entered, except the 204C one.
-The other presets are ``blocked``.
+select. The variants on zcu102 and zc706 are entered, except the 204C one. The
+other presets are ``blocked``.
 """
 
 from fractions import Fraction
@@ -347,8 +347,12 @@ register(
         title="AD9082-FMCA-EBZ",
         aliases=("ad9082", "ad9082-fmca-ebz"),
         hdl_project="ad9082_fmca_ebz",
-        converters=(ConverterSlot("mxfe", "ad9082"),),
-        clock=ClockNode("hmc7044", "hmc7044"),
+        converters=(ConverterSlot("mxfe", "ad9082", attrs=_ON_CHIP_PLL),),
+        clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
+        carriers={
+            "zcu102": (_m4_l8("m4_l8", (4, 1)),),
+            "zc706": (_ZC706_M8_L4,),
+        },
     )
 )
 

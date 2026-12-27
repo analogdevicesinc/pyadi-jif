@@ -1055,7 +1055,81 @@ def _zc706_np12_reference() -> Reference:
     )
 
 
+def _ad9082_m4_l8_reference() -> Reference:
+    """Reference of the AD9082 on zcu102. HD is left out, see ``_GAPS``.
+
+    The tree sets both device clocks to 250 MHz. The links need 375 MHz, and
+    the drivers of the link cores set that.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/zynqmp-zcu102-rev10-ad9082-m4-l8.dts"
+    project = "projects/ad9082_fmca_ebz/zcu102/system_project.tcl"
+    links = (
+        _link(
+            "rx",
+            dts,
+            302,
+            (4, 8, 1, 16),
+            (1.5e9, "246,254,276 (ADC rate over both decimations)"),
+            (6e9, 246),
+            Val(15e9, "hdl", cite=f"{project}:38 (RX_LANE_RATE)"),
+            Val("XCVR_QPLL", "dt", cite=f"{dts}:19"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:20"),
+        ),
+        _link(
+            "tx",
+            dts,
+            221,
+            (4, 8, 1, 16),
+            (1.5e9, "172,178,195 (DAC rate over both interpolations)"),
+            (12e9, 172),
+            Val(15e9, "hdl", cite=f"{project}:39 (TX_LANE_RATE)"),
+            Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 12, 89),
+            _Out("DEV_REFCLK", 2, _DEVICE, 12, 96),
+            _Out("DEV_SYSREF", 3, _SYSREF, 1536, 102, 2048),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 110, 8),
+            _Out("FPGA_REFCLK1", 8, (), 6, 117),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 123, 8),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 4, 130),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 136, 2048),
+        ),
+        (3_000_000_000, 67),
+        Val(100e6, "dt", cite=f"{dts}:61"),
+        (),
+        (
+            f"{dts}:235,316 HD is 1 on the TX and on the RX link. It is not"
+            " compared",
+            f"{dts}:148 the part; :153 the converter clock is channel 2; :43"
+            " SYSREF is at most 2 MHz",
+            f"{dts}:254-261,276-283 decimation 4 in main data paths 0 and 1"
+            " and 1 in channelizers 0 and 1; :178,195 interpolation 8 and 1",
+            f"{_DEFAULT}:126,147 both transceivers take channel 12;"
+            " :92,109 the device clocks are channels 10 and 6",
+            f"{project}:37-52 defaults of the project: 8B10B, RX and TX M 4,"
+            " L 8, S 1. The entry ships no make_parameters.txt, which a build"
+            " with other values has; :55 it uses the top level of the AD9081"
+            " project",
+            *_ZCU102_WIRING,
+        ),
+    )
+
+
 _GAPS: dict[str, str] = {
+    "conv-ad9082-hd-m4-l8": (
+        "The device tree sets the high density bit (HD) of the transmit link"
+        " to 1, and the AD9082 mode table of adijif has this framing with"
+        " HD = 0 only. The reference states no HD for this board"
+    ),
     "conv-ad9081-hd-np12": (
         "The device tree sets the high density bit (HD) of both links to 1,"
         " and the AD9081 mode tables of adijif have these framings with"
@@ -1279,6 +1353,8 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9082-m4-l8",
         "ad9082_fmca_ebz",
         "m4_l8",
+        "conv-ad9082-hd-m4-l8",
+        reference=_ad9082_m4_l8_reference(),
     ),
     _entry(
         "zynq",
@@ -1286,6 +1362,15 @@ ENTRIES = (
         "zc706",
         "zynq-zc706-adv7511-ad9082",
         "ad9082_fmca_ebz",
+        reference=_zc706_m8_l4_reference(
+            "projects/ad9082_fmca_ebz/zc706/system_project.tcl",
+            (
+                "arch/arm/boot/dts/xilinx/zynq-zc706-adv7511-ad9082.dts:13"
+                " includes the AD9081 tree; :16 the part is all it changes",
+                "projects/ad9082_fmca_ebz/zc706/system_project.tcl:53 the"
+                " project uses the top level of the AD9081 project",
+            ),
+        ),
     ),
     _entry(
         "versal",
