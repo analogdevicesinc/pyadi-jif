@@ -54,7 +54,20 @@ Clocks are named by what they serve and not by their name in the model:
 
 A PLL that the clock chip feeds is a `PllNode` with `"clock"` as its reference.
 
-A converter clock from outside the board is a `PllNode` with the part [`"external_clock"`](#external-converter-clock), the kind `"inline"` and the rate of the clock as `ref`. Its output in the reference has no divider. The report gives its rate the verdict `design`, because the solve doesn't work it out.
+A board without a clock chip has a `ClockNode` with the part [`"fixed_clock"`](#fixed-clock) as its `clock`. Its `outputs` are the rates of the oscillators or of the source outside the board, by role:
+
+```python
+clock=boards.ClockNode(
+    "osc",
+    "fixed_clock",
+    vcxo_hz=200e6,
+    outputs={"adc.device-clock": 200e6, "rx.fpga-ref": 200e6},
+),
+```
+
+State one for every clock that the model asks the clock chip for. A preset with too few or too many is blocked, and the blocker names them. The clocks that the FPGA makes aren't among them: state `device_clock` and `sysref_period` on the link instead. `vcxo_hz` is the rate of the oscillator, for a board that has one. The report gives these rates the verdict `design`, because the solve doesn't work them out.
+
+A converter clock from outside, on a board that has a clock chip for the rest, is a `PllNode` with the part [`"external_clock"`](#external-converter-clock), the kind `"inline"` and the rate of the clock as `ref`. Its output in the reference has no divider. The report gives its rate the verdict `design`, because the solve doesn't work it out.
 
 ## 2. The reference
 

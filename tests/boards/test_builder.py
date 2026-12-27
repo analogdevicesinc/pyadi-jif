@@ -1563,18 +1563,130 @@ def test_pll_nodes_of_a_variant_replace_those_of_the_board():
 def test_a_design_without_a_rate_into_the_clock_chip_is_blocked():
     # The release states no such rate for a board clocked from outside.
     # The preset says what is missing instead of failing in the build.
-    preset = synthetic.PRESETS["bench_fixed"]
+    spec = dataclasses.replace(
+        synthetic.BENCH_FIXED, clock=ClockNode("ext", "hmc7044")
+    )
+    preset = synthetic.preset(spec, "zcu102")
     assert preset.status == "blocked"
     assert any("vcxo_hz" in text for text in preset.blockers)
     with pytest.raises(boards.BoardNotBuildable, match="vcxo_hz"):
         boards.build_preset(preset)
-    variant = dataclasses.replace(
-        synthetic.BENCH_FIXED.carriers["zcu102"][0], vcxo_hz=125e6
-    )
-    spec = dataclasses.replace(
-        synthetic.BENCH_FIXED, carriers={"zcu102": (variant,)}
-    )
+    (variant,) = spec.carriers["zcu102"]
+    variant = dataclasses.replace(variant, vcxo_hz=125e6)
+    spec = dataclasses.replace(spec, carriers={"zcu102": (variant,)})
     assert synthetic.preset(spec, "zcu102").blockers == ()
+
+
+# --- a board without a clock chip ------------------------------------------
+
+
+def _fixed(outputs, **variant):
+    """bench_fixed with other rates of its source, and no reference."""
+    spec = synthetic.BENCH_FIXED
+    (made,) = spec.carriers["zcu102"]
+    return synthetic.preset(
+        dataclasses.replace(
+            spec,
+            clock=dataclasses.replace(spec.clock, outputs=outputs),
+            carriers={"zcu102": (dataclasses.replace(made, **variant),)},
+        ),
+        "zcu102",
+    )
+
+
+FIXED_RATES = dict(synthetic.BENCH_FIXED.clock.outputs)
+
+
+def test_the_rates_of_a_fixed_source_are_design():
+    # They go in and come back, so they prove nothing about the solver
+    solution = boards.solve_preset(synthetic.PRESETS["bench_fixed"])
+    report = solution.report
+    assert not report.mismatches
+    for path, rate in (
+        ("outputs.ADC_CLK.adc.device-clock.rate_hz", 1e9),
+        ("outputs.FPGA_REFCLK.rx.fpga-ref.rate_hz", 250e6),
+    ):
+        row = report.row(path)
+        assert (row.actual, row.verdict) == (rate, "design")
+    # The lane rate is worked out, and so is SYSREF of the FPGA
+    assert report.row("rx.lane_rate_hz").verdict == "match"
+    row = report.row("outputs.sysref_gen.rx.sysref.rate_hz")
+    assert (row.actual, row.verdict) == (781250.0, "match")
+
+
+def test_a_fixed_source_without_a_rate_blocks():
+    (blocker,) = _fixed({"adc.device-clock": 1e9}).blockers
+    assert "fixed clock 'ext' states no rate for" in blocker
+    assert "rx.fpga-ref" in blocker and "rx.fpga-link" in blocker
+    assert "adc.device-clock" not in blocker and "rx.sysref" not in blocker
+
+
+def test_a_rate_nobody_asks_a_fixed_source_for_blocks():
+    # The FPGA makes SYSREF, and there is no slot "dac"
+    (blocker,) = _fixed(
+        {**FIXED_RATES, "rx.sysref": 781250, "dac.device-clock": 1e9}
+    ).blockers
+    assert "rate for rx.sysref, dac.device-clock, which" in blocker
+
+
+def test_the_clocks_of_a_fixed_source_have_the_names_of_the_model():
+    # SYSREF too, a PLL for the converter, and a reference for it
+    (link,) = synthetic.BENCH_FIXED.carriers["zcu102"][0].links
+    pll = PllNode("pll", "adf4371", "inline", ref="clock", drives=("adc",))
+    preset = _fixed(
+        {
+            "rx.fpga-ref": 250e6,
+            "rx.fpga-link": 250e6,
+            "rx.sysref": 7_812_500,
+            "pll.ref": 125e6,
+        },
+        links=(dataclasses.replace(link, sysref_period=None),),
+        plls=(pll,),
+    )
+    assert preset.blockers == ()
+    system = boards.build_preset(preset)
+    clocks = system.board.clocks
+    asked = roles.clocks_asked(preset)
+    assert set(asked) == set(preset.board.clock.outputs)
+    assert {
+        clocks.solution_name(roles.clock_key(role, system)) for role in asked
+    } == set(system.clock.rates)
+    outputs = system.solve()["clock"]["output_clocks"]
+    assert outputs["adf4371_ref_clk"]["rate"] == 125e6
+    assert outputs["AD9680_sysref"]["rate"] == 7_812_500
+
+
+def test_a_rate_of_a_fixed_source_can_be_overridden():
+    preset = synthetic.PRESETS["bench_fixed"]
+    rates = boards.build_preset(preset).clock.rates
+    rates["zcu102_AD9680_ref_clk"] = 125e6
+    # The reference of the release says 250 MHz
+    with pytest.raises(ValueError, match="125000000"):
+        boards.build_preset(preset, overrides={"clock.rates": rates})
+    system = boards.build_preset(
+        preset,
+        pin="topology",
+        overrides={
+            "clock.rates": rates,
+            "fpga.ref_clock_constraint": "Unconstrained",
+        },
+    )
+    outputs = system.solve()["clock"]["output_clocks"]
+    assert outputs["zcu102_AD9680_ref_clk"]["rate"] == 125e6
+    with pytest.raises(ValueError, match="takes one rate"):
+        boards.build_preset(preset, overrides={"clock.rates": {"a": -1}})
+
+
+def test_a_pll_on_an_oscillator_needs_its_rate():
+    pll = PllNode("pll", "adf4371", "inline", ref="vcxo", drives=("adc",))
+    rates = {"rx.fpga-ref": 250e6, "rx.fpga-link": 250e6}
+    (blocker,) = _fixed(rates, plls=(pll,)).blockers
+    assert "PLL pll runs on the oscillator" in blocker
+    system = boards.build_preset(_fixed(rates, plls=(pll,), vcxo_hz=125e6))
+    config = system.solve()
+    assert config["clock"]["vcxo"] == 125e6
+    made = config["clock_ext_pll_adf4371"]["output_clocks"]
+    assert made["AD9680_ref_clk_from_ext_pll"]["rate"] == 1e9
 
 
 def test_an_ad9528_board_states_its_dividers():
@@ -1799,7 +1911,7 @@ def _sysref_of_the_fpga(rate=781250.0, period=320, designed=320):
     return synthetic.preset(
         dataclasses.replace(
             spec,
-            clock=dataclasses.replace(spec.clock, part="hmc7044"),
+            clock=ClockNode("ext", "hmc7044"),
             carriers={"zcu102": (variant,)},
         ),
         "zcu102",

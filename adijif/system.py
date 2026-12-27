@@ -312,7 +312,7 @@ class system(SystemPLL, system_draw):
         conv: Union[str, List[str]],
         clk: str,
         fpga: str,
-        vcxo: Union[int, float, rangec, arb_sourcec],
+        vcxo: Union[int, float, rangec, arb_sourcec, None],
         solver: str = None,
     ) -> None:
         """Initialize system interface and manage all clocking aspects.
@@ -321,7 +321,8 @@ class system(SystemPLL, system_draw):
             conv (str): Name of converter class
             clk (str): Name of Clock chip class
             fpga (str): Name of FPGA class
-            vcxo (int,float,rangec,arb_sourcec): Fixed VCXO value, range, or arb_source
+            vcxo (int,float,rangec,arb_sourcec): Fixed VCXO value, range, or
+                arb_source. ``None`` for a ``fixed_clock`` only
             solver (str): Solver name (gekko, cplex)
 
         Raises:
@@ -1133,6 +1134,11 @@ class system(SystemPLL, system_draw):
             self._prepare_sysref()
 
             # Setup clock chip
+            if self.vcxo is None and self.clock.is_a_part:
+                raise ValueError(
+                    f"The {self.clock.name} needs the rate of its VCXO: the "
+                    "vcxo of the system is None, which only a fixed_clock has"
+                )
             self.clock.setup_constraints(self.vcxo)
 
             # Initialize loop variables for clock constraints

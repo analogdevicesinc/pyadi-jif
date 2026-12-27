@@ -119,6 +119,14 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
                 from this chip.
         """
 
+    def _check_sysref_of(self, name: str, link: Any) -> None:  # noqa: ANN401
+        """Compare a SYSREF that is known before a solve with its link.
+
+        Args:
+            name (str): Name of the link.
+            link (converter): The link.
+        """
+
     def request_sysref_constraint(
         self, clk_name: str
     ) -> Union[int, float, CpoExpr, GK_Intermediate]:
@@ -143,6 +151,7 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
         self,
         output: Union[int, float, CpoExpr, GK_Intermediate],
         required: Union[int, float, CpoExpr, GK_Intermediate],
+        name: str = "SYSREF",
     ) -> None:
         """Tie a SYSREF of this chip to the one a converter link needs.
 
@@ -152,8 +161,9 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             required (int, float, CpoExpr, GK_Intermediate): SYSREF the
                 converter model asks for, a fraction of its multiframe
                 clock.
+            name (str): Name of the SYSREF, for an error message.
         """
-        self._add_equation([output == required])
+        self._connect_rates(output, required, name)
 
     def _parse_reference(
         self, vcxo: Union[int, float, CpoExpr]

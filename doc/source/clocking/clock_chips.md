@@ -89,8 +89,54 @@ sys.clock.vco_max = 3.0e9
 ```
 
 A setting changed after a solve is applied on the next `sys.solve()` when the
-clock chip is an AD9528: the system builds its model again and keeps the clock
-constraints.
+clock chip is an AD9528 or a [`fixed_clock`](#fixed-clock): the system builds its
+model again and keeps the clock constraints.
+
+(fixed-clock)=
+## Boards without a clock chip
+
+Some boards have no clock chip that adijif could solve: an oscillator clocks
+the parts directly, or the clocks come from outside. Use `"fixed_clock"` in
+place of the clock chip, with `None` as the VCXO, and give the rate of every
+clock in hertz:
+
+```{exec_code}
+import adijif
+
+sys = adijif.system("ad9680", "fixed_clock", "xilinx", None, solver="CPLEX")
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.converter.sample_clock = 1e9
+sys.converter.set_quick_configuration_mode("136")
+sys.clock.rates = {
+    "AD9680_ref_clk": 1e9,
+    "AD9680_sysref": 7.8125e6,
+    "zcu102_AD9680_ref_clk": 250e6,
+    "zcu102_AD9680_device_clk": 250e6,
+}
+
+config = sys.solve()
+print(config["clock"]["output_clocks"]["AD9680_ref_clk"])
+print(config["fpga_AD9680"]["type"], config["fpga_AD9680"]["vco"])
+```
+
+The names are those of the solution. If one source clocks everything, set
+`rates` to its rate alone. What is solved is the rest of the system, such as
+the PLLs of the transceivers.
+
+- A clock without a rate is an error that names it. Rates that nothing asks for
+  are ignored.
+- A rate that a part can't use is an error too. SYSREF has to be the multiframe
+  clock over a whole number up to 1024.
+- Clocks that the FPGA makes need no rate. Set
+  [`device_clock_source`](#device-clock-source) for a device clock, and
+  [`sysref_source`](#converters-sysref-source) for a SYSREF.
+- An external PLL can take one of the clocks as its reference. Give the rate as
+  `<pll>_ref_clk`.
+- `vcxo` can be the rate of the oscillator on the board. It's reported with the
+  solution and clocks nothing by itself.
+
+If only the converter runs on a clock from outside and a clock chip makes the
+rest, use [`external_clock`](#external-converter-clock).
 
 (clock-chip-ad9528-sysref)=
 ## SYSREF of the AD9528

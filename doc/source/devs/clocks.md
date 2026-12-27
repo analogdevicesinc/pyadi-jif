@@ -239,3 +239,15 @@ LTC6953 clock tree
    :show-inheritance:
 
 ```
+
+(adijif-clocks-fixed)=
+## Fixed clock
+
+For a board that has no clock chip. See [Boards without a clock chip](#fixed-clock).
+
+```{eval-rst}
+.. automodule:: adijif.clocks.fixed
+   :members:
+   :show-inheritance:
+
+```

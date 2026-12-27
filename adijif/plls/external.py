@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Union
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
 from adijif.common import _given_rate
-from adijif.draw import Layout, Node
+from adijif.draw import Layout, Node, draw_given_clocks
 from adijif.plls.pll import pll
 from adijif.solvers import CpoExpr, GK_Intermediate
 
@@ -166,18 +166,6 @@ class external_clock(pll):
         """
         if not self._last_config:
             raise Exception("No solution to draw. Must call solve first")
-        system_draw = lo is not None
-        if not system_draw:
-            lo = Layout("External clock", theme=self.diagram_theme)
-        lo.add_node(self.ic_diagram_node)
-        for name, output in self._last_config["output_clocks"].items():
-            node = Node(name, ntype="dummy")
-            lo.add_node(node)
-            lo.add_connection(
-                {
-                    "from": self.ic_diagram_node,
-                    "to": node,
-                    "rate": output["rate"],
-                }
-            )
-        return None if system_draw else lo.draw()
+        return draw_given_clocks(
+            self.ic_diagram_node, self._last_config, lo, self.diagram_theme
+        )

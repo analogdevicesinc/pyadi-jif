@@ -30,7 +30,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from adijif.boards.types import Preset
+from adijif.boards.types import ClockNode, Preset
+from adijif.registry import COMPONENT_REGISTRY
 
 ROLE_KINDS = (
     "device-clock",
@@ -291,6 +292,82 @@ def is_modelled(role: str, preset: Preset) -> bool:
         if name in (link.name, link.slot)
     ]
     return not asked or any(asked)
+
+
+def is_a_fixed_source(node: ClockNode | None) -> bool:
+    """Whether a clock node has rates that are given and none to solve.
+
+    Args:
+        node: Clock node of a board, or None.
+
+    Returns:
+        bool: True for a node whose model is no part, a ``fixed_clock``.
+    """
+    model = COMPONENT_REGISTRY["clock"].get(node.part.lower()) if node else None
+    return model is not None and not model.is_a_part
+
+
+def clocks_asked(preset: Preset) -> list[str]:
+    """Clocks the model of a preset asks the clock of the board for.
+
+    Args:
+        preset: The preset.
+
+    Returns:
+        list[str]: Role ids. The converter clock of a slot no inline PLL
+        clocks, the clocks of each link that no SYSREF PLL and nothing in
+        the FPGA makes, and the references of the PLLs that take them from
+        the clock chip.
+    """
+    clocked = {"inline": set(), "sysref": set()}
+    for node in preset.plls:
+        clocked[node.kind].update(node.drives)
+    found = [
+        f"{slot.slot}.device-clock"
+        for slot in preset.converters
+        if slot.slot not in clocked["inline"]
+    ]
+    for link in preset.design.links if preset.design else ():
+        kinds = ["fpga-ref", "fpga-link"]
+        if link.slot not in clocked["sysref"]:
+            kinds.insert(0, "sysref")
+        found += [
+            f"{link.name}.{kind}"
+            for kind in kinds
+            if is_modelled(f"{link.name}.{kind}", preset)
+        ]
+    for node in preset.plls:
+        for kind, source in (("ref", node.ref), ("bsync", node.bsync_ref)):
+            if source == "clock":
+                found.append(f"{node.name}.{kind}")
+    return found
+
+
+def output_name(
+    role: str,
+    system: Any,
+    preset: Preset,
+    links: Mapping[str, LinkBinding],
+    plls: Mapping[str, Any],
+) -> str:
+    """Name a clock has in a solution, before the model is built.
+
+    Args:
+        role: Role id of :func:`clocks_asked`.
+        system: System under construction, with the carrier set up.
+        preset: The preset.
+        links: Link bindings by link name.
+        plls: PLL objects by the name the board gives them.
+
+    Returns:
+        str: Name of the output. Ex: ``"zcu102_AD9680_ref_clk"``.
+    """
+    key = _candidates(role, slot_objects(system, preset), links, plls)[-1]
+    name, kind = _split(role)
+    suffix = {"fpga-ref": "ref_clk", "fpga-link": "device_clk"}.get(kind)
+    if suffix is None:
+        return key
+    return f"{system.fpga.name}_{links[name].prefix}_{suffix}"
 
 
 def _candidates(

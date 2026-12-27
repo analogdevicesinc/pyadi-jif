@@ -189,16 +189,19 @@ class ClockNode:
 
     vcxo_hz: Number | None = None
     """Rate into the chip in hertz: the VCXO of a clock chip with a PLL,
-    the crystal of an AD9545, the rate of a fixed oscillator, or the rate
-    on the CLK input of a chip used as a divider tree (an AD9516 without
-    its PLL). A variant can replace it."""
+    the crystal of an AD9545, or the rate on the CLK input of a chip used
+    as a divider tree (an AD9516 without its PLL). For a ``fixed_clock``
+    the rate of the oscillator, where the board has one: it is reported,
+    and a PLL can take it as ``"vcxo"``. A variant can replace it."""
 
     attrs: Mapping[str, Any] = field(default_factory=dict)
     """Attributes set on the clock object for every build."""
 
     outputs: Mapping[str, Number] = field(default_factory=dict)
-    """Output rates by name, for a chip of :attr:`BoardSpec.upstream` that
-    is solved on its own, or for a fixed source."""
+    """Output rates in hertz. For a chip of :attr:`BoardSpec.upstream` that
+    is solved on its own, by name. For a ``fixed_clock`` as
+    :attr:`BoardSpec.clock`, by role id: it needs one for every clock the
+    model asks it for. Ex: ``{"adc.device-clock": 1e9}``."""
 
     mirrors_clock: bool = False
     """For a chip of :attr:`BoardSpec.upstream`: it is a second chip of the
@@ -590,7 +593,8 @@ class BoardSpec:
 
     clock: ClockNode | None = None
     """The clock chip the system solves: the one that clocks the
-    converters. A board has one."""
+    converters. A board has one. A board without any, whose clocks come
+    from oscillators or from outside, has the part ``fixed_clock`` here."""
 
     plls: tuple[PllNode, ...] = ()
     """PLLs between the clock chip and the converters or the FPGA. A

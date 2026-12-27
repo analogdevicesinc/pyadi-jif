@@ -81,7 +81,9 @@ def create_mcp_server() -> FastMCP:
         fields are ``vcxo``, ``solver``, ``converter_properties``,
         ``clock_properties``, ``fpga_properties``, ``pll_configurations``,
         ``constraints``, and ``export_format``. A VCXO can be fixed, a range,
-        or an arbitrary source. Inline PLLs are wired from the system clock to
+        or an arbitrary source. The clock chip ``FIXED_CLOCK`` is a board
+        without one: it has no VCXO by default, and ``clock_properties``
+        gives the ``rates`` of its outputs by name. Inline PLLs are wired from the system clock to
         the converter, except ``EXTERNAL_CLOCK``, a clock from outside whose
         entry has its ``rate`` in hertz; sysref PLLs drive converter/FPGA
         SYSREF. Set

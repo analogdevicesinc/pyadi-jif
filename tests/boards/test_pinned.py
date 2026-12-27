@@ -9,7 +9,7 @@ import dataclasses
 import pytest
 
 from adijif import boards
-from adijif.boards import registry
+from adijif.boards import registry, roles
 
 from ..common import skip_solver
 from . import manifest, pinned, synthetic
@@ -64,7 +64,9 @@ def test_spot_checks_cover_the_clocks_every_board_has(name):
         assert (f"{link.name}.sysref" in required) == asked
     for slot in preset.converters:
         assert f"{slot.slot}.device-clock" in required
-    assert "clock chip" in required
+    # A fixed source has no settings to state
+    fixed = roles.is_a_fixed_source(preset.board.clock)
+    assert ("clock chip" in required) == (not fixed)
 
 
 @pytest.mark.parametrize(

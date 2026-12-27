@@ -10,6 +10,7 @@ from adijif import boards
 from adijif.clocks.ad9523 import ad9523_1
 from adijif.clocks.ad9528 import ad9528
 from adijif.clocks.ad9545 import ad9545
+from adijif.clocks.fixed import fixed_clock
 from adijif.clocks.hmc7044 import hmc7044
 from adijif.clocks.ltc6952 import ltc6952
 from adijif.clocks.ltc6953 import ltc6953
@@ -92,6 +93,7 @@ AD9545 = ad9545
 HMC7044 = hmc7044
 LTC6952 = ltc6952
 LTC6953 = ltc6953
+FIXED_CLOCK = fixed_clock
 XILINX = xilinx
 XILINX_BF = xilinx_bf
 ADF4030 = adf4030

@@ -670,15 +670,22 @@ BENCH_SUBCLASS0_REFERENCE = Reference(
     evidence=(CITE,),
 )
 
-# --- bench_fixed: no clock chip with a PLL. Three fixed rates come from
-# --- outside the board, the release states no rate into a clock chip, and
-# --- the FPGA makes SYSREF.
+# --- bench_fixed: no clock chip. Three fixed rates come from outside the
+# --- board, and the FPGA makes SYSREF.
 
 BENCH_FIXED = BoardSpec(
     name="bench_fixed",
     title="Synthetic board clocked from outside",
     converters=(ConverterSlot("adc", "ad9680"),),
-    clock=ClockNode("ext", "hmc7044"),
+    clock=ClockNode(
+        "ext",
+        "fixed_clock",
+        outputs={
+            "adc.device-clock": 1e9,
+            "rx.fpga-ref": 250e6,
+            "rx.fpga-link": 250e6,
+        },
+    ),
     carriers={
         "zcu102": (
             Variant(
@@ -1073,6 +1080,14 @@ PRESETS = {
 
 # As a family module states them for a Kuiper entry
 SPOT_CHECKS = {
+    "bench_fixed": {
+        "clock.output_clocks.AD9680_ref_clk.rate": 1e9,
+        "clock.output_clocks.zcu102_AD9680_ref_clk.rate": 250e6,
+        "clock.output_clocks.zcu102_AD9680_device_clk.rate": 250e6,
+        # 250 MHz / 320
+        "fpga_AD9680.sysref_rate": 781250.0,
+        "jesd_AD9680.bit_clock": 10e9,
+    },
     "bench_mxfe": {
         "clock.vco": 3e9,
         "clock.output_clocks.AD9081_ref_clk.rate": 500e6,

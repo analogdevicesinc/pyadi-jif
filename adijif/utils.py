@@ -619,7 +619,8 @@ def find_extreme_rate(
         clock: Optional clock chip. When supplied, the solver also
             satisfies the clock-chain dividers, and ``fpga`` and ``vcxo``
             are required.
-        vcxo: VCXO frequency in Hz. Required when ``clock`` is supplied.
+        vcxo: VCXO frequency in Hz. Required when ``clock`` is supplied,
+            unless that is a ``fixed_clock``.
         mode: Optional JESD quick-configuration mode key. If omitted, all
             modes are enumerated.
         jesd_class: ``"jesd204b"`` or ``"jesd204c"``. Required only when
@@ -667,7 +668,7 @@ def find_extreme_rate(
                 "find_extreme_rate requires fpga when clock is supplied "
                 "(no-FPGA clock-chain solving is not supported)."
             )
-        if vcxo is None:
+        if vcxo is None and clock.is_a_part:
             raise ValueError("vcxo is required when clock is supplied")
     elif vcxo is not None:
         raise ValueError("vcxo is only meaningful when clock is supplied")

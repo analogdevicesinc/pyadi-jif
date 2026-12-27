@@ -29,12 +29,10 @@ of the board. When the model changes, test them again and remove what no
 longer holds.
 
 With a stand-in for what is missing, the clocks and links of ad9083_evb,
-ad9695_fmc and ad6676evb came out as their references state them, but for
-the SYSREF output of ad6676evb. The stand-in for the
-oscillator of ad6676evb gave its 200 MHz, undivided, to everything but
-SYSREF. That has a solution only with the device clock taken from the
-transceivers, as the design says. The same was seen for the transmit link of
-fmcomms11, solved on its own with ``XCVR_REFCLK_DIV2``.
+ad9695_fmc and ad6676evb came out as their references state them. The
+200 MHz of ad6676evb have a solution only with the device clock taken from
+the transceivers, as the design says. The same was seen for the transmit
+link of fmcomms11, solved on its own with ``XCVR_REFCLK_DIV2``.
 """
 
 from adijif.boards.releases.kuiper_2026_r1 import RELEASE
@@ -685,8 +683,8 @@ ENTRIES = (
         "ad9083_evb",
         reference=_AD9083_ZCU102,
     ),
-    # A model of the AD9695 has to allow SYSREF at LMFC / 8. That of the
-    # AD9680, the closest part, takes LMFC over a square number only.
+    # SYSREF is LMFC / 8, which a link takes from a fixed_clock: any whole
+    # number up to 1024 divides the LMFC there.
     _entry(
         "zynqmp",
         "ad9695",

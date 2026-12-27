@@ -8,17 +8,16 @@ blockers of a preset say what else is missing.
 Three of the boards have no clock chip that Linux configures:
 
 - ad9695_fmc is clocked by an external AD-SYNCHRONA14-EBZ, and its device
-  tree states three rates. The clock is declared as the HMC7044 of the
-  Synchrona. Its VCXO (100 MHz or 122.88 MHz) and its channels are not
-  stated by any source, so no rate into the chip is entered;
+  tree states three rates. How the Synchrona makes them is its own matter:
+  no source states its VCXO (100 MHz or 122.88 MHz) or its channels;
 - ad6676evb has a 200 MHz oscillator, which the converter and the
   transceivers share. The FPGA makes SYSREF;
 - fmcomms11 has a 122.88 MHz oscillator into an ADF4355-2, which makes the
   clock of the DAC and, through an HMC361 divider, that of the ADC. The ADC
   makes the transceiver reference. Both links are subclass 0.
 
-The oscillators are declared as the part ``fixed_clock``, which adijif does
-not have yet.
+Their clock is a ``fixed_clock``, with the rate of every clock the board
+takes from it.
 """
 
 from adijif.boards.registry import register
@@ -149,9 +148,20 @@ register(
         aliases=("ad9695",),
         hdl_project="ad9695_fmc",
         converters=(ConverterSlot("adc", "ad9695"),),
-        clock=ClockNode("synchrona", "hmc7044"),
+        # arch/arm64/boot/dts/xilinx/zynqmp-zcu102-rev10-ad9695.dts:34-56
+        # at Linux 4b2e305bc496
+        clock=ClockNode(
+            "synchrona",
+            "fixed_clock",
+            outputs={
+                "adc.device-clock": 1300e6,
+                "rx.fpga-ref": 325e6,
+                "rx.fpga-link": 325e6,
+                "rx.sysref": 5_078_125,
+            },
+        ),
         carriers={"zcu102": (_AD9695,)},
-        notes="clock chip of the external AD-SYNCHRONA14-EBZ; VCXO not entered",
+        notes="clocked by an external AD-SYNCHRONA14-EBZ",
     )
 )
 
@@ -203,7 +213,12 @@ register(
         aliases=("ad6676", "ad6676-ebz"),
         hdl_project="ad6676evb",
         converters=(ConverterSlot("adc", "ad6676"),),
-        clock=ClockNode("osc", "fixed_clock", vcxo_hz=200e6),
+        clock=ClockNode(
+            "osc",
+            "fixed_clock",
+            vcxo_hz=200e6,
+            outputs={"adc.device-clock": 200e6, "rx.fpga-ref": 200e6},
+        ),
         carriers={"zc706": (_AD6676,)},
     )
 )

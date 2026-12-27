@@ -613,6 +613,60 @@ def _output_blockers(preset: Preset) -> list[str]:
     return found
 
 
+def _fixed_source_blockers(preset: Preset) -> list[str]:
+    """Blockers that come from the rates of a fixed clock source.
+
+    Args:
+        preset: The preset, on a board whose clock is a fixed source.
+
+    Returns:
+        list[str]: One sentence for the clocks the source is asked for and
+        states no rate of, one for the rates of clocks nobody asks it for,
+        and one for the PLLs on an oscillator without a rate. A clock
+        another chip of the board makes has a blocker of its own, see
+        :func:`_output_blockers`, and is left out.
+    """
+    node = preset.board.clock
+    if node is None:
+        return []
+    reference = preset.reference
+    asked = roles.clocks_asked(preset)
+    elsewhere = {
+        role
+        for output in (reference.outputs if reference else ())
+        if output.chip
+        and not is_not_modelled(reference, f"outputs.{output.label}.rate_hz")
+        for role in output.roles
+    }
+    missing = [
+        role
+        for role in asked
+        if role not in node.outputs and role not in elsewhere
+    ]
+    found = []
+    if missing:
+        found.append(
+            f"the fixed clock {node.name!r} states no rate for"
+            f" {_choices(missing)} (outputs of its ClockNode, by role)"
+        )
+    unasked = [role for role in node.outputs if role not in asked]
+    if unasked:
+        found.append(
+            f"the fixed clock {node.name!r} states a rate for"
+            f" {_choices(unasked)}, which the model does not ask it for"
+            f" (it asks for: {_choices(asked) or 'nothing'})"
+        )
+    on_it = [p.name for p in preset.plls if "vcxo" in (p.ref, p.bsync_ref)]
+    design = preset.design
+    if on_it and node.vcxo_hz is None and not (design and design.vcxo_hz):
+        found.append(
+            f"the PLL {_choices(on_it)} runs on the oscillator, and no rate"
+            f" of it is entered (vcxo_hz of the ClockNode {node.name!r} or"
+            " of the variant)"
+        )
+    return found
+
+
 def find_blockers(
     spec: BoardSpec,
     carrier: str,
@@ -654,12 +708,19 @@ def find_blockers(
             f" {variant!r} (adijif/boards/designs/{where})"
         )
     else:
-        if spec.clock is not None and design.vcxo_hz is None:
+        fixed = roles.is_a_fixed_source(spec.clock)
+        if spec.clock is not None and design.vcxo_hz is None and not fixed:
             if spec.clock.vcxo_hz is None:
                 found.append(
                     "no rate into the clock chip is entered (vcxo_hz of the"
                     f" ClockNode {spec.clock.name!r} or of the variant)"
                 )
+        if fixed:
+            found.extend(
+                _fixed_source_blockers(
+                    Preset(spec, carrier, variant, design, entry, "blocked")
+                )
+            )
         found.extend(_pin_blockers(carrier, design.links))
         for token in design.requires:
             if not _capability(token):

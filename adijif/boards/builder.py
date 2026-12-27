@@ -171,8 +171,11 @@ def _check_kind(obj: Any, attr: str, value: Any, key: str) -> None:
         ValueError: The attribute holds switches, numbers or text and the
             value is something else, or the value is a list and the
             attribute takes one value. An attribute that holds ``None`` or
-            nothing is not checked here.
+            nothing is not checked here, nor one that takes a mapping and
+            checks it by itself.
     """
+    if attr in getattr(obj, "_mapping_settings", ()):
+        return
     current = getattr(obj, attr)
     held = list(_leaves(current))
     is_list = isinstance(current, (list, tuple))
@@ -1134,7 +1137,8 @@ def build_preset(
     design = preset.design
     spec = preset.board
     plan = _make_plan(preset, pin, overrides)
-    if plan.vcxo is None:
+    fixed = roles.is_a_fixed_source(spec.clock)
+    if plan.vcxo is None and not fixed:
         raise ValueError(f"{preset.name} states no VCXO rate")
 
     parts = [slot.part for slot in preset.converters]
@@ -1142,7 +1146,7 @@ def build_preset(
         parts[0] if len(parts) == 1 else parts,
         spec.clock.part,
         get_carrier(preset.carrier).fpga_model,
-        _number(plan.vcxo),
+        None if plan.vcxo is None else _number(plan.vcxo),
         solver=solver,
     )
     system.fpga.setup_by_dev_kit_name(preset.carrier)
@@ -1181,6 +1185,13 @@ def build_preset(
     plls = _add_plls(system, preset, plan.vcxo)
     for attr, value in spec.clock.attrs.items():
         _set(system.clock, attr, value, "clock")
+    if fixed:
+        system.clock.rates = {
+            roles.output_name(role, system, preset, bindings, plls): _number(
+                Fraction(rate)
+            )
+            for role, rate in spec.clock.outputs.items()
+        }
     if design.configure is not None:
         design.configure(system, preset)
     for attr, key, default in (

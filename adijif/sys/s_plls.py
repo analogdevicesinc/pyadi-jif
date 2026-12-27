@@ -182,6 +182,8 @@ class SystemPLL:
             link._sysref_from_generator = (
                 self.clock._generates_sysref and name in names
             )
+            if name in names:
+                self.clock._check_sysref_of(name, link)
 
     def _get_sysref_clock(
         self, conv: convc, config: dict, clock_names: List[str]
@@ -253,7 +255,9 @@ class SystemPLL:
                 )
                 if not found:
                     self.clock._require_sysref(
-                        config[f"{name}_sysref"], clks[i + 1]
+                        config[f"{name}_sysref"],
+                        clks[i + 1],
+                        f"{name}_sysref",
                     )
                     sys_refs.append(config[f"{name}_sysref"])
         elif device._takes_sysref:
@@ -262,7 +266,9 @@ class SystemPLL:
             )
             if not found:
                 self.clock._require_sysref(
-                    config[f"{device.name}_sysref"], clks[1]
+                    config[f"{device.name}_sysref"],
+                    clks[1],
+                    f"{device.name}_sysref",
                 )
                 sys_refs.append(config[f"{device.name}_sysref"])
 

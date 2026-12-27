@@ -6,6 +6,7 @@ in from the decompiled trees.
 """
 
 from adijif import boards
+from adijif.boards import roles
 from adijif.boards.reference import gaps
 from adijif.boards.sysref_policy import evaluate, source_hz
 
@@ -51,8 +52,39 @@ def check_the_adc_misc_entries_stay_blocked():
 def check_fmcomms11_waits_for_three_models():
     preset = boards.from_kuiper(_FMCOMMS11)
     assert preset.status == "blocked"
-    for part in ("ad9625", "ad9162", "fixed_clock"):
+    for part in ("ad9625", "ad9162", "adf4355"):
         assert any(repr(part) in text for text in preset.blockers), part
+
+
+def check_the_boards_without_a_clock_chip_give_their_rates():
+    # What the source is asked for, and what it gives: the rates of the tree
+    for boot_dir, vcxo, rates in (
+        (
+            _AD9695,
+            None,
+            {
+                "adc.device-clock": 1.3e9,
+                "rx.sysref": 5078125,
+                "rx.fpga-ref": 325e6,
+                "rx.fpga-link": 325e6,
+            },
+        ),
+        # The FPGA makes the device clock and SYSREF
+        (_AD6676, 200e6, {"adc.device-clock": 200e6, "rx.fpga-ref": 200e6}),
+        # The PLL clocks both converters, and the ADC the transceivers
+        (_FMCOMMS11, 122.88e6, {}),
+    ):
+        preset = boards.from_kuiper(boot_dir)
+        clock = preset.board.clock
+        assert clock.part == "fixed_clock", boot_dir
+        assert (clock.vcxo_hz, dict(clock.outputs)) == (vcxo, rates), boot_dir
+        asked = roles.clocks_asked(preset)
+        if boot_dir == _FMCOMMS11:
+            assert asked == ["rx.fpga-ref", "tx.fpga-ref"]
+        else:
+            assert set(asked) == set(rates), boot_dir
+        for text in preset.blockers:
+            assert "fixed" not in text and "vcxo" not in text, boot_dir
 
 
 def check_the_adc_misc_subclasses():

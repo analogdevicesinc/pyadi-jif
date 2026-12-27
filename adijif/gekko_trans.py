@@ -103,6 +103,22 @@ class gekko_translation:
         else:
             raise Exception(f"Unknown solver {self.solver}")
 
+    @staticmethod
+    def _same_rate(rate: Any, other: Any) -> Any:  # noqa: ANN401
+        """Compare two rates in a rule for the solver.
+
+        Args:
+            rate (Any): Rate, a number or an expression.
+            other (Any): Rate, a number or an expression.
+
+        Returns:
+            Any: The equation of the two, or its truth when both are
+            numbers. Then the last bits of the floats do not count.
+        """
+        if _is_known(rate) and _is_known(other):
+            return math.isclose(rate, other, rel_tol=RATE_TOLERANCE)
+        return rate == other
+
     def _connect_rates(
         self,
         output: Any,  # noqa: ANN401

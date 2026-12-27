@@ -7,6 +7,7 @@ from docplex.cp.modeler import if_then
 
 from ...common import _freeze_setting
 from ...converters.converter import converter as conv
+from ...gekko_trans import _is_known
 from ...solvers import (
     CpoIntVar,
     CpoSolveResult,
@@ -1813,6 +1814,48 @@ class xilinx(xilinx_bf, xilinx_draw):
                 "makes both"
             )
 
+    def _check_given_ref_clock(
+        self,
+        converter: conv,
+        fpga_ref: Any,  # noqa: ANN401
+    ) -> None:
+        """Compare a reference whose rate is a number with its rules.
+
+        The solver could only say that there is no solution.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            fpga_ref (Any): Transceiver reference, a number or an expression.
+
+        Raises:
+            ValueError: The transceiver does not take the rate, or
+                ref_clock_constraint asks for another one.
+        """
+        if not _is_known(fpga_ref):
+            return
+        what = f"The transceiver reference of {converter.name} is {fpga_ref} Hz"
+        if not self.ref_clock_min <= fpga_ref <= self.ref_clock_max:
+            raise ValueError(
+                f"{what}, and a {self.transceiver_type} takes "
+                f"{self.ref_clock_min} to {self.ref_clock_max} Hz"
+            )
+        if not _is_known(converter.bit_clock):
+            return
+        link_clock = converter.bit_clock / (
+            40 if converter.jesd_class == "jesd204b" else 66
+        )
+        wanted = {
+            "CORE_CLOCK": link_clock,
+            "CORE_CLOCK_DIV2": link_clock / 2,
+        }.get(self.ref_clock_constraint, fpga_ref)
+        if not self._same_rate(fpga_ref, wanted):
+            raise ValueError(
+                f"{what}, and ref_clock_constraint "
+                f"{self.ref_clock_constraint} asks for {wanted} Hz. Set it "
+                "to Unconstrained for a reference that is not tied to the "
+                "link clock"
+            )
+
     def _drop_selects_beyond_the_reference(
         self, converter: conv, options: List[int], out_clk_rate: Any
     ) -> List[int]:
@@ -2014,12 +2057,12 @@ class xilinx(xilinx_bf, xilinx_draw):
                 if_then(
                     config[converter.name + "_out_clk_select"]
                     == 0,  # XCVR_REFCLK
-                    fpga_ref == out_clk_rate,
+                    self._same_rate(fpga_ref, out_clk_rate),
                 ),
                 if_then(
                     config[converter.name + "_out_clk_select"]
                     == 1,  # XCVR_REFCLK_DIV2
-                    fpga_ref == out_clk_rate * 2,
+                    self._same_rate(fpga_ref, out_clk_rate * 2),
                 ),
             ]
         )
@@ -2083,6 +2126,7 @@ class xilinx(xilinx_bf, xilinx_draw):
             self._add_equation([converter.bit_clock <= self.max_lane_rate])
 
         # Add reference clock constraints
+        self._check_given_ref_clock(converter, fpga_ref)
         self._add_equation(
             [fpga_ref >= self.ref_clock_min, fpga_ref <= self.ref_clock_max]
         )
@@ -2093,9 +2137,9 @@ class xilinx(xilinx_bf, xilinx_draw):
             core_clock = converter.bit_clock / 66
 
         if self.ref_clock_constraint == "CORE_CLOCK":
-            self._add_equation([fpga_ref == core_clock])
+            self._add_equation([self._same_rate(fpga_ref, core_clock)])
         elif self.ref_clock_constraint == "CORE_CLOCK_DIV2":
-            self._add_equation([fpga_ref == core_clock / 2])
+            self._add_equation([self._same_rate(fpga_ref, core_clock / 2)])
 
         # Add transceiver
         config = {}
@@ -2181,6 +2225,12 @@ class xilinx(xilinx_bf, xilinx_draw):
                 + f"Device clock rate {device_clock_rate} != Link layer input "
                 + f"rate {link_layer_input_rate}"
             )
+        if set(sources) == {"external"} and _is_known(link_out_ref):
+            self._connect_rates(
+                link_out_ref,
+                device_clock_rate,
+                f"The device clock of {converter.name}",
+            )
         options = self._device_clock_source_options
         source = self._convert_input(
             [index for index, name in enumerate(options) if name in sources],
@@ -2197,19 +2247,19 @@ class xilinx(xilinx_bf, xilinx_draw):
             rules = [
                 if_then(
                     source == options.index("external"),
-                    link_out_ref == device_clock_rate,
+                    self._same_rate(link_out_ref, device_clock_rate),
                 ),
                 *rules,
                 if_then(
                     source == options.index("ref_clock"),
-                    fpga_ref == link_out_ref,
+                    self._same_rate(fpga_ref, link_out_ref),
                 ),
             ]
         if "ref_clock" in sources:
             rules.append(
                 if_then(
                     source == options.index("ref_clock"),
-                    fpga_ref == device_clock_rate,
+                    self._same_rate(fpga_ref, device_clock_rate),
                 )
             )
         self._add_equation(rules)
@@ -2223,12 +2273,14 @@ class xilinx(xilinx_bf, xilinx_draw):
                 self.device_clock_and_ref_clock_relation
                 == "ref_clock_2x_device_clock"
             ):
-                self._add_equation([fpga_ref == 2 * device_clock])
+                self._add_equation(
+                    [self._same_rate(fpga_ref, 2 * device_clock)]
+                )
             elif (
                 self.device_clock_and_ref_clock_relation
                 == "ref_clock_eq_device_clock"
             ):
-                self._add_equation([fpga_ref == device_clock])
+                self._add_equation([self._same_rate(fpga_ref, device_clock)])
             else:
                 raise Exception(
                     "Invalid device clock and reference clock \n"

@@ -309,11 +309,11 @@ that makes a clock of the converter is not exported. The `error` then says which
 | `conv`                 | yes      | Converter name (for example `"AD9081_RX"`).                                          |
 | `clk`                  | yes      | Clock chip name (for example `"HMC7044"`).                                           |
 | `fpga`                 | yes      | FPGA name (for example `"XILINX_BF"`).                                               |
-| `vcxo`                 | no       | VCXO config. Default: `{"type": "fixed", "value": 100000000}`.               |
+| `vcxo`                 | no       | VCXO config. Default: `{"type": "fixed", "value": 100000000}`, and none for the clock chip `"FIXED_CLOCK"`. |
 | `vcxo.type`            | —        | `"fixed"` (requires `value`), `"range"` (requires `start`, `stop`, `step`), or `"arb_source"` (requires `frequency`, `count`). |
 | `solver`               | no       | Solver to use. Default: `"CPLEX"`. Also supports `"GEKKO"`.                   |
 | `converter_properties` | no       | Attributes to set on the converter instance.                                   |
-| `clock_properties`     | no       | Attributes to set on the clock instance.                                       |
+| `clock_properties`     | no       | Attributes to set on the clock instance. `"FIXED_CLOCK"`, a board without a clock chip, needs `{"rates": {...}}` with the rate in hertz of every output, by name. |
 | `fpga_properties`      | no       | Attributes to set on the FPGA instance.                                        |
 | `pll_configurations`   | no       | List of inline or sysref PLL configs. Inline PLLs use `target_component: "converter"`; references come from the system clock. A clock from outside is an inline entry with the name `"EXTERNAL_CLOCK"` and its `rate` in hertz. |
 | `constraints`          | no       | Output clock constraints dict passed to `sys.solve()`.                        |

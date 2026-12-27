@@ -22,8 +22,10 @@ AgentOperation = Callable[..., AgentResult]
 _COMPONENT_KINDS = ("converter", "clock", "fpga", "pll")
 
 
-def _parse_vcxo(vcxo_config: Dict[str, Any]) -> Any:
+def _parse_vcxo(vcxo_config: Optional[Dict[str, Any]]) -> Any:
     """Parse a JSON VCXO description into a pyadi-jif source."""
+    if vcxo_config is None:
+        return None
     vcxo_type = vcxo_config.get("type")
     value = vcxo_config.get("value")
 
@@ -58,7 +60,10 @@ def _apply_config_recursively(obj: Any, config: Dict[str, Any]) -> None:
                 f"{type(obj).__name__}"
             )
         current = getattr(obj, key)
-        if isinstance(value, dict):
+        if key in getattr(obj, "_mapping_settings", ()):
+            # The value itself is the mapping
+            setattr(obj, key, value)
+        elif isinstance(value, dict):
             if current is None or isinstance(
                 current, (str, bytes, int, float, bool, list, tuple, dict)
             ):
@@ -255,7 +260,7 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
             f"Converter '{conv_name}' not found in registry."
         ) from exc
     try:
-        get_component_class("clock", clk_name)
+        clock_class = get_component_class("clock", clk_name)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Clock '{clk_name}' not found in registry.") from exc
     try:
@@ -263,8 +268,12 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"FPGA '{fpga_name}' not found in registry.") from exc
 
+    # A board without a clock chip has a VCXO only if the caller says so
     vcxo_config = system_config.get(
-        "vcxo", {"type": "fixed", "value": 100_000_000}
+        "vcxo",
+        {"type": "fixed", "value": 100_000_000}
+        if clock_class.is_a_part
+        else None,
     )
     solver = system_config.get("solver", "CPLEX")
     sys_instance = _system(

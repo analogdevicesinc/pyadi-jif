@@ -362,7 +362,7 @@ class QPLL(SevenSeriesQPLL):
         )
         lane_rate = pll_out * 2 / pll_config["d"]
         if type(lane_rate) in [int, float]:
-            assert lane_rate == converter.bit_clock, (
+            assert abs(lane_rate - converter.bit_clock) < 1, (
                 f"{lane_rate} != {converter.bit_clock}"
             )
 

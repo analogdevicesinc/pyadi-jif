@@ -15,6 +15,7 @@ import adijif
         adijif.adrv9009_rx,
         adijif.hmc7044,
         adijif.ad9545,
+        adijif.fixed_clock,
         adijif.xilinx,
         adijif.adf4382,
     ],

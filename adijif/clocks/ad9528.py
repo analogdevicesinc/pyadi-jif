@@ -675,6 +675,7 @@ class ad9528(ad9528_bf):
         self,
         output: Union[int, float, CpoExpr, GK_Intermediate],
         required: Union[int, float, CpoExpr, GK_Intermediate],
+        name: str = "SYSREF",
     ) -> None:
         """Tie a SYSREF of this chip to the one a converter link needs.
 
@@ -688,9 +689,10 @@ class ad9528(ad9528_bf):
                 :meth:`request_sysref_constraint` returned it.
             required (int, float, CpoExpr, GK_Intermediate): SYSREF the
                 converter model asks for.
+            name (str): Name of the SYSREF, for an error message.
         """
         if not self._generates_sysref or self.solver == "gekko":
-            super()._require_sysref(output, required)
+            super()._require_sysref(output, required, name)
             return
         above = 1 + self._sysref_match
         self._add_equation(
