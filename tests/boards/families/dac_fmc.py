@@ -133,7 +133,8 @@ def check_ad9144_and_ad9154_are_ready():
 
 def check_the_ad9516_reports_its_dividers_as_given():
     # The register file has them, so the solver finds the rates only
-    given = {"vco_divider", "d3_1", "d3_2", "d4_1", "d4_2"}
+    stages = {"d0", "d1", "d2", "d3_1", "d3_2", "d4_1", "d4_2"}
+    given = {"vco_divider", *stages}
     for boot_dir in (_AD9144, _AD9154):
         solution = boards.solve_preset(boards.from_kuiper(boot_dir))
         rows = {row.path: row for row in solution.report.rows}
@@ -226,11 +227,14 @@ def check_ad9144_and_ad9154_state_the_shipped_numbers():
         assert tx.xcvr_pll.value == "XCVR_QPLL"
         assert tx.out_clk.value == "XCVR_REFCLK"
         assert _plain(tx.fpga) == {"n": 40, "m": 1, "d": 1, "vco": 10e9}
-        # The rate on CLK, and the dividers of the register file in front of
-        # OUT6 and OUT9
+        # The rate on CLK, and the dividers of the register file. 0xBB has
+        # 11 + 11 + 2 cycles
         assert _plain(reference.clock) == {
             "vcxo": 2e9,
             "vco_divider": 1,
+            "d0": 1,
+            "d1": 24,
+            "d2": 1,
             "d3_1": 8,
             "d3_2": 8,
             "d4_1": 8,

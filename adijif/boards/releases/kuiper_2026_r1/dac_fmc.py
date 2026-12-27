@@ -189,6 +189,10 @@ def _ad9516_reference(
         clock={
             "vcxo": Val(2e9, "dt", cite=f"{dtsi}:13,30-31"),
             "vco_divider": register(1, "69 (0x1E1 = 01, bypassed)"),
+            "d0": register(1, "49 (0x191 = 80, bypassed)"),
+            # OUT2 to OUT5 are off, and the file has these all the same
+            "d1": register(24, "51-52 (0x193 = BB, 0x194 = 00)"),
+            "d2": register(1, "55 (0x197 = 80, bypassed)"),
             "d3_1": register(8, "57,60 (0x199 = 33, 0x19C = 00)"),
             "d3_2": register(8, "59-60 (0x19B = 33, 0x19C = 00)"),
             "d4_1": register(8, "62,65 (0x19E = 33, 0x1A1 = 20)"),
