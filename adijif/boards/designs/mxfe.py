@@ -10,8 +10,9 @@ not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation, the transceiver PLL and the output clock
-select. The variants on zcu102 and zc706 are entered, except the 204C one. The
-other presets are ``blocked``.
+select. The variants on zcu102 and zc706 are entered, except the 204C one and
+the two of Stingray with an external converter clock. Those and the versal
+presets are ``blocked`` without a design.
 """
 
 from fractions import Fraction
@@ -373,7 +374,11 @@ register(
         title="X-Band Phased Array Platform (AD9081-FMCA-EBZ + ADXUD1AEBZ)",
         aliases=("ad9081_fmca_ebz_x_band", "xband"),
         hdl_project="ad9081_fmca_ebz_x_band",
-        converters=(ConverterSlot("mxfe", "ad9081"),),
-        clock=ClockNode("hmc7044", "hmc7044"),
+        converters=(ConverterSlot("mxfe", "ad9081", attrs=_ON_CHIP_PLL),),
+        # The two trees differ in the VCXO only
+        clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=122.88e6),
+        carriers={
+            "zcu102": (_m8_l4("default"), _m8_l4("vcxo100", vcxo_hz=100e6)),
+        },
     )
 )

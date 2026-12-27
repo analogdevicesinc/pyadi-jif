@@ -1124,6 +1124,61 @@ def _ad9082_m4_l8_reference() -> Reference:
     )
 
 
+_STINGRAY_DTS = f"{_ARM64}/zynqmp-zcu102-rev10-stingray.dts"
+_STINGRAY_VCXO100_DTS = f"{_ARM64}/zynqmp-zcu102-rev10-stingray-vcxo100.dts"
+_X_BAND = "projects/ad9081_fmca_ebz_x_band/zcu102"
+
+
+def _stingray_reference(vcxo: Val, evidence: tuple[str, ...]) -> Reference:
+    """Reference of Stingray with the on-chip PLL of the AD9081.
+
+    Args:
+        vcxo: Rate of the VCXO.
+        evidence: Files and lines particular to the entry.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    project = f"{_X_BAND}/system_project.tcl"
+    top = f"{_X_BAND}/system_top.v"
+    return _m8_l4_reference(
+        vcxo,
+        (
+            Val(10e9, "hdl", cite=f"{project}:37 (RX_LANE_RATE)"),
+            Val(10e9, "hdl", cite=f"{project}:38 (TX_LANE_RATE)"),
+        ),
+        (f"{project}:52 (SHARED_DEVCLK)", f"{top}:242"),
+        (
+            *evidence,
+            f"{_STINGRAY_DTS}:13 includes the TDD tree of the AD9081, which"
+            " leaves the clocks and links of the m8_l4 tree. Stingray adds"
+            " parts of the array and changes the VCXO and the PLL1"
+            " references (:349-355)",
+            f"{_STINGRAY_DTS}:333-346 the ADF4371 has its own reference and"
+            " drives no node of the links",
+            f"{project}:36-52 defaults of the project: 8B10B, RX and TX M 8,"
+            " L 4, S 1, SHARED_DEVCLK 1. The entry ships no"
+            " make_parameters.txt, which a build with other values has",
+            f"{_X_BAND}/system_bd.tcl:54 the links are those of the AD9081"
+            " project",
+            f"{top}:202-212,464-471 one transceiver reference and one SYSREF"
+            " serve both links; :214-222,234-242 the device clocks",
+        ),
+    )
+
+
+_STINGRAY = _stingray_reference(
+    Val(122.88e6, "dt", cite=f"{_STINGRAY_DTS}:351"), ()
+)
+_STINGRAY_VCXO100 = _stingray_reference(
+    Val(100e6, "dt", cite=f"{_STINGRAY_VCXO100_DTS}:26"),
+    (
+        f"{_STINGRAY_VCXO100_DTS}:13 includes the default tree; :25-26 the"
+        " VCXO and the PLL1 references are all it changes",
+    ),
+)
+
+
 _GAPS: dict[str, str] = {
     "conv-ad9082-hd-m4-l8": (
         "The device tree sets the high density bit (HD) of the transmit link"
@@ -1430,6 +1485,7 @@ ENTRIES = (
         "zcu102",
         "zynqmp-zcu102-rev10-stingray",
         "stingray",
+        reference=_STINGRAY,
     ),
     _entry(
         "zynqmp",
@@ -1438,6 +1494,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/vcxo100",
         "stingray",
         "vcxo100",
+        reference=_STINGRAY_VCXO100,
     ),
     _entry(
         "zynqmp",

@@ -210,6 +210,9 @@ SPOT_CHECKS = {
     "zynq-zc706-adv7511-ad9081": _ZC706,
     # zynq-zc706-adv7511-ad9082.dts changes the part only
     "zynq-zc706-adv7511-ad9082": _ZC706,
+    # Stingray includes the m8_l4_tdd tree and sets the VCXO
+    "zynqmp-zcu102-rev10-stingray": {**_M8_L4, "clock.vcxo": 122.88e6},
+    "zynqmp-zcu102-rev10-stingray/vcxo100": _M8_L4,
 }
 
 
@@ -279,3 +282,12 @@ def check_a_device_clock_the_driver_changes():
     )
     outputs = {output.label: output for output in reference.outputs}
     assert outputs["CORE_CLK_TX"].rate_hz.source == "dt"
+
+
+def check_stingray_with_an_external_converter_clock_is_blocked():
+    # dev_clk is a fixed clock of 12 GHz there, not HMC7044 channel 2
+    for variant in ("direct_clk", "vcxo100_direct_clk"):
+        preset = boards.get_preset("stingray", "zcu102", variant)
+        assert preset.status == "blocked"
+        assert preset.design is None
+        assert any("external clock" in text for text in preset.blockers)

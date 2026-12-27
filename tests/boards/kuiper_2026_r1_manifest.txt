@@ -66,8 +66,8 @@ versal  vck190  ad9082_204c_txmode22_rxmode23  versal-vck190-reva-ad9082-204c-tx
 versal  vpk180  ad9082                         versal-vpk180-reva-ad9082                          blocked
 versal  vpk180  ad9082_m1_l8                   versal-vpk180-reva-ad9082/m1_l8                    blocked
 versal  vck190  ad9209                         versal-vck190-reva-ad9209                          blocked
-zynqmp  zcu102  stingray                       zynqmp-zcu102-rev10-stingray                       blocked
-zynqmp  zcu102  stingray_vcxo100               zynqmp-zcu102-rev10-stingray/vcxo100               blocked
+zynqmp  zcu102  stingray                       zynqmp-zcu102-rev10-stingray                       ready
+zynqmp  zcu102  stingray_vcxo100               zynqmp-zcu102-rev10-stingray/vcxo100               ready
 zynqmp  zcu102  stingray_direct_clk            zynqmp-zcu102-rev10-stingray/direct-clk            blocked
 zynqmp  zcu102  stingray_vcxo100_direct_clk    zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk    blocked
 
