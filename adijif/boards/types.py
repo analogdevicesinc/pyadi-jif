@@ -1076,9 +1076,8 @@ class ReportRow:
     """How the value compares:
 
     - ``match``: equal to the value of the model. The design may have
-      given the value to the model (``system.board.pins``: the PLL and
-      dividers of a transceiver, the settings of a clock chip, a clock
-      rate). The solver has then not found it. That there is a solution
+      given the value to the model (``system.board.pins``: the PLL of a
+      transceiver, the settings of a clock chip, a clock rate). The solver has then not found it. That there is a solution
       says that the value fits the rates and limits of the parts, and not
       that no other does;
     - ``rule``: equal to what a rule gives where the model has no value
@@ -1087,8 +1086,10 @@ class ReportRow:
     - ``design``: equal to what the design sets and the model only
       repeats (the subclass, a JESD parameter the mode table of the part
       has no column for, often K, N and CS, the output clock select of
-      a transceiver whose output clock is unused, the rate of a clock from
-      outside the board, and the period of a SYSREF made in the FPGA);
+      a transceiver whose output clock is unused, the reference and
+      feedback dividers of a transceiver PLL, the oscillator of a
+      ``fixed_clock``, the rate of a clock from outside the board, and the
+      period of a SYSREF made in the FPGA);
     - ``reported``: derived in the reference, shown and not compared;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;
