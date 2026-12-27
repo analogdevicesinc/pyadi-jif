@@ -45,7 +45,7 @@ zynqmp  zcu102  adrv9025_jesd204c  zynqmp-zcu102-rev10-adrv9025/jesd204c  blocke
 zynqmp  zcu102  adrv9025_nls       zynqmp-zcu102-rev10-adrv9025/nls       blocked
 
 # family: mxfe
-zynqmp  zcu102  ad9081_m8_l4                   zynqmp-zcu102-rev10-ad9081/m8_l4                   blocked
+zynqmp  zcu102  ad9081_m8_l4                   zynqmp-zcu102-rev10-ad9081/m8_l4                   ready
 zynqmp  zcu102  ad9081_m8_l4_vcxo122p88        zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_vcxo122p88  blocked
 zynqmp  zcu102  ad9081_m8_l4_tdd               zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd         blocked
 zynqmp  zcu102  ad9081_m8_l4_qpllrx            zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx      blocked

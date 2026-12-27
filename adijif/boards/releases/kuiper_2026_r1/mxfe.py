@@ -1,25 +1,496 @@
 """Kuiper 2026_R1: AD9081, AD9082 and AD9209 on FMCA-EBZ, and Stingray.
 
-No reference is entered yet. Each entry states its identity (architecture,
-Kuiper project and carrier name, boot directory) and the board, carrier and
-variant it resolves to, and is ``blocked``.
+Every value of a reference was read at the pinned commits (Linux
+``4b2e305bc496``, HDL ``4840c81f2``) and carries the file and line. It was
+compared with the device tree of the entry as it shipped.
 
-``_GAPS`` holds what the review of the release against adijif found missing
-for these entries, by the identifier the review gave each item. Not listed
-here: a part or a carrier adijif does not have (the registry finds those by
-itself), what the foundation work has fixed since, and what the review's
-own check took off an entry.
+Which source wins:
 
-The items were found before the foundation work and were not tested again
-at this commit. When the family is entered, test each one and remove what
-no longer holds. A reference goes in ``reference=``; see ``daq.py``.
+- framing, converter rates, decimation, interpolation, clock dividers and
+  transceiver selects: the device tree;
+- SYSREF: the HMC7044 driver. It replaces the dividers of the device tree
+  when the links start (see ``sysref_policy``, rule ``hmc7044``);
+- the device clocks of the FPGA: the driver of the JESD204 link core, which
+  sets them when the links start;
+- the lane rate: the HDL project, or the JESD204 core driver where the
+  device tree runs another rate than the project was built for.
+
+Derived from source, not observed on hardware.
 
 The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
+
+``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
+registry cannot find by itself. Those of the versal entries and of the 204C
+entry on zcu102 were found before the foundation work and were not tested
+again: when such an entry is entered, test each one and remove what no
+longer holds.
 """
 
+from fractions import Fraction
+from typing import NamedTuple
+
 from adijif.boards.releases.kuiper_2026_r1 import RELEASE
-from adijif.boards.types import KuiperEntry, Reference
+from adijif.boards.types import (
+    Conflict,
+    KuiperEntry,
+    Reference,
+    RefLink,
+    RefOut,
+    Val,
+)
+
+_ARM64 = "arch/arm64/boot/dts/xilinx"
+_HMC7044 = "drivers/iio/frequency/hmc7044.c"
+_JESD_CORE = "drivers/jesd204/jesd204-core.c"
+_JESD_RX = "drivers/iio/jesd204/axi_jesd204_rx.c"
+_JESD_TX = "drivers/iio/jesd204/axi_jesd204_tx.c"
+_ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
+_AD9081 = "drivers/iio/adc/ad9081.c"
+_BD = "projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_bd.tcl"
+_FMC = "projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_fmc.txt"
+_ZCU102_TOP = "projects/ad9081_fmca_ebz/zcu102/system_top.v"
+
+# The outputs by what they drive. Channel 12 is the transceiver reference
+# and channel 13 the SYSREF of both FPGA links.
+_DEVICE = ("mxfe.device-clock",)
+_SYSREF = ("rx.sysref", "tx.sysref")
+_TX_CORE = ("tx.fpga-link",)
+_RX_CORE = ("rx.fpga-link",)
+_FPGA_REF = ("rx.fpga-ref", "tx.fpga-ref")
+_FPGA_SYSREF = ("rx.fpga-sysref", "tx.fpga-sysref")
+
+
+class _Out(NamedTuple):
+    """One HMC7044 channel as a device tree states it."""
+
+    label: str
+    """``adi,extended-name``."""
+
+    channel: int
+    roles: tuple[str, ...]
+    divider: int
+    """``adi,divider``."""
+
+    line: int
+    """Line of the divider."""
+
+    runtime: int = 0
+    """Divider the drivers leave, where they set the rate of the channel
+    when the links start. 0 for a channel they do not touch."""
+
+    dts: str = ""
+    """File of the line, when it is not the main file of the reference."""
+
+
+def _divided(parent_hz: int, divider: int) -> float | Fraction:
+    """Rate of a channel, exact.
+
+    Args:
+        parent_hz: Rate the divider divides.
+        divider: Divider.
+
+    Returns:
+        float | Fraction: A ``Fraction`` when it is not a whole number of
+        hertz.
+    """
+    rate = Fraction(parent_hz, divider)
+    return float(rate) if rate.denominator == 1 else rate
+
+
+def _runtime_cite(roles: tuple[str, ...]) -> tuple[str, str]:
+    """Driver lines that set the rate of a channel, and what they do.
+
+    Args:
+        roles: Roles of the channel.
+
+    Returns:
+        tuple[str, str]: Files and lines, and a note.
+    """
+    if roles in (_SYSREF, _FPGA_SYSREF):
+        return (
+            f"{_HMC7044}:2008-2044,2046-2099,2253-2338",
+            "The driver takes the LMFC rate both links have in common and"
+            " halves it until it is not above the largest SYSREF rate of the"
+            " device tree, 2 MHz, or no longer divides exactly. It sets"
+            " every SYSREF channel to the result when the links start.",
+        )
+    lines = (
+        f"{_JESD_RX}:135-143,854-856"
+        if roles == _RX_CORE
+        else f"{_JESD_TX}:107-115,615-617"
+    )
+    return (
+        lines,
+        "When the links start, the driver of the link core sets its device"
+        " clock to the link clock (lane rate / 40), times 4, over the width"
+        " of the transport layer in octets.",
+    )
+
+
+def _output(
+    out: _Out, main: str, pll2_hz: int, pll2_cite: str
+) -> tuple[RefOut, tuple[Conflict, ...]]:
+    """Expected values of one HMC7044 channel.
+
+    Args:
+        out: The channel.
+        main: Main device tree file of the reference.
+        pll2_hz: Rate the dividers divide.
+        pll2_cite: File and line of that rate.
+
+    Returns:
+        tuple[RefOut, tuple[Conflict, ...]]: The output, and the conflicts
+        between the device tree and the driver.
+    """
+    where = f"{out.dts or main}:{out.line}"
+    in_tree = {
+        "rate_hz": _divided(pll2_hz, out.divider),
+        "divider": out.divider,
+    }
+    cites = {
+        "rate_hz": f"{where} (divider of the rate at {pll2_cite})",
+        "divider": where,
+    }
+    if not out.runtime:
+        values = {
+            key: Val(value, "dt", cite=cites[key])
+            for key, value in in_tree.items()
+        }
+        conflicts = ()
+    else:
+        lines, note = _runtime_cite(out.roles)
+        found = {
+            "rate_hz": _divided(pll2_hz, out.runtime),
+            "divider": out.runtime,
+        }
+        same = out.runtime == out.divider
+        text = f"{lines} (the device tree states the same at {where})"
+        values = {
+            key: Val(
+                value,
+                "runtime",
+                {} if same else {"dt": in_tree[key]},
+                text if same else lines,
+            )
+            for key, value in found.items()
+        }
+        conflicts = tuple(
+            Conflict(
+                path=f"outputs.{out.label}.{key}",
+                chosen="runtime",
+                values={"runtime": found[key], "dt": in_tree[key]},
+                cites={"runtime": lines, "dt": cites[key]},
+                note=note,
+            )
+            for key in found
+            if not same
+        )
+    output = RefOut(
+        out.label,
+        out.channel,
+        out.roles,
+        values["rate_hz"],
+        values["divider"],
+        parent="vco",
+    )
+    return output, conflicts
+
+
+def _reference(
+    dts: str,
+    links: tuple[RefLink, ...],
+    outs: tuple[_Out, ...],
+    pll2: tuple[int, int],
+    vcxo: Val,
+    conflicts: tuple[Conflict, ...],
+    evidence: tuple[str, ...],
+) -> Reference:
+    """Reference of an MxFE board: its links and the HMC7044 channels.
+
+    Args:
+        dts: Device tree file that states the channels.
+        links: The links.
+        outs: The channels.
+        pll2: Rate of PLL2 (``adi,pll2-output-frequency``) and its line.
+        vcxo: Rate of the VCXO.
+        conflicts: Values the sources state differently, other than what
+            the drivers change on a clock channel.
+        evidence: Further files and lines.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    hz, line = pll2
+    cite = f"{dts}:{line}"
+    found = [_output(out, dts, hz, cite) for out in outs]
+    return Reference(
+        links=links,
+        clock={"vcxo": vcxo, "vco": Val(float(hz), "dt", cite=cite)},
+        outputs=tuple(output for output, _ in found),
+        # The model requests no SYSREF for the FPGA. No node of the tree
+        # takes the outputs without a role, and no port of the HDL does
+        board_only=tuple(
+            out.label for out in outs if out.roles in ((), _FPGA_SYSREF)
+        ),
+        conflicts=(
+            *conflicts,
+            *(item for _, items in found for item in items),
+        ),
+        evidence=(*evidence, *_EVIDENCE),
+    )
+
+
+def _link(
+    name: str,
+    dts: str,
+    line: int,
+    framing: tuple[int, int, int, int],
+    sample_rate: tuple[object, str],
+    converter: tuple[float, int],
+    lane_rate: Val,
+    xcvr_pll: Val,
+    out_clk: Val,
+    HD: int | None = None,
+) -> RefLink:
+    """Reference of one link.
+
+    Args:
+        name: Link name.
+        dts: Device tree file that states the link.
+        line: Line of its ``adi,link-mode``. The JESD parameters follow in
+            the same order and at the same distance in every tree.
+        framing: M, L, F and Np. N equals Np in every tree.
+        sample_rate: Sample rate and the lines it follows from.
+        converter: Rate of the ADC or DAC and its line.
+        lane_rate: Lane rate.
+        xcvr_pll: Transceiver PLL.
+        out_clk: Output clock select of the transceiver.
+        HD: High density, where the model can state it.
+
+    Returns:
+        RefLink: Expected values of the link.
+    """
+
+    def dt(value: object, distance: int) -> Val:
+        return Val(value, "dt", cite=f"{dts}:{line + distance}")
+
+    M, L, F, Np = framing
+    jesd = {
+        "subclass": dt(1, 1),
+        "jesd_class": dt("jesd204b", 2),  # adi,version = <1>
+        "M": dt(M, 5),
+        "F": dt(F, 6),
+        "K": dt(32, 8),
+        "N": dt(Np, 9),
+        "Np": dt(Np, 10),
+        "CS": dt(0, 11),
+        "L": dt(L, 12),
+        "S": dt(1, 13),
+    }
+    if HD is not None:
+        jesd["HD"] = dt(HD, 14)
+    rate, lines = sample_rate
+    hz, at = converter
+    return RefLink(
+        name,
+        jesd=jesd,
+        sample_rate_hz=Val(rate, "dt", cite=f"{dts}:{lines}"),
+        lane_rate_hz=lane_rate,
+        xcvr_pll=xcvr_pll,
+        out_clk=out_clk,
+        converter={"converter_clock": Val(hz, "dt", cite=f"{dts}:{at}")},
+    )
+
+
+def _rx_on_cpll(cite: str) -> Conflict:
+    """The RX transceiver is built for the QPLL and runs on the CPLL.
+
+    Args:
+        cite: File and line of the select in the device tree.
+
+    Returns:
+        Conflict: About the transceiver PLL of the RX link.
+    """
+    return Conflict(
+        path="rx.xcvr_pll",
+        chosen="dt",
+        values={"dt": "XCVR_CPLL", "hdl": "XCVR_QPLL0"},
+        cites={"dt": cite, "hdl": f"{_BD}:264 (SYS_CLK_SEL)"},
+        note="The select of the HDL project is the reset value. The driver"
+        " writes the one of the device tree when it probes"
+        f" ({_ADXCVR}:909,1167-1170), and programs the CPLL. The"
+        " project connects the reset of the CPLLs to the RX transceiver"
+        f" and that of the QPLLs to the TX one ({_BD}:403,407).",
+    )
+
+
+def _shared_device_clock(tree: str, built: str, wired: str) -> Conflict:
+    """The FPGA takes one device clock for both links.
+
+    Args:
+        tree: File and line that names the RX device clock.
+        built: Where the project turns SHARED_DEVCLK on.
+        wired: File and line of the switch in the top level.
+
+    Returns:
+        Conflict: About the output that serves the RX device clock.
+    """
+    return Conflict(
+        path="outputs.CORE_CLK_RX_ALT.rx.fpga-link",
+        chosen="dt",
+        values={"dt": "channel 10", "hdl": "channel 6"},
+        cites={"dt": tree, "hdl": f"{wired}, {built}"},
+        note="The bitstream is built with SHARED_DEVCLK = 1 and clocks both"
+        " links with CLKIN6, which is channel 6. The device tree names"
+        " channel 10 as the RX device clock and the driver sets its rate."
+        " Both channels run at the same rate.",
+    )
+
+
+_EVIDENCE = (
+    f"{_BD}:404,408 and projects/scripts/adi_board.tcl:393-408,562-563 the"
+    " link clock of each link is the output clock of its transceiver; the"
+    " device clock comes from the clock chip",
+    f"{_BD}:391-398 the transceiver reference goes to all PLLs; :262,330"
+    " only the TX instance has access to the QPLLs, so an RX link on the"
+    " QPLL uses what the TX instance programs"
+    f" ({_ADXCVR}:942-948). Both links run at one lane rate there",
+    f"{_FMC}:47-56 net list of the FMC connector: transceiver reference"
+    " (GBTCLK0), SYSREF2 (CLK0), CLKIN6 (CLK1), CLKIN10 (LA00). CLKIN8"
+    " (GBTCLK1) is in the list and not in the projects",
+    f"{_AD9081}:4173-4211 the converter driver takes the JESD parameters"
+    " from the device tree; :5036-5062 the sample rate is the converter"
+    " rate over both decimations or interpolations, and version 1 is 8B10B",
+    f"{_JESD_CORE}:219-264 lane rate; :304-341 link clock, lane rate / 40;"
+    " :396-447 LMFC rate",
+    f"{_HMC7044}:436-453 the output divider for a rate the clock framework"
+    " asks for",
+)
+
+_DEFAULT = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-default.dtsi"
+_M8_L4_DTS = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-m8-l4.dts"
+_M8_L4_PARAMS = "zynqmp-zcu102-rev10-ad9081/m8_l4/make_parameters.txt"
+
+_ZCU102_WIRING = (
+    f"{_ZCU102_TOP}:121-131,290-297 one transceiver reference and one"
+    " SYSREF serve both links; :133-141,153-161 the device clocks",
+    "projects/ad9081_fmca_ebz/zcu102/system_constr.xdc:18-23,89-90 their"
+    " pins: CLKIN10, CLKIN6, GBTCLK0, SYSREF2",
+)
+
+
+def _m8_l4_reference(
+    vcxo: Val,
+    lane_rates: tuple[Val, Val],
+    shared_clock: tuple[str, str],
+    evidence: tuple[str, ...],
+) -> Reference:
+    """Reference of the trees that are or include the m8_l4 tree.
+
+    They state another VCXO, or other parts than clocks and links, and
+    leave the rest as it is. This was checked in the tree each one ships.
+
+    Args:
+        vcxo: Rate of the VCXO.
+        lane_rates: Lane rates of the RX and the TX link.
+        shared_clock: Where the project turns SHARED_DEVCLK on, and the
+            line of the top level that uses it.
+        evidence: Files and lines particular to the entry.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = _M8_L4_DTS
+    rx_lane, tx_lane = lane_rates
+    links = (
+        _link(
+            "rx",
+            dts,
+            346,
+            (8, 4, 4, 16),
+            (250e6, "260,269,304 (ADC rate over both decimations)"),
+            (4e9, 260),
+            rx_lane,
+            Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:18"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
+            HD=0,
+        ),
+        _link(
+            "tx",
+            dts,
+            236,
+            (8, 4, 4, 16),
+            (250e6, "164,170,197 (DAC rate over both interpolations)"),
+            (12e9, 164),
+            tx_lane,
+            Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
+            Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
+            HD=0,
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 12, 81),
+            _Out("DEV_REFCLK", 2, _DEVICE, 12, 88),
+            _Out("DEV_SYSREF", 3, _SYSREF, 1536, 94, 1536),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 102),
+            _Out("FPGA_REFCLK1", 8, (), 6, 109),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 12, 115),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 6, 122),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 1536, 128, 1536),
+        ),
+        (3_000_000_000, 59),
+        vcxo,
+        (
+            _rx_on_cpll(f"{dts}:18"),
+            _shared_device_clock(f"{_DEFAULT}:92", *shared_clock),
+        ),
+        (
+            *evidence,
+            f"{dts}:145 the converter clock is channel 2; :36 SYSREF is at"
+            " most 2 MHz",
+            f"{dts}:269-290,304-325 decimation 4 in all four main data paths"
+            " and in channelizers 0, 1, 4 and 5; :170,197 interpolation 8"
+            " and 6",
+            f"{_DEFAULT}:126,147 both transceivers take channel 12;"
+            " :92,109 the device clocks are channels 10 and 6",
+        ),
+    )
+
+
+def _make_parameter(key: str) -> Val:
+    """Lane rate the shared m8_l4 bitstream was built for.
+
+    Args:
+        key: ``"RX"`` or ``"TX"``.
+
+    Returns:
+        Val: 10 Gbps.
+    """
+    return Val(10e9, "hdl", cite=f"{_M8_L4_PARAMS} {key}_LANE_RATE=10")
+
+
+_M8_L4_LANES = (_make_parameter("RX"), _make_parameter("TX"))
+_M8_L4_SHARED_CLOCK = (
+    f"{_M8_L4_PARAMS} SHARED_DEVCLK=1",
+    f"{_ZCU102_TOP}:161",
+)
+_M8_L4_BUILD = (
+    f"{_M8_L4_PARAMS} JESD_MODE=8B10B, RX and TX: M 8, L 4, S 1 for the one"
+    " BOOT.BIN of the five m8_l4 trees",
+    *_ZCU102_WIRING,
+)
+
+_M8_L4 = _m8_l4_reference(
+    Val(100e6, "dt", cite=f"{_M8_L4_DTS}:53"),
+    _M8_L4_LANES,
+    _M8_L4_SHARED_CLOCK,
+    _M8_L4_BUILD,
+)
+
 
 _GAPS: dict[str, str] = {
     "conv-ad9081-204c-min-lane": (
@@ -95,6 +566,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9081/m8_l4",
         "ad9081_fmca_ebz",
         "m8_l4",
+        reference=_M8_L4,
     ),
     _entry(
         "zynqmp",
