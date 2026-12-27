@@ -3,7 +3,10 @@
 import logging
 from typing import Any, Optional
 
+import streamlit as st
+
 import adijif as jif
+from adijif.registry import get_component_class
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -89,3 +92,25 @@ def draw_dac(dac: Optional[Any] = None, theme: str = "dark") -> str:
     dac.show_rates = False
     dac.diagram_theme = theme
     return dac.draw(settings["clocks"])
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def draw_part(part: str, link_index: Optional[int], theme: str) -> str:
+    """Draw the clock tree diagram of a part with its default settings.
+
+    The layout of a diagram takes about two seconds and a page runs again on
+    each click, so a diagram that was drawn is kept. An error is not kept.
+
+    Args:
+        part: Name of the converter in the registry. Ex: ``ad9680``.
+        link_index: Hardware link of a part that has several, else None.
+        theme: JIF palette, either ``"light"`` or ``"dark"``.
+
+    Returns:
+        The SVG of the diagram.
+    """
+    settings = {} if link_index is None else {"link_index": link_index}
+    converter = get_component_class("converter", part)(**settings)
+    if converter.converter_type.lower() == "adc":
+        return draw_adc(converter, theme=theme)
+    return draw_dac(converter, theme=theme)
