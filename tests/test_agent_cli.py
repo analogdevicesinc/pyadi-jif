@@ -398,8 +398,6 @@ def test_board_solve_passes_its_options_on(monkeypatch):
         (["--set", "=1"], "takes key=value"),
         (["--set", "vcxo=1", "--set", "vcxo=2"], "more than once"),
         (["--set", "clock.use_vcxo_double=False"], "true, false or null"),
-        (["--set", "fpga.disable_qpll1=FALSE"], "takes true or false"),
-        (["--set", "fpga.disable_qpll1=no"], "takes true or false"),
         (["--set", "fpga.ref_clock_max=Infinity"], "is not finite"),
         (["--set", "fpga.ref_clock_max=1e999"], "is not finite"),
         (["--set", "vcxo=NaN"], "is not finite"),
@@ -421,3 +419,18 @@ def test_board_solve_bad_options_are_json_errors(options, text):
 
     assert result.exit_code == 1
     assert text in _json(result)["error"]
+
+
+@pytest.mark.parametrize("value", ["FALSE", "no", "off"])
+def test_board_solve_refuses_other_spellings_of_a_switch(value):
+    common.skip_solver("CPLEX")
+    result = CliRunner().invoke(
+        main,
+        [
+            *["board-solve", "daq2", "zcu102", "--pin", "topology"],
+            *["--set", f"fpga.disable_qpll1={value}"],
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "fpga.disable_qpll1 takes true or false" in _json(result)["error"]

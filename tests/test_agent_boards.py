@@ -341,6 +341,8 @@ def test_solve_board_refuses_bad_overrides(overrides_json, text):
 def test_solve_board_names_the_override_it_refuses(
     monkeypatch, overrides_json, text
 ):
+    common.skip_solver("CPLEX")
+
     # Nothing of this reaches the solver, which writes to the output of
     # the process itself
     def solve(self, *args, **kwargs):
