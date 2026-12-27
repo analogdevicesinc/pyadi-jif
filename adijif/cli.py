@@ -53,14 +53,16 @@ def _parse_settings(settings: Tuple[str, ...]) -> Dict[str, Any]:
 
     Args:
         settings: Pairs as given. A value is read as JSON and, when it is
-            not JSON, kept as a string, so that names need no quotes.
+            not JSON, kept as a string, so that names need no quotes. One
+            that starts an object or a list has to be JSON.
 
     Returns:
         Values by key.
 
     Raises:
-        ValueError: A pair has no key or no ``=``, a key is repeated, or a
-            value is a Python constant, which would be taken as a string.
+        ValueError: A pair has no key or no ``=``, a key is repeated, a
+            value is a Python constant, or an object or list is not valid
+            JSON.
     """
     found: Dict[str, Any] = {}
     for setting in settings:
@@ -76,7 +78,11 @@ def _parse_settings(settings: Tuple[str, ...]) -> Dict[str, Any]:
             )
         try:
             found[key] = json.loads(raw)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            if raw.lstrip().startswith(("{", "[")):
+                raise ValueError(
+                    f"the value of {key} is not valid JSON: {exc}"
+                ) from exc
             found[key] = raw
     return found
 

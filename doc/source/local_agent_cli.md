@@ -127,7 +127,9 @@ value. If the preset is blocked, or the result differs from the release, the com
 | `--set KEY=VALUE`   | Replaces a setting of the preset. Can be repeated, once per key.            |
 | `--export FORMAT`   | Adds a `contract`. The format is `adi.jif-dt`.                              |
 
-A `--set` value is read as JSON, and as text when it is not JSON, so names need no quotes:
+A `--set` value is read as JSON, and as text when it is not JSON, so names need no quotes. A value
+that starts with `{` or `[` has to be valid JSON. Write a switch as `true` or `false`: any other
+spelling is an error, as is text for a numeric setting.
 
 ```bash
 jifagent --compact board-solve daq2 zcu102 --pin topology \
