@@ -1,6 +1,125 @@
-"""Test data of the mykonos family against Kuiper 2026_R1.
+"""Checks of the mykonos family against Kuiper 2026_R1.
 
-No entry of the family is entered yet.
+The numbers are typed in from the decompiled device trees of the four boot
+directories, and from the drivers where they replace a value of the tree.
+All entries are blocked, so nothing is solved here: ``SPOT_CHECKS`` stays
+empty until one is ready.
 """
 
+from adijif import boards
+
 SPOT_CHECKS = {}
+
+_ZCU102 = "zynqmp-zcu102-rev10-adrv937x/zynqmp-zcu102-rev10"
+_ZC706 = "zynq-zc706-adv7511-adrv937x/zynq-zc706-adv7511"
+_ENTRIES = {
+    f"{_ZCU102}-adrv9371": "ad9371",
+    f"{_ZCU102}-adrv9375": "ad9375",
+    f"{_ZC706}-adrv9371": "ad9371",
+    f"{_ZC706}-adrv9375": "ad9375",
+}
+
+
+def check_the_links():
+    # M, L, F, S, K, Np, N, CS; sample rate; converter clock; its factor;
+    # adi,sys-clk-select 0 is the CPLL and 3 the QPLL
+    expected = {
+        "rx": (
+            (4, 2, 4, 1, 32, 16, 14, 2),
+            122.88e6,
+            1228.8e6,
+            {"decimation": 10},
+            "XCVR_CPLL",
+        ),
+        "orx": (
+            (2, 2, 2, 1, 32, 16, 14, 2),
+            245.76e6,
+            1228.8e6,
+            {"decimation": 5},
+            "XCVR_CPLL",
+        ),
+        # The DAC runs at 9830.4 MHz / 2 / 4 / 2.5
+        "tx": (
+            (4, 4, 2, 1, 32, 16, 14, 2),
+            245.76e6,
+            491.52e6,
+            {"interpolation": 2},
+            "XCVR_QPLL",
+        ),
+    }
+    for boot_dir in _ENTRIES:
+        links = {
+            link.name: link
+            for link in boards.from_kuiper(boot_dir).reference.links
+        }
+        assert set(links) == set(expected)
+        for name, (framing, rate, clock, factor, pll) in expected.items():
+            link = links[name]
+            keys = ("M", "L", "F", "S", "K", "Np", "N", "CS")
+            assert tuple(link.jesd[key].value for key in keys) == framing
+            assert link.jesd["jesd_class"].value == "jesd204b"
+            assert link.jesd["subclass"].value == 1
+            assert link.sample_rate_hz.value == rate
+            # 122.88 MHz * 4 * 16 * 1.25 / 2, and so on
+            assert link.lane_rate_hz.value == 4915.2e6
+            assert link.xcvr_pll.value == pll
+            assert link.out_clk.value == "XCVR_REFCLK"
+            found = {key: value.value for key, value in link.converter.items()}
+            assert found == {"converter_clock": clock, **factor}
+
+
+def check_the_clocks():
+    for boot_dir in _ENTRIES:
+        reference = boards.from_kuiper(boot_dir).reference
+        found = {key: value.value for key, value in reference.clock.items()}
+        assert found == {
+            "vcxo": 122.88e6,
+            "m1": 3,
+            "n2": 10,
+            "r1": 1,
+            "vco": 3686.4e6,
+            "m1_out": 1228.8e6,
+        }
+        outputs = {
+            out.channel: (out.label, out.rate_hz.value, out.divider.value)
+            for out in reference.outputs
+        }
+        # SYSREF: the multiframe rates 7.68 and 3.84 MHz have 3.84 MHz in
+        # common. Halved six times that is 60 kHz, the first rate not above
+        # 78125 Hz. K = 122.88 MHz / 2 / 60 kHz.
+        assert outputs == {
+            1: ("FMC_CLK", 122.88e6, 10),
+            3: ("FMC_SYSREF", 60e3, 1024),
+            12: ("DEV_SYSREF", 60e3, 1024),
+            13: ("DEV_CLK", 122.88e6, 10),
+        }
+        # What the tree states: 61.44 MHz / 512
+        for out in reference.outputs:
+            if out.channel in (3, 12):
+                assert dict(out.rate_hz.alt) == {"dt": 120e3}
+                assert dict(out.divider.alt) == {"dt": 512}
+
+
+def check_what_each_clock_feeds():
+    for boot_dir in _ENTRIES:
+        reference = boards.from_kuiper(boot_dir).reference
+        roles = {out.channel: set(out.roles) for out in reference.outputs}
+        links = ("rx", "orx", "tx")
+        assert roles[13] == {"trx.device-clock"}
+        assert roles[12] == {f"{name}.sysref" for name in links}
+        assert roles[3] == {f"{name}.fpga-sysref" for name in links}
+        assert roles[1] == {
+            f"{name}.{kind}"
+            for name in links
+            for kind in ("fpga-ref", "fpga-link")
+        }
+
+
+def check_the_part_and_the_blockers():
+    for boot_dir, part in _ENTRIES.items():
+        preset = boards.from_kuiper(boot_dir)
+        assert preset.status == "blocked"
+        assert [slot.part for slot in preset.converters] == [part]
+        assert any("60 kHz" in text for text in preset.blockers)
+        missing = f"adijif has no converter model '{part}'"
+        assert (missing in preset.blockers) == (part == "ad9375")
