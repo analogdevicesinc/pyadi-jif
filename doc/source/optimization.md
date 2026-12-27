@@ -344,7 +344,9 @@ The solver is now free to pick any valid R2.
 
 The objective of the AD9528 for the highest SYSREF its generator can make is
 `ad9528.sysref_max`. It comes after every other objective, so your own always
-go first, whatever tier you give them. GEKKO models don't have it.
+go first, whatever tier you give them. With a part that limits its SYSREF,
+`ad9528.sysref_whole` is in front of it: a whole number of hertz before a higher
+rate. GEKKO models have neither.
 
 ## Step 7: Combine constraints with multi-tier objectives
 

@@ -3,6 +3,7 @@
 import copy
 import math
 import operator
+import warnings
 from functools import wraps
 from typing import Any, Callable, List, Optional
 
@@ -479,6 +480,7 @@ def _solve_one_mode_with_clock(
     checked with ``system.verify_solution`` like the result of any solve.
     """
     import adijif  # local: utils sits below system in the dependency graph
+    from adijif.sys.verification import sysref_above_the_limit
 
     if conv_template.L > fpga_template.max_serdes_lanes:
         raise _InfeasibleMode()
@@ -600,6 +602,7 @@ def _solve_one_mode_with_clock(
             k: v for k, v in full_config.items() if k.startswith("fpga_")
         },
         "objective_value": float(obj_value),
+        "_note": sysref_above_the_limit(sys_obj, full_config),
     }
 
 
@@ -642,7 +645,8 @@ def find_extreme_rate(
 
     With a clock chain every setting of ``fpga`` is applied as in a system
     solve, a dict keyed by ``conv`` included, and each solved mode is
-    checked with :meth:`adijif.system.verify_solution`.
+    checked with :meth:`adijif.system.verify_solution`. A SYSREF above the
+    limit of the converter is a ``UserWarning``, as in a solve.
 
     Args:
         conv: Converter object to evaluate. Nested converters (MxFE /
@@ -766,4 +770,7 @@ def find_extreme_rate(
         if refused:
             raise _refusal(conv, refused, len(modes_to_try))
         raise Exception(f"No feasible JESD configuration found for {conv.name}")
+    note = best.pop("_note", "")
+    if note:
+        warnings.warn(note, stacklevel=2)
     return best

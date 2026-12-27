@@ -111,6 +111,10 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
         """
         return False
 
+    _sysref_limit: Union[int, float, None] = None
+    """Highest SYSREF the links on the generator of the chip take, in hertz.
+    A system sets it each time it builds the model."""
+
     def _check_sysref_use(self, links: List[str]) -> None:
         """Refuse a SYSREF setting that no output of a system would have.
 

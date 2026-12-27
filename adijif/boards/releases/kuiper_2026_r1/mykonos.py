@@ -588,11 +588,6 @@ _GAPS: dict[str, str] = {
         "The AD9371 model does not report its decimation and interpolation,"
         " so they cannot be compared with those of the device tree"
     ),
-    "conv-ad9371-max-sysref": (
-        "The AD9371 model reports the SYSREF limit of 78125 Hz but does not"
-        " apply it: without the pins of the reference the solver takes the"
-        " 3.84 MHz the links have in common"
-    ),
 }
 
 
@@ -646,7 +641,6 @@ ENTRIES = (
         "adrv9371x",
         "adrv9371",
         "conv-ad9371-rate-factors",
-        "conv-ad9371-max-sysref",
         "conv-ad9371-rx-framing",
         reference=_reference(_ZCU102, "ad9371", _ZCU102_FSM.format(1), 19),
     ),
@@ -677,7 +671,6 @@ ENTRIES = (
         "adrv9371x",
         "adrv9371",
         "conv-ad9371-rate-factors",
-        "conv-ad9371-max-sysref",
         "conv-ad9371-rx-framing",
         reference=_reference(_ZC706, "ad9371", _ZC706_FSM.format(1), 20),
     ),

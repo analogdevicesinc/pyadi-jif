@@ -1,13 +1,14 @@
 """Converter base meta class for all converter clocking models."""
 
 import inspect
+import math
 from abc import ABCMeta, abstractmethod
 from numbers import Integral
 from typing import Any, Dict, List, Optional, Union
 
 from ..common import core
 from ..draw import Layout, Node
-from ..gekko_trans import gekko_translation
+from ..gekko_trans import RATE_TOLERANCE, _is_known, gekko_translation
 from ..jesd import jesd
 
 
@@ -593,6 +594,17 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             return name
         return f"{self._variable_scope}.{name}"
 
+    _sysref_max_hz: Optional[int] = None
+    """Highest SYSREF the part takes, in hertz. None where the model states
+    no limit. The SYSREF generator of a clock chip is held to it. Channel
+    dividers reach 256 to 4094 and often make no rate that low, so a system
+    with one above the limit is solved, with a warning that names both."""
+
+    _generator_sysref_max: Optional[int] = None
+    """Lowest limit of the links on the generator that makes the SYSREF of
+    this one. The system sets it with :attr:`_sysref_from_generator`: one
+    generator has one rate."""
+
     _sysref_from_generator = False
     """A clock chip makes the SYSREF of this link with a generator. The
     system sets it on every link each time it builds the model."""
@@ -609,18 +621,27 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         generator divides the reference of the chip, so n is what the two
         rates leave: with a sample clock of reference * N2 / (R1 * D),
         2 * N2 at most. N2 of the AD9528 has 8 bits, so 1024 values hold
-        every n it can need, and every n one of the models offers.
+        every n it can need, and every n one of the models offers. Where a
+        part limits SYSREF they start at the first n within the limit. In a
+        rate search the LMFC is not known here, and the system writes the
+        limit into the model.
 
         Args:
             offered (List[int]): Divisors the model of the part offers.
 
         Returns:
-            List[int]: Every whole number up to 1024 for the SYSREF of a
-            generator, the offered ones for any other.
+            List[int]: 1024 whole numbers in a row for the SYSREF of a
+            generator, from 1 on without a limit, and the offered ones for
+            any other.
         """
-        if self._sysref_from_generator:
-            return [*self._generator_lmfc_divisors]
-        return offered
+        if not self._sysref_from_generator:
+            return offered
+        limit, lmfc = self._generator_sysref_max, self.multiframe_clock
+        above = 0
+        if limit is not None and _is_known(lmfc):
+            first = math.ceil(lmfc / limit * (1 - RATE_TOLERANCE))
+            above = max(1, first) - 1
+        return [above + n for n in self._generator_lmfc_divisors]
 
     def _lmfc_ratio(self, divisor: Any) -> Any:
         """LMFC over SYSREF, for the parts that offer square numbers.

@@ -547,7 +547,7 @@ def test_a_parameter_the_builder_only_hands_on_is_no_match():
         "jesd_class": "match",
     }.items():
         assert report.row(f"rx.jesd.{key}").verdict == verdict, key
-    # The table of the ADRV9371 has K and N
+    # The table of the ADRV9009 has K and N
     preset = synthetic.PRESETS["bench_trx"]
     other = boards.solve_preset(preset, solver=SOLVER).report
     assert other.row("rx.jesd.K").verdict == "match"

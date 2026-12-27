@@ -728,6 +728,47 @@ def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def sysref_above_the_limit(system: "systemc", config: Dict) -> str:
+    """Name every SYSREF that is faster than its part takes.
+
+    That is no violation. The generator of an AD9528 is held to the limit in
+    the model; the dividers of other clock chips often do not reach so low,
+    and a system with them would have no solution at all.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        str: One sentence with the rate and the limit of each, empty when
+        all are within.
+    """
+    outputs = output_clock_rates(config)
+    found: Dict[Any, List[str]] = {}
+    for name, link in system._named_links():
+        limit = link._sysref_max_hz
+        rate = outputs.get(f"{name}_sysref")
+        if link.sysref_source == "fabric":
+            rate = (config.get(f"fpga_{name}") or {}).get("sysref_rate")
+        elif not link._takes_sysref:
+            continue
+        if limit is None or not _is_number(rate):
+            continue
+        if rate > limit * (1 + 1e-9):
+            what = name if name == link.name else f"{name} ({link.name})"
+            found.setdefault((rate, limit), []).append(what)
+    if not found:
+        return ""
+    return (
+        "SYSREF is faster than the part takes: "
+        + "; ".join(
+            f"{rate:.12g} Hz for {', '.join(names)}, limit {limit} Hz"
+            for (rate, limit), names in found.items()
+        )
+        + ". The solution is returned as it is"
+    )
+
+
 def _violations_of_one_sysref(
     system: "systemc", config: Dict
 ) -> List[Violation]:

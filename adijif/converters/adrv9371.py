@@ -13,6 +13,7 @@ from ..solvers import (
     CpoModel,  # type: ignore # noqa: I202,BLK100
     CpoSolveResult,
 )
+from .ad9371_util import SYSREF_MAX_HZ
 from .adc import adc
 from .adrv9371_util import (
     _extra_jesd_check,
@@ -75,9 +76,11 @@ class adrv9371_core(converter, metaclass=ABCMeta):
     input_clock_dividers_available = [1 / 2, 1, 2, 4, 8, 16]
     input_clock_dividers_times2_available = [1, 2, 4, 8, 16, 32]
 
-    # SYSREF is LMFC / n for any whole n. The clock chip drivers halve the
-    # LMFC until it is within the limit of the part (78.125 kHz, UG-992),
-    # which takes 7.68 MHz to 60 kHz with n = 128.
+    _sysref_max_hz = SYSREF_MAX_HZ
+
+    # SYSREF is LMFC / n for any whole n. These are for a channel divider;
+    # n = 128 takes 7.68 MHz to 60 kHz, what the driver of a clock chip
+    # comes to when it halves the LMFC until it is within the limit.
     _lmfc_divisor_sysref_available = [*range(1, 20), 32, 64, 128, 256]
 
     # Unused

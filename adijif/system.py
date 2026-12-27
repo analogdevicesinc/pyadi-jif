@@ -45,6 +45,7 @@ from adijif.sys.verification import (
     SolutionCheck,
     SolutionVerificationError,
     Violation,
+    sysref_above_the_limit,
 )
 from adijif.system_draw import system_draw as system_draw
 from adijif.types import arb_source as arb_sourcec
@@ -632,7 +633,11 @@ class system(SystemPLL, system_draw):
         self._solution = self.model.solve(LogVerbosity=ll, WarningLevel=wl)
         # self._solution.print_solution()
         if not self._solution.is_solution():
-            raise Exception("No solution found" + self._describe_given_rates())
+            raise Exception(
+                "No solution found"
+                + self._describe_given_rates()
+                + self._describe_sysref_limit()
+            )
 
     def _given_rates(self) -> Dict[str, Union[int, float]]:
         """Clocks of the system whose rate is given and not solved for.
@@ -1544,6 +1549,9 @@ class system(SystemPLL, system_draw):
         what its model reads, so this raises instead of returning a result
         without the change.
 
+        A SYSREF above the limit of its part, which other chips than an
+        AD9528 can make, is a ``UserWarning`` that names both.
+
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
 
@@ -1570,6 +1578,9 @@ class system(SystemPLL, system_draw):
         # Organize data, then make sure the engine kept to the rules
         config = self._get_configs()
         self.verify_solution(config)
+        note = sysref_above_the_limit(self, config)
+        if note:
+            warnings.warn(note, stacklevel=2)
         return config
 
     def determine_clocks(self) -> List:

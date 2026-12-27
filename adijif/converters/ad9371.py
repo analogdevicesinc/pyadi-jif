@@ -11,6 +11,7 @@ from .ad9371_util import (
     AD9371_OBS_MODES,
     AD9371_RX_MODES,
     AD9371_TX_MODES,
+    SYSREF_MAX_HZ,
     ad9371_hs_clock,
     ad9371_jesd_mode_combinations,
     ad9371_link_problems,
@@ -28,6 +29,7 @@ class _ad9371_profile_mixin:
     """Common profile-driven behavior for AD9371 datapaths."""
 
     profile_device_clock = 122_880_000
+    _sysref_max_hz = SYSREF_MAX_HZ
     _lmfc_divisor_sysref_available = [*range(1, 65)]
 
     def _prepare_profile(
@@ -203,6 +205,7 @@ class ad9371(adrv9009):
     name = "AD9371"
     _nested = ["adc", "obs", "dac"]
     _one_sysref = True
+    _sysref_max_hz = SYSREF_MAX_HZ
     _lmfc_divisor_sysref_available = [*range(1, 65)]
 
     def __init__(
@@ -335,12 +338,11 @@ class ad9371(adrv9009):
         ]
         if names:
             links = [getattr(self, name) for name in names]
+            slowest = min(links, key=lambda link: link.multiframe_clock)
             shared_sysref = self._convert_input(
                 self._common_sysrefs(
                     [link.multiframe_clock for link in links],
-                    links[0]._lmfc_divisors(
-                        self._lmfc_divisor_sysref_available
-                    ),
+                    slowest._lmfc_divisors(self._lmfc_divisor_sysref_available),
                 ),
                 name=self._variable_name("shared_sysref"),
             )
@@ -359,9 +361,7 @@ class ad9371(adrv9009):
             self._solution = solution
         return {
             "device_clock": self.profile_device_clock,
-            # Linux's AD9371 JESD-FSM flow programs the pulsed AD9528 SYSREF
-            # provider separately from ordinary clock-output dividers.
-            "jesd204_max_sysref_hz": 78_125,
+            "jesd204_max_sysref_hz": self._sysref_max_hz,
         }
 
     def apply_profile_settings(

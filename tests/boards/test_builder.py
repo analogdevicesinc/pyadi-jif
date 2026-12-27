@@ -1446,7 +1446,7 @@ def test_values_of_a_single_link_converter():
 
 
 def test_the_fpga_link_over_two_chips_is_compared():
-    # Each ADRV9371 has M 2 L 2 per direction, the FPGA link M 4 L 4
+    # Each ADRV9009 has M 2 L 2 per direction, the FPGA link M 4 L 4
     preset = synthetic.PRESETS["bench_trx_pair"]
     assert (preset.status, gaps(preset)) == ("ready", {})
     solution = boards.solve_preset(preset, pin="reference")

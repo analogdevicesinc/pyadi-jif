@@ -5,6 +5,7 @@ from numbers import Real
 from typing import Any, Dict, List, Optional, Union
 
 from adijif.clocks.ad9528_bf import ad9528_bf
+from adijif.gekko_trans import _is_known
 from adijif.solvers import CpoExpr, CpoSolveResult, GK_Intermediate
 
 
@@ -307,7 +308,8 @@ class ad9528(ad9528_bf):
         The generator takes the highest rate that divides the multiframe
         clock of every link, unless :attr:`sysref` or a clock constraint
         asks for another one. It is a whole number of hertz whenever one
-        such rate is. With GEKKO it is any rate that fits.
+        such rate is. With GEKKO it is any rate that fits. A part that
+        limits its SYSREF, such as the AD9371, holds the generator to that.
 
         A clock requested by name in ``set_requested_clocks`` is always a
         channel divider output.
@@ -572,6 +574,51 @@ class ad9528(ad9528_bf):
             " sysref_from to 'generator'"
         )
 
+    def _check_sysref_of(self, name: str, link: Any) -> None:  # noqa: ANN401
+        """Refuse a rate for the generator above the limit of a link.
+
+        Args:
+            name (str): Name of the link.
+            link (converter): The link.
+
+        Raises:
+            ValueError: ``sysref`` asks for more than the part takes.
+        """
+        limit, rate = link._sysref_max_hz, self._sysref
+        if not self._generates_sysref or None in (limit, rate) or rate <= limit:
+            return
+        raise ValueError(
+            f"sysref asks the {self.name} for {rate} Hz, and the"
+            f" {link.name} takes a SYSREF of {limit} Hz at most. Ask for a"
+            " lower rate, or set sysref to None for the highest one within"
+            " the limit"
+        )
+
+    def _prefer_a_whole_sysref(self) -> None:
+        """Take a whole number of hertz before a higher rate.
+
+        The highest rate all links have in common is one whenever any is.
+        The highest one within a limit need not be: of 7.68 MHz and at most
+        78125 Hz that is a 99th, and 76.8 kHz is a 100th.
+        """
+        source = self.vcxo
+        if self.sysref_external and self.use_vcxo_double:
+            source = source / 2
+        if not _is_known(source) or source != int(source):
+            return
+        division = 2 * self.config["k"]
+        if not self.sysref_external:
+            division = self.config["r1"] * division
+        if isinstance(division, Real):
+            return
+        self._add_objective(
+            int(source) % division != 0,
+            sense="min",
+            tier=self._sysref_tier - 1,
+            name="ad9528.sysref_whole",
+            last=True,
+        )
+
     def _prefer_the_highest_sysref(self) -> None:
         """Take the smallest division the links allow.
 
@@ -582,6 +629,8 @@ class ad9528(ad9528_bf):
         """
         if self.solver == "gekko":
             return
+        if self._sysref_limit is not None:
+            self._prefer_a_whole_sysref()
         division = self.config["k"]
         if not self.sysref_external:
             division = self.config["r1"] * division

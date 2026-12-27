@@ -166,9 +166,20 @@ highest rate can also end at another transceiver reference or transceiver PLL,
 if your settings leave more than one open. Constrain the reference to keep it.
 ```
 
-The driver also halves the rate until it is within the limit in the device tree
-(`adi,jesd204-max-sysref-frequency-hz`), which adijif doesn't know. To ask for a
-rate, set it on the clock chip:
+The AD9371 and AD9375 take a SYSREF of 78125 Hz at most. The model of the
+AD9371 (`ad9371`, `adrv9371` and the models of their links) knows that limit and
+holds the generator to it. The solver then takes the highest whole number of
+hertz within the limit. For multiframe clocks of 3.84 and 7.68 MHz that is
+76.8 kHz. The driver gets to 60 kHz, because it halves the rate until it is
+within the limit in the device tree (`adi,jesd204-max-sysref-frequency-hz`). A
+rate you ask for above the limit is an error that names both. adijif doesn't
+know the limits that device trees state for other parts.
+
+Channel dividers, of this chip or another one, often reach no rate that low.
+They aren't held to the limit: the system is solved, and a `UserWarning` names
+the rate and the limit. The same goes for a SYSREF from a PLL or from the FPGA.
+
+To ask for a rate, set it on the clock chip:
 
 ```python
 import adijif

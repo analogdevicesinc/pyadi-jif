@@ -747,6 +747,8 @@ BENCH_FIXED_REFERENCE = Reference(
 # --- bench_trx: a transceiver clocked by an AD9528. Its channel dividers
 # --- divide the M1 output; SYSREF comes from the SYSREF generator, which
 # --- divides VCXO / 2 by K, and the driver sets K when the links start.
+# --- The ADRV9009 model has no limit for SYSREF, so it gets the 7.68 MHz of
+# --- the links. An ADRV9371 takes 78.125 kHz at most: bench_trx_60khz.
 
 _TRX_VCXO = 122_880_000
 _TRX_JESD = {
@@ -760,8 +762,8 @@ _TRX_SHARED = (
 
 BENCH_TRX = BoardSpec(
     name="bench_trx",
-    title="Synthetic ADRV9371 bench with an AD9528",
-    converters=(ConverterSlot("trx", "adrv9371"),),
+    title="Synthetic ADRV9009 bench with an AD9528",
+    converters=(ConverterSlot("trx", "adrv9009"),),
     clock=ClockNode("ad9528", "ad9528", vcxo_hz=_TRX_VCXO),
     carriers={
         "zc706": (
@@ -849,7 +851,7 @@ BENCH_TRX_REFERENCE = Reference(
 
 
 def bench_trx_60khz(clock_attrs=None, **reference):
-    """The AD9528 bench at the SYSREF rate of the ADRV9371 trees.
+    """The AD9528 bench with an ADRV9371, at the SYSREF rate of its trees.
 
     ``adi,jesd204-max-sysref-frequency-hz = <78125>`` makes the driver
     halve the 7.68 MHz of the links down to 60 kHz, K = 1024.
@@ -861,7 +863,12 @@ def bench_trx_60khz(clock_attrs=None, **reference):
         sysref=dataclasses.replace(variant.sysref, params=params),
         clock_attrs={**variant.clock_attrs, **(clock_attrs or {})},
     )
-    spec = dataclasses.replace(BENCH_TRX, carriers={"zc706": (variant,)})
+    spec = dataclasses.replace(
+        BENCH_TRX,
+        name="bench_trx_60khz",
+        converters=(ConverterSlot("trx", "adrv9371"),),
+        carriers={"zc706": (variant,)},
+    )
     outputs = tuple(
         dataclasses.replace(
             output, rate_hz=val(60e3, "runtime"), divider=val(1024, "runtime")
@@ -1118,7 +1125,7 @@ SPOT_CHECKS = {
     },
     "bench_trx": {
         "clock.m1_out": 737.28e6,
-        "clock.output_clocks.ADRV9371_ref_clk.rate": 245.76e6,
+        "clock.output_clocks.ADRV9009_ref_clk.rate": 245.76e6,
         "clock.output_clocks.adc_sysref.rate": 7.68e6,
         "clock.output_clocks.dac_sysref.rate": 7.68e6,
         "clock.output_clocks.zc706_adc_ref_clk.rate": 122.88e6,
@@ -1159,8 +1166,12 @@ SPOT_CHECKS["bench_trx_clkgen"] = {
     "fpga_adc.device_clock_rate": 122.88e6,
     "fpga_dac.device_clock_rate": 122.88e6,
 }
+# The same clocks of an ADRV9371
 SPOT_CHECKS["bench_trx_60khz"] = {
-    **SPOT_CHECKS["bench_trx"],
+    **{
+        path.replace("ADRV9009", "ADRV9371"): value
+        for path, value in SPOT_CHECKS["bench_trx"].items()
+    },
     "clock.k": 1024,
     "clock.output_clocks.adc_sysref.rate": 60e3,
     "clock.output_clocks.dac_sysref.rate": 60e3,
@@ -1168,6 +1179,6 @@ SPOT_CHECKS["bench_trx_60khz"] = {
 # The rate of SYSREF is waived: the model makes another one
 SPOT_CHECKS["bench_trx_channels"] = {
     path: value
-    for path, value in SPOT_CHECKS["bench_trx"].items()
+    for path, value in SPOT_CHECKS["bench_trx_60khz"].items()
     if "sysref" not in path and path != "clock.k"
 }

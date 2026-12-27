@@ -6,6 +6,12 @@ import re
 from pathlib import Path
 from typing import Any
 
+SYSREF_MAX_HZ = 78_125
+"""Highest SYSREF of the AD9371 and AD9375, from the minimum delay between two
+SYSREF pulses (UG-992). The shipped device trees state it as
+``adi,jesd204-max-sysref-frequency-hz``, and the driver of the AD9528 halves
+the rate the links have in common until it is within."""
+
 _PROFILE_RE = re.compile(
     r"<profile\s+(?P<device>\S+)\s+version=(?P<version>\S+)\s+name=(?P<name>.*?)>",
     re.IGNORECASE,

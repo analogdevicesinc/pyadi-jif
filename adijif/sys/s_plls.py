@@ -1,6 +1,6 @@
 """Cross part connector methods for system models."""
 
-from typing import List, Tuple, Union
+from typing import Any, List, Tuple, Union
 
 from adijif.clocks.clock import clock as clockc
 from adijif.converters.converter import converter as convc
@@ -192,12 +192,62 @@ class SystemPLL:
         if self._fpga_gets_sysref and not self._sysref_plls_of_the_fpga():
             of_the_chip.append(self.fpga.name)
         self.clock._check_sysref_use(of_the_chip)
+        limits = [
+            link._sysref_max_hz
+            for name, link in self._named_links()
+            if name in names and link._sysref_max_hz is not None
+        ]
+        limit = None
+        if self.clock._generates_sysref and limits:
+            limit = min(limits)
+        self.clock._sysref_limit = limit
         for name, link in self._named_links():
             link._sysref_from_generator = (
                 self.clock._generates_sysref and name in names
             )
+            link._generator_sysref_max = limit
             if name in names:
                 self.clock._check_sysref_of(name, link)
+
+    def _require_sysref_of_the_chip(
+        self,
+        name: str,
+        link: convc,
+        output: Any,  # noqa: ANN401
+        required: Any,  # noqa: ANN401
+    ) -> None:
+        """Tie the SYSREF the clock chip makes to the one a link needs.
+
+        Args:
+            name (str): Name of the link.
+            link (convc): The link.
+            output (Any): SYSREF of the clock chip.
+            required (Any): SYSREF the converter model asks for.
+        """
+        self.clock._require_sysref(output, required, f"{name}_sysref")
+        limit = self.clock._sysref_limit
+        if limit is not None and not _is_known(link.multiframe_clock):
+            # A rate search. Else the divisors of the link keep the limit
+            self.clock._add_equation([output <= limit])
+
+    def _describe_sysref_limit(self) -> str:
+        """Say what limits SYSREF, for a failed solve.
+
+        Returns:
+            str: A sentence to append, empty without a limit in the model.
+        """
+        limit = self.clock._sysref_limit
+        if limit is None:
+            return ""
+        links = [
+            name
+            for name, link in self._named_links()
+            if link._sysref_from_generator and link._sysref_max_hz is not None
+        ]
+        return (
+            f". The {self.clock.name} makes a SYSREF of {limit} Hz at most, "
+            f"which is what {', '.join(links)} can take"
+        )
 
     def _sysref_plls_of_the_fpga(self) -> List[pllc]:
         """List the SYSREF PLLs the FPGA was attached to.
@@ -361,10 +411,11 @@ class SystemPLL:
                     name, requests[0], config, sys_refs
                 )
                 if not found:
-                    self.clock._require_sysref(
+                    self._require_sysref_of_the_chip(
+                        name,
+                        getattr(device, name),
                         config[f"{name}_sysref"],
                         clks[i + 1],
-                        f"{name}_sysref",
                     )
                     sys_refs.append(config[f"{name}_sysref"])
         elif device._takes_sysref:
@@ -372,10 +423,11 @@ class SystemPLL:
                 device.name, clks[1], config, sys_refs
             )
             if not found:
-                self.clock._require_sysref(
+                self._require_sysref_of_the_chip(
+                    device.name,
+                    device,
                     config[f"{device.name}_sysref"],
                     clks[1],
-                    f"{device.name}_sysref",
                 )
                 sys_refs.append(config[f"{device.name}_sysref"])
 
