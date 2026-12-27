@@ -64,6 +64,19 @@ def test_a_period_the_counter_cannot_have(period):
     assert system.fpga.sysref_period == 128
 
 
+@pytest.mark.parametrize("period", [33, 1024, 0])
+def test_a_period_changed_in_the_dict_is_checked_as_well(period):
+    # 1024 cycles are 128 multiframes, and beyond the counter
+    system = ad9680()
+    system.fpga.sysref_period = {system.converter: 64}
+    assert system.solve()["fpga_AD9680"]["sysref_rate"] == 250e6 / 64
+    system.fpga.sysref_period[system.converter] = period
+    with pytest.raises(ValueError, match="even number from 2 to 512"):
+        system.solve()
+    system.fpga.sysref_period[system.converter] = 96
+    assert system.solve()["fpga_AD9680"]["sysref_rate"] == 250e6 / 96
+
+
 # -- one link ---------------------------------------------------------------
 
 
@@ -152,6 +165,56 @@ def test_a_search_for_the_sample_rate_checks_the_period():
     fpga.sysref_period = 12
     with pytest.raises(ValueError, match="1.5 multiframes of 8 cycles"):
         search()
+
+
+def test_a_search_over_the_modes_skips_those_the_period_does_not_fit():
+    # 8 cycles are one multiframe of the modes with 32 octets (F 1, K 32),
+    # and half of one with 64. Mode 136 is M2 L4 F1 S1 K32, and the QPLL of
+    # the zc706 ends at 10.3125 Gbps: 1.03125 GSPS, 4 samples per cycle
+    skip_solver("CPLEX")
+    fpga, adc = adijif.xilinx(), adijif.ad9680()
+    fpga.setup_by_dev_kit_name("zc706")
+    fpga.ref_clock_constraint = "Unconstrained"
+    fpga.sysref_period = 8
+    adc.sysref_source = "fabric"
+
+    def search(**kwargs):
+        return find_extreme_rate(
+            adc, fpga=fpga, clock=adijif.hmc7044(), vcxo=125e6, **kwargs
+        )
+
+    best = search()
+    assert best["bit_clock"] == search(mode="136")["bit_clock"] == 10.3125e9
+    assert best["F"] * best["K"] == 32
+    rate = best["fpga_config"]["fpga_AD9680"]["sysref_rate"]
+    assert rate == best["sample_clock"] / (best["S"] * best["K"])
+
+
+def test_a_search_no_mode_of_which_takes_the_period():
+    # A multiframe is 8 cycles or more. The error says which mode it is
+    # about, because the length of a multiframe depends on it
+    skip_solver("CPLEX")
+    fpga, adc = adijif.xilinx(), adijif.ad9680()
+    fpga.setup_by_dev_kit_name("zc706")
+    fpga.sysref_period = 2
+    adc.sysref_source = "fabric"
+    with pytest.raises(
+        ValueError,
+        match=r"No JESD mode of AD9680.*mode '\d+' \(jesd204b\).*sysref_period",
+    ):
+        find_extreme_rate(adc, fpga=fpga, clock=adijif.hmc7044(), vcxo=125e6)
+
+
+def test_a_search_with_one_mode_gives_the_error_as_it_is():
+    skip_solver("CPLEX")
+    fpga, adc = adijif.xilinx(), adijif.ad9680()
+    fpga.setup_by_dev_kit_name("zc706")
+    fpga.sysref_period = 2
+    adc.sysref_source = "fabric"
+    with pytest.raises(ValueError, match="^sysref_period of AD9680"):
+        find_extreme_rate(
+            adc, fpga=fpga, clock=adijif.hmc7044(), vcxo=125e6, mode="136"
+        )
 
 
 def test_no_period_reaches_a_long_multiframe():

@@ -196,9 +196,14 @@ selection)—everything you need to reproduce the solution in a full
 Every setting of `fpga` is applied here as in a system solve, a dict keyed
 by the converter you pass (`fpga.force_cpll = {conv: True}`) included. A
 setting the transceiver cannot do, or one that contradicts another, raises
-`ValueError` with the same message as `sys.solve()`; a mode the solver
-finds no solution for is skipped. Each solved mode is checked like any
-solve (see [Constraints and Optimization](optimization.md)).
+`ValueError` with the same message as `sys.solve()`. A setting can also
+suit some modes and not others: a [SYSREF made in the FPGA](#sysref-period)
+needs a period of whole multiframes, whose length depends on the mode. A
+mode that is refused, or that the solver finds no solution for, is skipped.
+If no mode is left, the error is that of the refused modes, and it names
+the first of them if they were refused for different reasons. Each solved
+mode is checked like any solve (see
+[Constraints and Optimization](optimization.md)).
 
 ## Result shape
 

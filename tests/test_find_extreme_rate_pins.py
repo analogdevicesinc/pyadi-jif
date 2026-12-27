@@ -126,6 +126,23 @@ def test_clock_chain_search_reports_a_pin_keyed_by_another_converter(pin):
         _search(conv, clock, fpga)
 
 
+def test_clock_chain_search_skips_a_mode_a_setting_does_not_fit(monkeypatch):
+    # A setting can suit one framing and not another (a gearbox, a SYSREF
+    # period), so a refusal is about the mode it was met in
+    skip_solver("CPLEX")
+    get_required_clocks = adijif.ad9680.get_required_clocks
+
+    def refuse_four_lanes(self):
+        if self.L == 4:
+            raise ValueError("not with four lanes")
+        return get_required_clocks(self)
+
+    monkeypatch.setattr(adijif.ad9680, "get_required_clocks", refuse_four_lanes)
+    result = _search(*_parts(), mode=None, jesd_class=None)
+    assert result["L"] != 4
+    assert result["bit_clock"] == 10.3125e9
+
+
 # -- a mode the solver cannot solve is still skipped -------------------------
 
 

@@ -242,6 +242,42 @@ class _InfeasibleMode(Exception):
     """Internal sentinel: this mode cannot be made feasible. Skip it."""
 
 
+class _RefusedMode(_InfeasibleMode):
+    """Internal sentinel: a part refuses its settings with this mode.
+
+    The error of the part is the argument. What it refuses can depend on
+    the framing (a gearbox, the length of a multiframe), so another mode
+    can still do. If none does, the caller gets to see the error.
+    """
+
+    @property
+    def error(self) -> ValueError:
+        """The error of the part."""
+        return self.args[0]
+
+
+def _refusal(conv: converter, refused: List[tuple], tried: int) -> ValueError:
+    """Make the error of a search whose modes were refused.
+
+    Args:
+        conv: Converter that was searched.
+        refused: JESD class, mode and error of every mode refused.
+        tried: Number of modes tried.
+
+    Returns:
+        ValueError: The error of the part where it says the same for every
+            mode that was refused, else one that names the first mode.
+    """
+    jesd_class, mode, error = refused[0]
+    if len({str(item[2]) for item in refused}) == 1:
+        return error
+    return ValueError(
+        f"No JESD mode of {conv.name} can be solved with these settings. "
+        f"{len(refused)} of {tried} are refused, the first, mode {mode!r} "
+        f"({jesd_class}), because: {error}"
+    )
+
+
 def _fpga_max_lane_rate(fpga_obj: fpga) -> float:
     """Return the max lane rate the FPGA's QPLL can produce.
 
@@ -437,10 +473,10 @@ def _solve_one_mode_with_clock(
     can't tolerate a solver expression are bypassed (variable bounds enforce
     the same limits).
 
-    Raises ``_InfeasibleMode`` when the mode cannot be solved. An FPGA
-    setting the board cannot do is a ``ValueError`` and is passed on: it
-    holds for every mode. The solved configuration is checked with
-    ``system.verify_solution`` like the result of any solve.
+    Raises ``_InfeasibleMode`` when the mode cannot be solved, and
+    ``_RefusedMode``, which holds the ``ValueError``, when a part refuses
+    its settings with the framing of the mode. The solved configuration is
+    checked with ``system.verify_solution`` like the result of any solve.
     """
     import adijif  # local: utils sits below system in the dependency graph
 
@@ -520,12 +556,13 @@ def _solve_one_mode_with_clock(
     try:
         sys_obj.initialize()
         sys_obj._solve_cplex()
-    except ValueError:
-        # The FPGA model refuses a setting: a PLL or QPLL output rate the
-        # transceiver lacks, settings that contradict each other, a dict
-        # keyed by a converter that is not the one searched. No mode can
-        # do better, so this is the caller's to see.
-        raise
+    except ValueError as e:
+        # A part refuses a setting. Some hold for every mode: a PLL or
+        # QPLL output rate the transceiver lacks, settings that contradict
+        # each other, a dict keyed by a converter that is not the one
+        # searched. Then no mode is left, and the caller sees this. Others
+        # depend on the framing, as a SYSREF period does on F and K.
+        raise _RefusedMode(e) from e
     except Exception as e:
         # "No solution found" from the solver, and the errors of model
         # code that cannot take a solver expression as sample clock
@@ -598,7 +635,9 @@ def find_extreme_rate(
 
     When ``mode`` is omitted, every mode in
     ``conv.quick_configuration_modes`` is tried and the best result is
-    returned. The input ``conv`` (and ``clock``, ``fpga``) is not
+    returned. A mode that a part refuses with its settings is left out,
+    such as one whose multiframe ``fpga.sysref_period`` does not fit; the
+    error of the part is raised only if no mode is left. The input ``conv`` (and ``clock``, ``fpga``) is not
     mutated; each attempt runs on a deep copy.
 
     With a clock chain every setting of ``fpga`` is applied as in a system
@@ -640,7 +679,8 @@ def find_extreme_rate(
         ValueError: Invalid ``target``, ``sense``, or mode arguments, or
             ``clock`` supplied without ``fpga``/``vcxo``. Also a
             ``fpga.qpll_clkout_rate`` for every link that the transceiver
-            has none of, and with a clock chain any other setting of
+            has none of, and with a clock chain any other setting that a
+            part refuses with every mode that is left to try: one of
             ``fpga`` that its transceiver cannot do, that contradicts
             another one, or that is keyed by a converter other than
             ``conv``.
@@ -690,6 +730,7 @@ def find_extreme_rate(
     )
 
     best: Optional[dict] = None
+    refused: List[tuple] = []
     for jc, m in modes_to_try:
         try:
             if clock is not None:
@@ -706,6 +747,9 @@ def find_extreme_rate(
                     fpga_max_lane_rate,
                     fpga_max_lanes,
                 )
+        except _RefusedMode as e:
+            refused.append((jc, m, e.error))
+            continue
         except _InfeasibleMode:
             continue
         if best is None:
@@ -719,5 +763,7 @@ def find_extreme_rate(
                 best = result
 
     if best is None:
+        if refused:
+            raise _refusal(conv, refused, len(modes_to_try))
         raise Exception(f"No feasible JESD configuration found for {conv.name}")
     return best
