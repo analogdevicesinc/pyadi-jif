@@ -542,6 +542,73 @@ AD9154 clock tree
    :show-inheritance:
 ```
 
+(adijif-converters-ad9172)=
+## AD9172
+
+Two DACs up to 12.6 GSPS with an on-chip PLL, and up to eight JESD204B lanes of 15.4 Gbps. The model has the modes with one link, 0 to 12 and 18 to 21. It doesn't have the dual-link modes, the CLKOUT output, or the NCOs.
+
+The data goes through a channel datapath and a main datapath, and each interpolates. Set both factors on `datapath`: `channel_interpolation` and `main_interpolation`. `interpolation` is their product, and a solution reports the two in `datapath_AD9172`. Each mode allows some pairs, and the model refuses any other with a list of those that the data sheet has.
+
+The highest rate depends on the mode, the pair, the lane rate, and the source of the DAC clock:
+
+| Limit | Rate |
+| --- | --- |
+| DAC clock, `clocking_option = "direct"` | 2.91 to 12.6 GHz |
+| DAC clock with the on-chip PLL | 2.91 to 4.14 GHz, 4.37 to 6.21 GHz, and 8.74 to 12.42 GHz |
+| DAC clock with lanes faster than 11 Gbps | 11.79 GHz |
+| Output of a channel that interpolates | 1.575 GHz |
+| Sample rate in mode 4 with a `channel_interpolation` of 4 | 385 MSPS |
+| Sample rate in mode 12 | 4100 MSPS |
+
+The limits are those for a supply within 2.5 %. The [dividers of the PLL](#converters-clock-dividers) are settings.
+
+The AD9171 and the AD9173 to AD9176 have no model of their own.
+
+### AD9172 diagram
+
+```{exec_code}
+:hide_output: True
+import adijif as jif
+
+conv = jif.ad9172()
+conv.validate_config()
+required_clocks = conv.get_required_clocks()
+required_clock_names = conv.get_required_clock_names()
+clks = []
+for clock, name in zip(required_clocks, required_clock_names):
+    clk = jif.types.arb_source(name)
+    conv._add_equation(clk(conv.model) == clock)
+    clks.append(clk)
+solution = conv.model.solve(LogVerbosity="Quiet")
+settings = conv.get_config(solution)
+clock_values = {}
+for clk in clks:
+    clock_values.update(clk.get_config(solution))
+settings["clocks"] = clock_values
+image_data = conv.draw(settings["clocks"])
+with open("ad9172_diagram.svg", "w") as f:
+    f.write(image_data)
+#HIDE:START
+import os, shutil
+if os.path.exists("ad9172_diagram.svg"):
+    shutil.move("ad9172_diagram.svg", "source/devs/ad9172_diagram.svg")
+#HIDE:STOP
+```
+
+```{figure} ad9172_diagram.svg
+---
+name: ad9172_diagram
+width: 80%
+---
+AD9172 clock tree
+```
+
+```{eval-rst}
+.. automodule:: adijif.converters.ad9172
+   :members:
+   :show-inheritance:
+```
+
 (adijif-converters-ad9371)=
 ## AD9371
 

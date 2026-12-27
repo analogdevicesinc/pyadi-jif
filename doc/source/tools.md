@@ -80,7 +80,7 @@ controls that determine its sample rate and JESD204 operating mode.
 
 From the "Select a part" dropdown, choose your converter. The list includes:
 - ADCs: AD9680, AD9695, AD9209, AD9625, etc.
-- DACs: AD9144, AD9136, etc.
+- DACs: AD9144, AD9172, etc.
 - MxFEs: AD9081, AD9082, etc.
 - Transceivers: adrv9009, etc.
 

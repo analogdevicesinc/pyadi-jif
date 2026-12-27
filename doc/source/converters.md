@@ -123,6 +123,12 @@ On a combined part the dividers belong to the part, `sys.converter.r`, and not t
 
 The VCO runs at 5.8 to 12 GHz and the phase detector at 25 to 750 MHz. The ADC clock ends at 4 GHz, on an AD9082 at 6 GHz, with and without the PLL.
 
+An [AD9172](#adijif-converters-ad9172) has an integer PLL with other dividers, by the names of its Linux driver. Set them in the same way:
+
+- DAC clock = 8 * `n_div` * device clock / `m_div` / `vco_div`
+
+The VCO runs at 8.74 to 12.42 GHz and the phase detector at 25 to 770 MHz, or up to 225 MHz with the VCO at 9.96 to 10.87 GHz. A DAC clock that none of the three `vco_div` makes, such as 7 GHz, raises a `ValueError` that lists the ranges.
+
 (converters-lane-rate-minimum)=
 ## Lane rates below the data sheet
 

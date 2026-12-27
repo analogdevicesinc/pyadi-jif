@@ -116,7 +116,7 @@ When calling `sys.solve()`, the returned dictionary contains configurations for 
 -   **`converter_<name>`**: Configuration for each data converter (for example, decimation/interpolation factors).
 -   **`jesd_<name>`**: Full JESD204 configuration parameters (L, M, F, S, K, N, Np, etc.).
 -   **`fpga_<name>`**: FPGA-specific settings, typically transceiver PLL configurations (type, dividers, and VCO rates).
--   **`datapath_<name>`**: Detailed datapath configuration for advanced converters (for example, CDDC/FDDC enabled status and NCO frequencies). AD9081, AD9082, AD9084, AD9088, and AD9209 have it, with one section for each link of a combined part.
+-   **`datapath_<name>`**: Detailed datapath configuration for advanced converters (for example, CDDC/FDDC enabled status and NCO frequencies). AD9081, AD9082, AD9084, AD9088, and AD9209 have it, with one section for each link of a combined part. An AD9172 has its two interpolation factors there.
 
 ### Component-level Output
 
