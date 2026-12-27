@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
 
-from adijif.jif_dt import JifDtContract
+from adijif import boards
+from adijif.jif_dt import JifDtContract, _check_board_topology
 from adijif.system import system as System
 
 
@@ -97,6 +99,33 @@ def test_export_rejects_fractional_hertz_and_unsupported_topology():
     system.converter = [system.converter]
     with pytest.raises(ValueError, match="one non-nested converter"):
         JifDtContract.from_system_solution(system, solution)
+
+
+def test_board_slot_with_two_chips_is_not_one_converter():
+    preset = boards.get_preset("daq2", "zcu102")
+    system, _ = _fake_system_and_solution()
+    for instances in (1, 2):
+        slot = dataclasses.replace(
+            preset.board.converters[0], instances=instances
+        )
+        spec = dataclasses.replace(preset.board, converters=(slot,), plls=())
+        changed = dataclasses.replace(preset, board=spec)
+        system.board = SimpleNamespace(preset=changed)
+        assert changed.converters == (slot,)
+        if instances == 1:
+            _check_board_topology(system)
+            continue
+        with pytest.raises(ValueError) as info:
+            _check_board_topology(system)
+        assert "the board has 2: adc (ad9680)" in str(info.value)
+
+
+def test_metadata_without_a_board_names_the_solver_only():
+    system, solution = _fake_system_and_solution()
+
+    contract = JifDtContract.from_system_solution(system, solution)
+
+    assert contract.metadata == {"solver": "CPLEX"}
 
 
 def test_system_rejects_unknown_export_format_before_solving():

@@ -6,6 +6,7 @@ from adijif.clocks.ad9523 import ad9523_1
 from adijif.clocks.ad9528 import ad9528
 from adijif.clocks.ad9545 import ad9545
 from adijif.clocks.clock import clock
+from adijif.clocks.fixed import fixed_clock
 from adijif.clocks.hmc7044 import hmc7044
 from adijif.clocks.ltc6952 import ltc6952
 from adijif.clocks.ltc6953 import ltc6953
@@ -43,6 +44,7 @@ from adijif.fpgas.xilinx.bf import xilinx_bf
 from adijif.plls.adf4030 import adf4030
 from adijif.plls.adf4371 import adf4371
 from adijif.plls.adf4382 import adf4382
+from adijif.plls.external import external_clock
 from adijif.plls.pll import pll
 
 ComponentType = Union[Type[converter], Type[clock], Type[fpga], Type[pll]]
@@ -83,10 +85,21 @@ COMPONENT_REGISTRY: Dict[str, Dict[str, ComponentType]] = {
     },
     "clock": {
         cls.__name__.lower(): cls
-        for cls in (ad9523_1, ad9528, ad9545, hmc7044, ltc6952, ltc6953)
+        for cls in (
+            ad9523_1,
+            ad9528,
+            ad9545,
+            hmc7044,
+            ltc6952,
+            ltc6953,
+            fixed_clock,
+        )
     },
     "fpga": {cls.__name__.lower(): cls for cls in (xilinx, xilinx_bf)},
-    "pll": {cls.__name__.lower(): cls for cls in (adf4030, adf4371, adf4382)},
+    "pll": {
+        cls.__name__.lower(): cls
+        for cls in (adf4030, adf4371, adf4382, external_clock)
+    },
 }
 
 _COMPONENT_BASES = {

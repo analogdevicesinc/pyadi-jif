@@ -2,15 +2,15 @@
 
 import copy
 from abc import ABCMeta, abstractmethod
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Tuple, Union
 
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
-from adijif.common import core
+from adijif.common import _freeze_setting, core
 from adijif.draw import Layout, Node
 from adijif.gekko_trans import gekko_translation
 from adijif.optimization import apply_objectives
-from adijif.solvers import CpoExpr
+from adijif.solvers import CpoExpr, GK_Intermediate
 
 
 class clock(core, gekko_translation, metaclass=ABCMeta):
@@ -41,6 +41,14 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
     if you want to constrain the search space.
     """
 
+    _model_settings: Tuple[str, ...] = ()
+    """Names of the attributes that are read while the solver model is
+    built. Clock classes list theirs; see :meth:`_configuration_signature`."""
+
+    _selection_settings: Tuple[str, ...] = ()
+    """The ones of :attr:`_model_settings` that take one value or a list of
+    values to choose from, in any order."""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize solver state and isolate mutable clock selections."""
         super().__init__(*args, **kwargs)
@@ -62,6 +70,109 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             if isinstance(value, (list, dict, set))
             else value
         )
+
+    def _configuration_signature(self) -> tuple:
+        """Snapshot of the settings the solver model is built from.
+
+        The system compares it on every solve and rebuilds the model when
+        it differs from the one of the solve before, so that a setting
+        changed between two solves is applied and checked.
+
+        Returns:
+            tuple: Name and value of every attribute in ``_model_settings``
+            (``sysref`` for ``_sysref``), which is empty for a clock class that lists none.
+        """
+        return tuple(
+            (
+                name.lstrip("_"),
+                _freeze_setting(
+                    getattr(self, name), name in self._selection_settings
+                ),
+            )
+            for name in self._model_settings
+        )
+
+    def _given_rates(self) -> Dict[str, Union[int, float]]:
+        """Rates of the outputs that are given and not solved for.
+
+        Returns:
+            Dict[str, Union[int, float]]: Rate in hertz by output name,
+            empty for a clock chip.
+        """
+        return {}
+
+    @property
+    def _generates_sysref(self) -> bool:
+        """Whether the SYSREF of a system comes from a SYSREF generator.
+
+        One rate then serves every link, and the converters offer it every
+        whole divisor of their multiframe clock. A chip with a generator
+        overrides this.
+        """
+        return False
+
+    @property
+    def _sysref_divider_is_set(self) -> bool:
+        """Whether a setting narrows the divider of the SYSREF generator."""
+        return False
+
+    _sysref_limit: Union[int, float, None] = None
+    """Highest SYSREF the links on the generator of the chip take, in hertz.
+    A system sets it each time it builds the model."""
+
+    def _check_sysref_use(self, links: List[str]) -> None:
+        """Refuse a SYSREF setting that no output of a system would have.
+
+        Args:
+            links (List[str]): Names of the links that take their SYSREF
+                from this chip.
+        """
+
+    def _check_sysref_of(self, name: str, link: Any) -> None:  # noqa: ANN401
+        """Compare a SYSREF that is known before a solve with its link.
+
+        Args:
+            name (str): Name of the link.
+            link (converter): The link.
+        """
+
+    def request_sysref_constraint(
+        self, clk_name: str
+    ) -> Union[int, float, CpoExpr, GK_Intermediate]:
+        """Get the abstract SYSREF of a converter.
+
+        A system asks for the SYSREF of every converter link here and for
+        every other clock with ``request_clock_constraint``. By default the
+        two are the same and SYSREF comes from a channel divider. A chip
+        that makes SYSREF in another way overrides this.
+
+        Args:
+            clk_name (str): Name of the SYSREF, a key of ``output_clocks``
+                in the solution.
+
+        Returns:
+            (int or float or CpoExpr or GK_Intermediate): Abstract
+                or concrete clock reference
+        """
+        return self.request_clock_constraint(clk_name)
+
+    def _require_sysref(
+        self,
+        output: Union[int, float, CpoExpr, GK_Intermediate],
+        required: Union[int, float, CpoExpr, GK_Intermediate],
+        name: str = "SYSREF",
+    ) -> None:
+        """Tie a SYSREF of this chip to the one a converter link needs.
+
+        Args:
+            output (int, float, CpoExpr, GK_Intermediate): SYSREF as
+                :meth:`request_sysref_constraint` returned it.
+            required (int, float, CpoExpr, GK_Intermediate): SYSREF the
+                converter model asks for, a fraction of its multiframe
+                clock.
+            name (str): Name of the SYSREF, for an error message.
+        """
+        self._connect_rates(output, required, name)
 
     def _parse_reference(
         self, vcxo: Union[int, float, CpoExpr]

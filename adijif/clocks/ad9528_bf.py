@@ -5,6 +5,17 @@ import numpy as np
 from adijif.clocks.clock import clock
 
 
+def valid_calibration_divider(division):
+    """Say if the VCO can be calibrated with M1 * N2 of this value.
+
+    The calibration divider makes the product as 4 * B + A, and A is limited
+    for a small B (table 49 of the data sheet). ``ad9528_pll2_valid_calib_div``
+    of the Linux driver (drivers/iio/frequency/ad9528.c) has the same list.
+    The solver model says it with an equation on A and B.
+    """
+    return 16 <= division <= 255 and division not in (18, 19, 23, 27)
+
+
 class ad9528_bf(clock):
     """Brute force methods for calculating clocks
 
@@ -48,6 +59,8 @@ class ad9528_bf(clock):
                 continue
             for m1 in self.m1_available:
                 for n2 in self.n2_available:
+                    if not valid_calibration_divider(m1 * n2):
+                        continue
                     # RECHECK THIS. NOT WELL DOCUMENTED
                     vco = pfd * m1 * n2
                     # Check bounds and integer

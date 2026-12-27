@@ -1,4 +1,6 @@
 # flake8: noqa
+import csv
+import os
 import pprint
 
 import pytest
@@ -501,3 +503,32 @@ def test_ad9081_zc706_gtx_gap():
 
     with pytest.raises(Exception, match=".*No solution found.*"):
         cfg = sys.solve()
+
+
+@pytest.mark.parametrize("part", ["ad9081_rx", "ad9081_tx"])
+def test_hd_of_the_mode_tables(part):
+    """Every mode has the HD of the full table, which follows its framing."""
+    keys = ("L", "M", "F", "S", "Np")
+    full = {
+        "ad9081_rx": "full_rx_mode_table_ad9081.csv",
+        "ad9081_tx": "full_tx_mode_table_ad9081.csv",
+    }[part]
+    folder = os.path.join(os.path.dirname(adijif.__file__), "converters")
+    with open(os.path.join(folder, "resources", full)) as file:
+        stated = {
+            tuple(int(float(row[key])) for key in keys): int(float(row["HD"]))
+            for row in csv.DictReader(file)
+        }
+    for modes in getattr(adijif, part).quick_configuration_modes.values():
+        for row in modes.values():
+            assert row["HD"] == stated[tuple(row[key] for key in keys)]
+
+
+def test_another_hd_keeps_the_mode():
+    """The driver writes the HD it is given, whatever the mode table has."""
+    link = adijif.ad9081_tx()
+    link.sample_clock = 1.5e9
+    link.set_quick_configuration_mode("17", "jesd204b")
+    assert (link.F, link.HD) == (1, 1)
+    link.HD = 0
+    assert link._check_valid_jesd_mode() == "17"

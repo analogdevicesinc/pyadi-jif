@@ -9,6 +9,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from adijif.fpgas.fpga import fpga_link_size
+from adijif.registry import COMPONENT_REGISTRY
+
 CONTRACT_NAME = "adi.jif-dt"
 CONTRACT_VERSION = "1.0"
 
@@ -176,6 +179,7 @@ class JifDtContract:
         Physical clock output channels and device-tree labels are intentionally
         absent. A pyadi-dt board profile binds these semantic requirements later.
         """
+        _check_board_topology(system)
         converter = system.converter
         if isinstance(converter, list) or getattr(converter, "_nested", None):
             raise ValueError(
@@ -185,6 +189,15 @@ class JifDtContract:
         name = converter.name
         jesd = solution[f"jesd_{name}"]
         fpga_config = solution[f"fpga_{name}"]
+        chips = fpga_link_size(fpga_config, jesd)["instances"]
+        if chips > 1:
+            raise ValueError(
+                f"{CONTRACT_NAME} {CONTRACT_VERSION} cannot describe {chips}"
+                f" chips on one FPGA link ({name}.instances): a"
+                " link has one set of JESD parameters for the converter and"
+                " the FPGA, and each clock one sink"
+            )
+
         converter_type = converter.converter_type.lower()
         if converter_type == "adc":
             direction = "adc-to-fpga"
@@ -225,14 +238,104 @@ class JifDtContract:
             )
             for clock_name, clock in solution["clock"]["output_clocks"].items()
         )
+        # A clock from outside takes no part to describe, only its rate
+        for source in getattr(system, "plls", ()):
+            if source.is_a_part:
+                continue
+            made = solution[f"clock_ext_pll_{source.name}"]["output_clocks"]
+            clocks += tuple(
+                _clock_requirement(
+                    clock_name.removesuffix("_from_ext_pll"),
+                    clock,
+                    name,
+                    system.fpga.name,
+                    source.name,
+                )
+                for clock_name, clock in made.items()
+            )
         import adijif
 
         return cls(
             producer=Producer(version=adijif.__version__),
             jesd_links=(link,),
             clock_requirements=clocks,
-            metadata={"solver": system.solver},
+            metadata={"solver": system.solver, **_board_metadata(system)},
         )
+
+
+def _check_board_topology(system: Any) -> None:
+    """Refuse a board preset that contract 1.0 cannot describe.
+
+    A system that was not built from a board preset is not looked at.
+
+    Args:
+        system: Solved system.
+
+    Raises:
+        ValueError: The preset has several converters, a converter that
+            holds several links, or a PLL that makes a converter clock.
+            The message names them.
+    """
+    context = getattr(system, "board", None)
+    if context is None:
+        return
+    preset = context.preset
+    slots = preset.converters
+    made_by = [
+        node
+        for node in preset.plls
+        if COMPONENT_REGISTRY["pll"][node.part.lower()].is_a_part
+    ]
+    listing = ", ".join(f"{slot.slot} ({slot.part})" for slot in slots)
+    count = sum(slot.instances for slot in slots)
+    nested = getattr(system.converter, "_nested", None)
+    one = "the contract holds one non-nested converter"
+    if count > 1:
+        why = f"{one} and the board has {count}: {listing}"
+    elif nested:
+        why = f"{one} and {listing} holds several links: {', '.join(nested)}"
+    elif made_by:
+        plls = ", ".join(f"{node.name} ({node.part})" for node in made_by)
+        why = (
+            "the contract holds the outputs of the clock chip only and the"
+            f" board has a PLL that makes a clock of the converter: {plls}"
+        )
+    else:
+        return
+    raise ValueError(
+        f"{preset.name} cannot be exported with {CONTRACT_NAME}"
+        f" {CONTRACT_VERSION}: {why}"
+    )
+
+
+def _board_metadata(system: Any) -> dict[str, Any]:
+    """Name the board preset a system was built from.
+
+    The keys go in ``metadata``, the open mapping of the contract, so they
+    are an optional addition within version 1.0.
+
+    Args:
+        system: Solved system.
+
+    Returns:
+        Board, carrier, variant, HDL project, pin level, and the release
+        and boot directory (``None`` when the preset is not an entry of a
+        release). Empty for a system without a board preset.
+    """
+    context = getattr(system, "board", None)
+    if context is None:
+        return {}
+    preset = context.preset
+    entry = preset.entry
+    return {
+        "board": preset.board.name,
+        "carrier": preset.carrier,
+        "variant": preset.variant,
+        "release": entry.release if entry else None,
+        "boot_dir": entry.boot_dir if entry else None,
+        "hdl_project": preset.board.hdl_project,
+        "pin": context.pin,
+    }
 
 
 def _clock_requirement(
@@ -245,7 +348,12 @@ def _clock_requirement(
     """Translate one semantic requested clock from a solved clock configuration."""
     lower = clock_name.lower()
     converter_id = _semantic_id(converter_name)
-    if lower.endswith("_sysref"):
+    if lower == f"{fpga_name.lower()}_sysref":
+        # Contract 1.0 has no role of its own for it
+        role = "other"
+        sink = fpga_name
+        requirement_id = f"{converter_id}.fpga-sysref"
+    elif lower.endswith("_sysref"):
         role = "converter-sysref"
         sink = converter_name
         requirement_id = f"{converter_id}.sysref"
@@ -266,12 +374,20 @@ def _clock_requirement(
         sink = clock_name
         requirement_id = _semantic_id(clock_name)
 
+    rate = config["rate"]
+    if config.get("source") == "sysref_generator" and rate != int(rate):
+        raise ValueError(
+            f"{clock_name}.rate_hz must be a positive integral Hz value, and"
+            f" the SYSREF generator of the {source_name} makes {rate} Hz."
+            " Ask for another rate with clock.sysref, or let the channel"
+            " dividers make it with clock.sysref_from = 'channel_divider'"
+        )
     divider = config.get("divider")
     return ClockRequirement(
         id=requirement_id,
         role=role,
         sink=sink,
-        rate_hz=_integer_hz(config["rate"], f"{clock_name}.rate_hz"),
+        rate_hz=_integer_hz(rate, f"{clock_name}.rate_hz"),
         source=source_name,
         divider=int(divider) if divider is not None else None,
     )

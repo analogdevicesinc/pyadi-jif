@@ -1,9 +1,10 @@
 """Drawing features for Xilinx FPGA designs."""
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from adijif.converters.converter import converter as Converter
 from adijif.draw import Layout, Node
+from adijif.fpgas.fpga import fpga_link_size
 
 
 class xilinx_draw:
@@ -188,7 +189,20 @@ class xilinx_draw:
             phy.add_connection({"from": n, "to": pfd})
 
             xcvr_out = d
-            xcvr_out_rate = config["fpga"]["vco"] / config["fpga"]["d"]
+            # The transceiver output is the lane rate. A QPLL that reports
+            # its output rate (UltraScale and UltraScale+ QPLL0/QPLL1,
+            # Versal LCPLL) makes 2 * VCO / (clkout_rate * D): VCO / D at
+            # HALF rate (2), twice that at FULL rate (1). The 7 series
+            # QPLL has no such setting and makes VCO / D.
+            clkout_rate = config["fpga"].get("clkout_rate")
+            if clkout_rate:
+                xcvr_out_rate = (
+                    config["fpga"]["vco"]
+                    * 2
+                    / (clkout_rate * config["fpga"]["d"])
+                )
+            else:
+                xcvr_out_rate = config["fpga"]["vco"] / config["fpga"]["d"]
 
             in_c = m
 
@@ -252,10 +266,13 @@ class xilinx_draw:
 
             progdiv = Node("ProgDiv", ntype="divider")
             trx_dividers.add_child(progdiv)
-            progdiv.value = int(config["fpga"]["progdiv"])
             trx_dividers.add_connection({"from": cdr, "to": progdiv})
 
-            out_rate = xcvr_out_rate / config["fpga"]["progdiv"]
+            out_rate = None
+            if "progdiv" in config["fpga"]:
+                progdiv.value = int(config["fpga"]["progdiv"])
+                out_rate = xcvr_out_rate / config["fpga"]["progdiv"]
+            # Else nothing runs from this clock, and no divider was chosen
             out = progdiv
             connect_to_input = []
         else:
@@ -265,11 +282,57 @@ class xilinx_draw:
 
         out_mux = Node("OUTCLKSEL-Mux", ntype="mux")
         trx_dividers.add_child(out_mux)
-        trx_dividers.add_connection(
-            {"from": out, "to": out_mux, "rate": out_rate}
-        )
+        connection = {"from": out, "to": out_mux}
+        if out_rate is not None:
+            connection["rate"] = out_rate
+        trx_dividers.add_connection(connection)
 
         return in_c, out_mux, connect_to_input, xcvr_out
+
+    @staticmethod
+    def _link_clock_rate(converter: Optional[Converter]) -> Optional[float]:
+        """Rate of the link clock: lane rate / 40 or lane rate / 66.
+
+        Args:
+            converter (Converter): Converter of the link, or None for a
+                diagram of the FPGA alone.
+
+        Returns:
+            Optional[float]: Rate in hertz, None without a converter.
+        """
+        if converter is None:
+            return None
+        div = 40 if converter.encoding == "8b10b" else 66
+        return converter.bit_clock / div
+
+    @staticmethod
+    def _draw_other_chips(
+        lo: Layout, converter: Converter, chips: int, jesd: Node
+    ) -> List[Node]:
+        """Add the other chips on the link of a converter to a diagram.
+
+        Only their framer or deframer is drawn: the clock chip outputs that
+        feed them are not modelled.
+
+        Args:
+            lo (Layout): Layout object that has the first chip.
+            converter (Converter): Converter that stands for all chips.
+            chips (int): Number of chips, the first included.
+            jesd (Node): Framer or deframer of the first chip.
+
+        Returns:
+            List[Node]: Framer or deframer of each chip added.
+        """
+        found = []
+        for number in range(2, chips + 1):
+            chip = Node(
+                f"{converter.name.upper()} chip {number}",
+                ntype="jif-container-converter",
+            )
+            found.append(Node(jesd.name, ntype=jesd.ntype))
+            chip.add_child(found[-1])
+            lo.add_node(chip)
+        return found
 
     def draw(
         self,
@@ -354,94 +417,85 @@ class xilinx_draw:
         # Delete Transceiver node
         self.ic_diagram_node.remove_child("Transceiver")
 
-        # Connect out_c to JESD204-Link-IP
-        if not system_draw:
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": out_c,
-                    "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                    "rate": clocks["LINK_OUT_REF"],
-                }
+        # The device clock of a link that does not take it from the clock
+        # chip has no clock there. Its rate is in the FPGA configuration.
+        if system_draw:
+            device_clock_name = (
+                f"{self.name}_{converters_first.name.upper()}_device_clk"
             )
         else:
-            for converter in converters:
+            device_clock_name = "LINK_OUT_REF"
+        device_clock_rate = clocks.get(device_clock_name)
+        if device_clock_source != "external" or device_clock_rate is None:
+            device_clock_rate = config["fpga"].get(
+                "device_clock_rate", device_clock_rate
+            )
+
+        # Connect device clock to JESD204-Link-IP and JESD204-Transport-IP
+        from_clock_chip = None
+        if system_draw and device_clock_name in clocks:
+            # Locate node connected to the output of the clock chip
+            from_node = lo.get_connection(to=device_clock_name)
+            assert from_node, "No connection found"
+            assert isinstance(from_node, list), "Connection must be a list"
+            from_clock_chip = from_node[0]["from"]
+            lo.remove_node(device_clock_name)
+
+        link_clock = out_c
+        if converters_first is not None:
+            ratio = self._get_out_clk_ratio(converters_first.jesd_class)
+            if ratio != 1:
+                link_clock = Node("OUTCLK-Divider", ntype="divider")
+                link_clock.value = ratio
+                self.ic_diagram_node.add_child(link_clock)
                 self.ic_diagram_node.add_connection(
                     {
                         "from": out_c,
-                        "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                        "rate": clocks[
-                            f"{self.name}_{converter.name.upper()}_device_clk"
-                        ],
+                        "to": link_clock,
+                        "rate": ratio * self._link_clock_rate(converters_first),
                     }
                 )
 
-        # Connect device clock to JESD204-Link-IP and JESD204-Transport-IP
-        if not system_draw:
-            if device_clock_source == "external":
+        if device_clock_source == "external":
+            device_clock = from_clock_chip
+            if not system_draw:
                 device_clock = Node("Device Clock", ntype="input")
                 lo.add_node(device_clock)
-            elif device_clock_source == "link_clock":
-                device_clock = out_c
-            elif device_clock_source == "ref_clock":
-                device_clock = ref_in
-            else:
-                raise Exception(
-                    f"Unknown device clock source: {device_clock_source}"
-                )
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": device_clock,
-                    "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                    "rate": clocks["LINK_OUT_REF"],
-                }
-            )
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": device_clock,
-                    "to": self.ic_diagram_node.get_child(
-                        "JESD204-Transport-IP"
-                    ),
-                    "rate": clocks["LINK_OUT_REF"],
-                }
-            )
-
+        elif device_clock_source == "link_clock":
+            device_clock = link_clock
+        elif device_clock_source == "ref_clock":
+            device_clock = ref_in
+        elif device_clock_source == "fabric":
+            # What it runs from is not modelled, so it has no input
+            device_clock = Node("Clock-Generator", ntype="ip")
+            self.ic_diagram_node.add_child(device_clock)
         else:
-            for converter in converters:
-                c_name = f"{self.name}_{converter.name.upper()}_device_clk"
-                to_node = lo.get_node(c_name)
-                # Locate node connected to this one
-                from_node = lo.get_connection(to=to_node.name)
-                assert from_node, "No connection found"
-                assert isinstance(from_node, list), "Connection must be a list"
-                lo.remove_node(to_node.name)
+            raise Exception(
+                f"Unknown device clock source: {device_clock_source}"
+            )
+        assert device_clock is not None, f"Missing clock {device_clock_name}"
 
-                if device_clock_source == "external":
-                    device_clock = from_node[0]["from"]
-                elif device_clock_source == "link_clock":
-                    device_clock = out_c
-                elif device_clock_source == "ref_clock":
-                    device_clock = ref_in
-                else:
-                    raise Exception(
-                        f"Unknown device clock source: {device_clock_source}"
-                    )
-
-                self.ic_diagram_node.add_connection(
-                    {
-                        "from": device_clock,
-                        "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                        "rate": clocks[c_name],
-                    }
-                )
-                self.ic_diagram_node.add_connection(
-                    {
-                        "from": device_clock,
-                        "to": self.ic_diagram_node.get_child(
-                            "JESD204-Transport-IP"
-                        ),
-                        "rate": clocks[c_name],
-                    }
-                )
+        # Connect the link clock to JESD204-Link-IP. Nothing runs from the
+        # output clock of the transceiver when it comes from the device clock
+        from_device_clock = (
+            config["fpga"].get("link_clock_source") == "device_clock"
+        )
+        self.ic_diagram_node.add_connection(
+            {
+                "from": device_clock if from_device_clock else link_clock,
+                "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
+                "rate": self._link_clock_rate(converters_first)
+                or device_clock_rate,
+            }
+        )
+        for core in ("JESD204-Link-IP", "JESD204-Transport-IP"):
+            self.ic_diagram_node.add_connection(
+                {
+                    "from": device_clock,
+                    "to": self.ic_diagram_node.get_child(core),
+                    "rate": device_clock_rate,
+                }
+            )
 
         # Each converter draw places a "remote" node at the top of the
         # layout that stands in for the FPGA-side end of the JESD link.
@@ -460,12 +514,36 @@ class xilinx_draw:
         )
         remote_node_name = "JESD204 Framer" if is_dac else "JESD204 Deframer"
 
-        # Connect SYSREF to JESD204-Link-IP
-        if not system_draw:
+        # Connect SYSREF to JESD204-Link-IP. A subclass 0 link has none, and
+        # what its converter is connected to is something else.
+        sysref = None
+        if config["fpga"].get("sysref_source") == "fabric":
+            # A counter on the device clock, for both ends of the link
+            sysref = Node("SYSREF-Generator", ntype="ip")
+            self.ic_diagram_node.add_child(sysref)
+            self.ic_diagram_node.add_connection(
+                {
+                    "from": device_clock,
+                    "to": sysref,
+                    "rate": device_clock_rate,
+                }
+            )
+            for converter in converters:
+                parent = lo.get_node(converter.name.upper())
+                lo.add_connection(
+                    {
+                        "from": sysref,
+                        "to": parent.get_child(converter_jesd_child),
+                        "rate": config["fpga"]["sysref_rate"],
+                    }
+                )
+        elif not system_draw:
             sysref = Node("SYSREF", ntype="input")
             lo.add_node(sysref)
         else:
             for converter in converters:
+                if not converter._takes_sysref:
+                    continue
                 parent = lo.get_node(converter.name.upper())
                 to_node = parent.get_child(converter_jesd_child)
                 # Locate node connected to this one
@@ -475,13 +553,23 @@ class xilinx_draw:
                 sysref = from_node[0]["from"]
                 # lo.remove_node(to_node.name)
 
-        self.ic_diagram_node.add_connection(
-            {
+        # An output with SYSREF for the FPGA alone, which any part can make
+        fpga_sysref = f"{self.name}_sysref"
+        if system_draw and fpga_sysref in clocks:
+            from_node = lo.get_connection(to=fpga_sysref)
+            assert from_node, "No connection found"
+            sysref = from_node[0]["from"]
+            lo.remove_node(fpga_sysref)
+
+        if sysref is not None:
+            connection = {
                 "from": sysref,
                 "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
                 "type": "sysref",
             }
-        )
+            if system_draw and fpga_sysref in clocks:
+                connection["rate"] = clocks[fpga_sysref]
+            self.ic_diagram_node.add_connection(connection)
 
         # Update with config settings
 
@@ -490,7 +578,12 @@ class xilinx_draw:
         # Replace the converter-side remote placeholder with a SERDES
         # node owned by JESD204-PHY-IP, then chain through link + transport.
         new_serdes = None
+        lanes = 0
         if system_draw:
+            size = fpga_link_size(
+                config["fpga"], {"M": converter.M, "L": converter.L}
+            )
+            lanes = size["L"]
             remote_node = lo.get_node(remote_node_name)
             assert remote_node, f"No {remote_node_name} found in layout"
             parent = lo.get_node(converter.name.upper())
@@ -514,21 +607,26 @@ class xilinx_draw:
             # Each lane traverses the cable. For ADCs the converter
             # framer drives the FPGA deserializer; for DACs the FPGA
             # serializer drives the converter deframer.
-            for _ in range(converter.L):
-                lane_rate = converter.bit_clock
-                src, dst = (
-                    (new_serdes, converter_jesd)
-                    if is_dac
-                    else (converter_jesd, new_serdes)
-                )
-                lo.add_connection(
-                    {
-                        "from": src,
-                        "to": dst,
-                        "rate": lane_rate,
-                        "type": "data",
-                    }
-                )
+            # Every chip on the link brings its own lanes.
+            others = self._draw_other_chips(
+                lo, converter, size["instances"], converter_jesd
+            )
+            for chip_jesd in (converter_jesd, *others):
+                for _ in range(lanes // size["instances"]):
+                    lane_rate = converter.bit_clock
+                    src, dst = (
+                        (new_serdes, chip_jesd)
+                        if is_dac
+                        else (chip_jesd, new_serdes)
+                    )
+                    lo.add_connection(
+                        {
+                            "from": src,
+                            "to": dst,
+                            "rate": lane_rate,
+                            "type": "data",
+                        }
+                    )
 
         if system_draw:
             # Add the link-layer counterpart to the SERDES.
@@ -541,7 +639,7 @@ class xilinx_draw:
             link_child = Node(link_child_label, ntype=link_child_ntype)
             link_layer.add_child(link_child)
             div = 40 if converter.encoding == "8b10b" else 66
-            for _ in range(converter.L):
+            for _ in range(lanes):
                 src, dst = (
                     (link_child, new_serdes)
                     if is_dac

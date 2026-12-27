@@ -43,6 +43,22 @@ def test_registry_matches_public_supported_part_lists():
     assert set(plls) <= set(COMPONENT_REGISTRY["pll"])
 
 
+@pytest.mark.parametrize(
+    ("kind", "source"), [("clock", "fixed_clock"), ("pll", "external_clock")]
+)
+def test_a_clock_from_outside_is_registered_and_no_part(kind, source):
+    """What is no part can be constructed, and no list of parts has it."""
+    from adijif import clocks, plls
+
+    parts = {"clock": clocks, "pll": plls}[kind].supported_parts
+    registry = COMPONENT_REGISTRY[kind]
+    assert {name for name, cls in registry.items() if cls.is_a_part} == set(
+        parts
+    )
+    assert set(registry) - set(parts) == {source}
+    assert getattr(adijif, source) is registry[source]
+
+
 def test_system_uses_registry_for_component_construction():
     """System construction supports aliases and rejects unknown names clearly."""
     system = adijif.system("AD9680", "HMC7044", "XILINX", 125_000_000, "gekko")

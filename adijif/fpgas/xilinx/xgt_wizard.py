@@ -12,6 +12,8 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from adijif.fpgas.fpga import fpga_link_size
+
 
 def _fmt(value: float) -> str:
     """Format a rate for the HDL parameter list (e.g. ``10``, ``245.76``).
@@ -285,7 +287,7 @@ def _extract_link(
         lane_rate_gbps=jesd["bit_clock"] / 1e9,
         ref_clk_mhz=_find_ref_clk(system, solution, name) / 1e6,
         pll_type=pll,
-        num_lanes=int(jesd["L"]),
+        num_lanes=int(fpga_link_size(fpga_cfg, jesd)["L"]),
     )
     return link, mode, direction
 

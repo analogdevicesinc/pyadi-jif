@@ -446,6 +446,8 @@ class ltc6953(clock):
 
         ic_node = Node("LTC6953")
         lo.add_node(ic_node)
+        # system_draw wires the converter and FPGA to this node
+        self.ic_diagram_node = ic_node
 
         # Output dividers inside IC
         out_dividers_node = Node("Output Dividers", ntype="shell")
@@ -460,17 +462,21 @@ class ltc6953(clock):
                 if "input_ref" in key.lower():
                     ref_name = key
                     break
-            if ref_name:
+            try:
                 to_node = lo.get_node(ref_name)
+            except ValueError:
+                # Nothing upstream placed a reference node to splice into
+                # (the LTC6953 is the system clock chip); as in clock.draw,
+                # feed it from its own REF_IN.
+                ref_in = Node("REF_IN", ntype="input")
+                lo.add_node(ref_in)
+            else:
                 from_node = lo.get_connection(to=to_node.name)
                 assert from_node, "No connection found"
                 assert isinstance(from_node, list), "Connection must be a list"
                 assert len(from_node) == 1, "Only one connection allowed"
                 ref_in = from_node[0]["from"]
                 lo.remove_node(to_node.name)
-            else:
-                ref_in = Node("REF_IN", ntype="input")
-                lo.add_node(ref_in)
 
         input_ref = self._last_config["input_ref"]
         lo.add_connection({"from": ref_in, "to": ic_node, "rate": input_ref})
@@ -544,6 +550,7 @@ class ltc6953(clock):
 
         # Add requested clocks to output constraints
         self.config["out_dividers"] = []
+        self._clk_names = []  # Reset
 
     def request_clock_constraint(
         self, clk_name: str
@@ -574,6 +581,7 @@ class ltc6953(clock):
         else:
             raise Exception("Unknown solver {}".format(self.solver))
         self.config["out_dividers"].append(od)
+        self._clk_names.append(clk_name)
         return self.input_ref / od
 
     def set_requested_clocks(
@@ -592,10 +600,11 @@ class ltc6953(clock):
         self._last_config = None
         if len(clk_names) != len(out_freqs):
             raise Exception("clk_names is not the same size as out_freqs")
-        self._clk_names = list(clk_names)
 
         # Setup clock chip internal constraints
         self.setup_constraints(input_ref)
+        # After setup_constraints, which resets the list
+        self._clk_names = list(clk_names)
 
         # Add requested clocks to output constraints
         for out_freq, clk_name in zip(out_freqs, clk_names):  # noqa: B905

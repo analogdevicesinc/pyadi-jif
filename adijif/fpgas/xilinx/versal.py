@@ -243,6 +243,8 @@ class RPLL(PLLCommon):
 
     force_integer_mode = False
 
+    shared_in_a_quad = ("m", "n")
+
     _pname = "rpll"
 
     def get_config(
@@ -592,6 +594,13 @@ class LCPLL(PLLCommon):
         self._SDMWIDTH = self._own_selection(val)
 
     force_integer_mode = False
+
+    shared_in_a_quad = ("m", "n", "clkout_rate")
+
+    @property
+    def clkout_rates(self) -> Union[int, List[int]]:
+        """Output rates the solver may choose from."""
+        return self.LCPLL_CLKOUTRATE
 
     _pname = "lcpll"
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess  # noqa: S404
 from importlib.util import find_spec
-from typing import Union
+from typing import Optional, Union
 
 connection_class_types = {
     "data": "jif-signal-data",
@@ -588,3 +588,30 @@ class Layout:
 
             # return self.output_image_filename
             return out
+
+
+def draw_given_clocks(
+    source: Node, config: dict, lo: Optional[Layout], theme: str
+) -> Optional[str]:
+    """Draw a source whose clocks have a rate that is given.
+
+    Args:
+        source (Node): Block of the source, without content.
+        config (dict): Its configuration, with ``output_clocks``.
+        lo (Layout): Layout of a system to draw on, or None.
+        theme (str): Palette of a diagram of the source alone.
+
+    Returns:
+        Optional[str]: The diagram, or None when it is drawn on the layout
+        of a system. A clock then ends in a node that the part it goes to
+        replaces.
+    """
+    alone = lo is None
+    if alone:
+        lo = Layout(f"{source.name} Example", theme=theme)
+    lo.add_node(source)
+    for name, output in config["output_clocks"].items():
+        node = Node(name, ntype="out_clock_connected" if alone else "dummy")
+        lo.add_node(node)
+        lo.add_connection({"from": source, "to": node, "rate": output["rate"]})
+    return lo.draw() if alone else None

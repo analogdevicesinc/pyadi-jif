@@ -46,8 +46,18 @@ semantic clock requirements:
 - `ad9680.fpga-ref`
 - `ad9680.fpga-link`
 
-Each clock has a solved rate and divider, but no `output_index` or `dt_label`.
-Those values depend on the carrier and FPGA design, not the solver.
+A link with [sysref_source](#converters-sysref-source) set to `"none"` or
+`"fabric"` has no `sysref` requirement. For `"fabric"` the `fpga_config` of the
+link has `sysref_rate` and `sysref_period`.
+
+The `source` of a clock is the chip that makes it. A clock from outside, of a
+[`fixed_clock`](#fixed-clock) or an [`external_clock`](#external-converter-clock),
+has the name of that source and no divider.
+
+Each clock has a solved rate and channel divider, but no `output_index` or `dt_label`.
+Those values depend on the carrier and FPGA design, not the solver. The
+divider of a SYSREF from the generator of an AD9528 is `null`: the generator has
+a K divider of its own, and the output has no channel divider.
 
 The output begins with:
 
@@ -83,6 +93,12 @@ for binding examples, validation order, and compatibility rules.
 The producer and consumer both enforce contract version 1.0. Unsupported
 versions, inconsistent JESD transport/lane rates, duplicate IDs, fractional
 hertz, and non-JSON solver objects fail before a device tree can be changed.
+For a SYSREF from the generator of an AD9528, the error names `clock.sysref` and
+`clock.sysref_from`, the two settings that give another rate.
+
+An output with SYSREF for the FPGA ([`fpga.request_sysref`](#request-sysref)) has
+the ID `<converter>.fpga-sysref`, the FPGA as its sink, and the role `other`:
+version 1.0 has no role of its own for it.
 
 ## Current topology support
 
@@ -90,3 +106,7 @@ hertz, and non-JSON solver objects fail before a device tree can be changed.
 Nested transceivers and MxFE systems require an explicit follow-up extension so
 their multiple links retain stable identities rather than relying on computed
 dictionary key parsing.
+
+The contract has one set of JESD parameters per link and one sink per clock. It
+can't describe several chips on one FPGA link, so the export raises a
+`ValueError` for a solution with `instances` above 1.

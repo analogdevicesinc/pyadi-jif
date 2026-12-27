@@ -19,13 +19,14 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ..fpgas.carriers import list_carriers
 from .parts import get_adapter
 from .rx import RxPlan, RxResult
 from .tx import TxPlan, TxResult
 
 JESD_CLASSES = ("jesd204b", "jesd204c")
 # Dev kits with transceiver presets in adijif's Xilinx model.
-DEV_KITS = ("zcu102", "zc706", "vcu118", "adsy1100", "vck190")
+DEV_KITS = tuple(list_carriers(vendor="xilinx"))
 # Most lanes a custom FPGA may declare (the page's lane input limit).
 MAX_FPGA_LANES = 64
 # Rate comparisons tolerate float rounding.

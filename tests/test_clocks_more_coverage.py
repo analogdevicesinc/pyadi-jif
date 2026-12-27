@@ -41,9 +41,9 @@ def test_ad9528_solve_various_dividers():
     ]  # Example values
 
 
-@pytest.mark.parametrize("divider", [0, 1024, 65535])
+@pytest.mark.parametrize("divider", [1, 1024, 65535])
 def test_ad9528_accepts_full_sysref_divider_range(divider):
-    """AD9528 SYSREF divider validation uses its 16-bit capability range."""
+    """K is a 16 bit divider, and the driver writes 1 to 65535."""
     clk = adijif.ad9528()
 
     clk.k = divider
@@ -51,7 +51,7 @@ def test_ad9528_accepts_full_sysref_divider_range(divider):
     assert clk.k == divider
 
 
-@pytest.mark.parametrize("divider", [-1, 65536])
+@pytest.mark.parametrize("divider", [-1, 0, 65536])
 def test_ad9528_rejects_sysref_dividers_outside_capability_range(divider):
     clk = adijif.ad9528()
 

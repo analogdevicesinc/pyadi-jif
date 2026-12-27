@@ -1,7 +1,9 @@
 """Collection of utility scripts for specialized checks."""
 
 import copy
+import math
 import operator
+import warnings
 from functools import wraps
 from typing import Any, Callable, List, Optional
 
@@ -92,6 +94,22 @@ def get_max_sample_rates(
     Determine the maximum sample rate across all values of M (number of
     virtual converters and supplied limits
 
+    No system is solved. Of the FPGA two numbers are used: its
+    ``max_serdes_lanes``, and the highest lane rate its QPLL0 can make.
+    That rate follows ``fpga.qpll_clkout_rate`` when it is set for every
+    link (one rate or a list): a GTY pinned to HALF (2) stops at 16.375
+    Gbps. The settings that choose or restrict the PLL of a link are not
+    taken into account: ``sys_clk_select``, ``force_cpll``,
+    ``force_qpll``, ``force_qpll1``, ``disable_qpll1``, a
+    ``qpll_clkout_rate`` given as a dict per link, ``xcvr_pll_dividers``,
+    ``shared_quads``, and likewise ``out_clk_select`` and ``ref_clock_constraint``. With one of those
+    set, a rate returned here can be one that a system with that FPGA
+    cannot solve; :func:`find_extreme_rate` with a clock chain applies
+    them all.
+
+    ``M`` and ``L`` are those of one chip. Where several share the FPGA
+    link (``conv.instances``) the lanes of all of them have to fit.
+
     Args:
         conv (converter): Converter object of desired device
         fpga (Optional[fpga]): FPGA object of desired fpga device
@@ -101,24 +119,15 @@ def get_max_sample_rates(
         Exception: Converter does not have specified property
         Exception: Numeric limits must be described in a nested dict
         AttributeError: FPGA object does not have specified property
+        ValueError: ``fpga.qpll_clkout_rate`` is set for every link and
+            the transceiver has none of its rates
 
     Returns:
         dict: Dictionary of maximum sample rates per M
     """
     if fpga:
         max_lanes = fpga.max_serdes_lanes
-        if int(fpga.transceiver_type[4]) == 2:
-            trx = xp.SevenSeries(
-                parent=fpga, transceiver_type=fpga.transceiver_type
-            )
-            max_lane_rate = trx.plls["QPLL"].vco_max
-        elif int(fpga.transceiver_type[4]) in [3, 4]:
-            trx = us.UltraScalePlus(
-                parent=fpga, transceiver_type=fpga.transceiver_type
-            )
-            max_lane_rate = trx.plls["QPLL"].vco_max * 2
-        else:
-            raise Exception("Unsupported FPGA transceiver type")
+        max_lane_rate = _fpga_max_lane_rate(fpga)
     else:
         max_lanes = None
         max_lane_rate = None
@@ -141,7 +150,7 @@ def get_max_sample_rates(
                 # Set mode
                 conv.set_quick_configuration_mode(mode, standard)
                 if max_lanes:
-                    if conv.L > max_lanes:
+                    if conv.instances * conv.L > max_lanes:
                         continue
 
                 # Set bit_clock
@@ -157,6 +166,12 @@ def get_max_sample_rates(
                     max_bit_clock,
                     max_bit_clock_at_max_adc_rate,
                 )
+                # The lane rate is set through the sample clock, and the
+                # round trip can come back one float step above the limit
+                # (16375000000.000002 for 16.375 Gbps), a rate the FPGA
+                # model refuses. Take the sample clock down until it fits.
+                while conv.bit_clock > max_bit_clock:
+                    conv.sample_clock = math.nextafter(conv.sample_clock, 0)
 
                 # Apply extra checks
                 b = False
@@ -228,20 +243,166 @@ class _InfeasibleMode(Exception):
     """Internal sentinel: this mode cannot be made feasible. Skip it."""
 
 
+class _RefusedMode(_InfeasibleMode):
+    """Internal sentinel: a part refuses its settings with this mode.
+
+    The error of the part is the argument. What it refuses can depend on
+    the framing (a gearbox, the length of a multiframe), so another mode
+    can still do. If none does, the caller gets to see the error.
+    """
+
+
+class _CrashedMode(_InfeasibleMode):
+    """Internal sentinel: the code of a model failed with this mode.
+
+    The error is the argument. It says nothing about the mode: a model that
+    needs the sample clock as a number fails where the search has a variable.
+    """
+
+
+def _skipped(error: Exception) -> _InfeasibleMode:
+    """Sort the error that kept a mode from being solved.
+
+    Args:
+        error: What was raised while the mode was set, built or solved.
+
+    Returns:
+        _InfeasibleMode: ``_RefusedMode`` for a ``ValueError``, how a part
+            refuses a setting. The sentinel itself for a bare ``Exception``
+            and an assertion: the solver has no solution, or a model says
+            in the older way that it cannot do the mode. ``_CrashedMode``
+            for anything else.
+    """
+    if isinstance(error, ValueError):
+        return _RefusedMode(error)
+    if type(error) is Exception or isinstance(error, AssertionError):
+        return _InfeasibleMode(error)
+    return _CrashedMode(error)
+
+
+def _first_reason(what: str, skipped: List[tuple]) -> str:
+    """Count the modes that share a fate and say why, for the first.
+
+    Args:
+        what: What happened to them, after their number.
+        skipped: JESD class, mode and error of every one.
+
+    Returns:
+        str: The sentence, empty without one.
+    """
+    if not skipped:
+        return ""
+    jesd_class, mode, error = skipped[0]
+    kind = "" if isinstance(error, ValueError) else type(error).__name__ + ": "
+    return (
+        f" {len(skipped)} {what}, the first, mode {mode!r} ({jesd_class}), "
+        f"because: {kind}{error}"
+    )
+
+
+def _no_mode_left(
+    conv: converter,
+    tried: int,
+    refused: List[tuple],
+    crashed: List[tuple],
+    infeasible: List[tuple],
+) -> Exception:
+    """Make the error of a search without a result.
+
+    Args:
+        conv: Converter that was searched.
+        tried: Number of modes tried.
+        refused: JESD class, mode and error of every mode a part refused.
+        crashed: The same for the modes a model failed on.
+        infeasible: The same for the modes without a solution, those that
+            have a reason.
+
+    Returns:
+        Exception: A ``RuntimeError`` that names the error of the model code
+            where there was one. Else, where modes were refused, the error
+            of the part if it says the same for all of these, or a
+            ``ValueError`` that names the first. A bare ``Exception`` when
+            no mode has a solution.
+    """
+    if crashed:
+        error = RuntimeError(
+            f"The search over the JESD modes of {conv.name} found nothing, "
+            f"and that does not say there is nothing. Of {tried} modes"
+            + _first_reason("stopped with an error in a model", crashed)
+            + ("." if refused else "")
+            + _first_reason("are refused", refused)
+        )
+        error.__cause__ = crashed[0][2]
+        return error
+    if refused:
+        if len({str(item[2]) for item in refused}) == 1:
+            return refused[0][2]
+        return ValueError(
+            f"No JESD mode of {conv.name} can be solved with these settings. "
+            f"Of {tried} modes" + _first_reason("are refused", refused)
+        )
+    text = f"No feasible JESD configuration found for {conv.name}"
+    for jesd_class, mode, error in infeasible:
+        if str(error) and str(error) != "No solution found":
+            text += f". Mode {mode!r} ({jesd_class}): {error}"
+            break
+    return Exception(text)
+
+
 def _fpga_max_lane_rate(fpga_obj: fpga) -> float:
     """Return the max lane rate the FPGA's QPLL can produce.
 
-    Mirrors the per-family logic in ``get_max_sample_rates``:
-    7-Series uses QPLL VCO max directly; UltraScale+ doubles it.
+    With the output divider at 1 the lane rate is the QPLL VCO at HALF
+    rate and twice the VCO at FULL rate. 7-Series and UltraScale(+) GTH
+    have HALF only; UltraScale(+) GTY has FULL as well.
+
+    The QPLL is QPLL0, whatever ``sys_clk_select``, the ``force_`` flags
+    and ``disable_qpll1`` of the FPGA say. Its output rate follows
+    ``qpll_clkout_rate`` when that is one rate or a list of rates for
+    every link: the result is the lane rate of the fastest rate left. A
+    dict, which sets the rate per link, is not looked at.
+
+    Args:
+        fpga_obj: FPGA object, set up for a dev kit.
+
+    Returns:
+        float: Lane rate in bits per second.
+
+    Raises:
+        ValueError: ``qpll_clkout_rate`` is set for every link and the
+            transceiver has none of its rates, as in a solve.
+        Exception: No QPLL model for the transceiver type (Versal).
     """
     trx_type = fpga_obj.transceiver_type
     family_digit = int(trx_type[4])
+    pinned = getattr(fpga_obj, "qpll_clkout_rate", None)
+    if isinstance(pinned, dict):
+        pinned = None
     if family_digit == 2:
+        if pinned is not None:
+            raise ValueError(
+                f"qpll_clkout_rate {pinned} cannot be applied: {trx_type} "
+                "has no QPLL output rate setting. Leave it at None"
+            )
         trx = xp.SevenSeries(parent=fpga_obj, transceiver_type=trx_type)
         return trx.plls["QPLL"].vco_max
     if family_digit in (3, 4):
         trx = us.UltraScalePlus(parent=fpga_obj, transceiver_type=trx_type)
-        return trx.plls["QPLL"].vco_max * 2
+        qpll = trx.plls["QPLL"]
+        rates = qpll.QPLL_CLKOUTRATE_available
+        if pinned is not None:
+            available = rates
+            wanted = pinned if isinstance(pinned, list) else [pinned]
+            rates = [rate for rate in wanted if rate in available]
+            if not rates:
+                names = {1: "FULL", 2: "HALF"}
+                raise ValueError(
+                    f"qpll_clkout_rate {pinned} is not available on "
+                    f"{trx_type}, which has "
+                    + ", ".join(f"{rate} ({names[rate]})" for rate in available)
+                )
+        # f_LineRate = 2 * f_VCO / (QPLL_CLKOUTRATE * D)
+        return qpll.vco_max * 2 // min(rates)
     raise Exception(f"Unsupported FPGA transceiver type: {trx_type}")
 
 
@@ -299,9 +460,10 @@ def _solve_one_mode(
     try:
         conv.set_quick_configuration_mode(mode, jesd_class)
     except Exception as e:
-        raise _InfeasibleMode() from e
+        raise _skipped(e) from e
 
-    if fpga_max_lanes is not None and conv.L > fpga_max_lanes:
+    lanes = conv.instances * conv.L
+    if fpga_max_lanes is not None and lanes > fpga_max_lanes:
         raise _InfeasibleMode()
 
     bc_min = conv.bit_clock_min_available[jesd_class]
@@ -381,22 +543,31 @@ def _solve_one_mode_with_clock(
     solver chooses it under the user objective; range-validation hooks that
     can't tolerate a solver expression are bypassed (variable bounds enforce
     the same limits).
+
+    Raises ``_InfeasibleMode`` when the mode cannot be solved,
+    ``_RefusedMode``, which holds the ``ValueError``, when a part refuses
+    its settings with the framing of the mode, and ``_CrashedMode``, which
+    holds the error, when the code of a model fails. The solved configuration
+    is checked with ``system.verify_solution`` like the result of any solve.
     """
     import adijif  # local: utils sits below system in the dependency graph
+    from adijif.sys.verification import sysref_above_the_limit
 
     if conv_template.L > fpga_template.max_serdes_lanes:
         raise _InfeasibleMode()
 
-    conv_local = copy.deepcopy(conv_template)
-    clock_local = copy.deepcopy(clock_template)
-    fpga_local = copy.deepcopy(fpga_template)
+    # One copy of all three, so that an FPGA setting keyed by the converter
+    # ({conv: value}) is keyed by the copied converter in the copied FPGA
+    conv_local, clock_local, fpga_local = copy.deepcopy(
+        (conv_template, clock_template, fpga_template)
+    )
 
     try:
         conv_local.set_quick_configuration_mode(mode, jesd_class)
     except Exception as e:
-        raise _InfeasibleMode() from e
+        raise _skipped(e) from e
 
-    if conv_local.L > fpga_local.max_serdes_lanes:
+    if conv_local.instances * conv_local.L > fpga_local.max_serdes_lanes:
         raise _InfeasibleMode()
 
     sys_obj = adijif.system(
@@ -459,13 +630,23 @@ def _solve_one_mode_with_clock(
         sys_obj.initialize()
         sys_obj._solve_cplex()
     except Exception as e:
-        raise _InfeasibleMode() from e
+        # A part refuses a setting with a ValueError. Some hold for every
+        # mode: a PLL or QPLL output rate the transceiver lacks, settings
+        # that contradict each other, a dict keyed by a converter that is
+        # not the one searched. Then no mode is left, and the caller sees
+        # this. Others depend on the framing, as a SYSREF period does on F
+        # and K. "No solution found" is the answer of the solver. The rest
+        # are errors of model code, such as one that cannot take a solver
+        # expression as sample clock.
+        raise _skipped(e) from e
 
     sc_value = sys_obj._solution.get_value(sc_var)
     # Rebind to a scalar so component get_config() calls (which compare
     # bit_clock to PLL outputs as plain numbers) work normally.
     sys_obj.converter._sample_clock = float(sc_value)
     full_config = sys_obj._get_configs()
+    # _solve_cplex and _get_configs are what do_solve calls; so is this
+    sys_obj.verify_solution(full_config)
 
     bc_value = (
         (conv_local.M / conv_local.L)
@@ -491,6 +672,7 @@ def _solve_one_mode_with_clock(
             k: v for k, v in full_config.items() if k.startswith("fpga_")
         },
         "objective_value": float(obj_value),
+        "_note": sysref_above_the_limit(sys_obj, full_config),
     }
 
 
@@ -513,6 +695,12 @@ def find_extreme_rate(
     - **Constraint-only** (default): builds a small CPLEX model per JESD
       mode, bounds ``sample_clock`` by the JESD class and (if ``fpga`` is
       given) the FPGA's QPLL VCO cap, and optimizes the chosen target.
+      The FPGA model is not built. The cap is the highest lane rate of
+      QPLL0 and follows ``fpga.qpll_clkout_rate`` when that is set for
+      every link (one rate or a list). ``sys_clk_select``, the ``force_``
+      flags, ``disable_qpll1``, a ``qpll_clkout_rate`` dict,
+      ``xcvr_pll_dividers``, ``shared_quads``, ``out_clk_select`` and
+      ``ref_clock_constraint`` are not taken into account, as in :func:`get_max_sample_rates`.
     - **Full clock chain** (when ``clock`` is supplied): also wires the
       clock chip through ``adijif.system`` so the solution must be
       reachable by the clock chip's dividers. Requires ``fpga`` and
@@ -520,8 +708,20 @@ def find_extreme_rate(
 
     When ``mode`` is omitted, every mode in
     ``conv.quick_configuration_modes`` is tried and the best result is
-    returned. The input ``conv`` (and ``clock``, ``fpga``) is not
+    returned. A mode that a part refuses with its settings is left out,
+    such as one whose multiframe ``fpga.sysref_period`` does not fit, and so
+    is one the code of a model fails on. The best of the others is then the
+    result, and one ``UserWarning`` counts the modes left out and gives the
+    reason for the first: with another setting one of them can have a better
+    rate. If no mode is left, the error of the part is raised, or one that
+    names the error of the model. A mode without a solution is left out
+    without a word. The input ``conv`` (and ``clock``, ``fpga``) is not
     mutated; each attempt runs on a deep copy.
+
+    With a clock chain every setting of ``fpga`` is applied as in a system
+    solve, a dict keyed by ``conv`` included, and each solved mode is
+    checked with :meth:`adijif.system.verify_solution`. A SYSREF above the
+    limit of the converter is a ``UserWarning``, as in a solve.
 
     Args:
         conv: Converter object to evaluate. Nested converters (MxFE /
@@ -532,11 +732,13 @@ def find_extreme_rate(
         sense: ``"max"`` (default) or ``"min"``.
         fpga: Optional FPGA object. When supplied, its lane-count and
             QPLL-derived max lane rate bound the search. Required when
-            ``clock`` is supplied.
+            ``clock`` is supplied. Its PLL settings are applied in full
+            only with a clock chain; see the two modes above.
         clock: Optional clock chip. When supplied, the solver also
             satisfies the clock-chain dividers, and ``fpga`` and ``vcxo``
             are required.
-        vcxo: VCXO frequency in Hz. Required when ``clock`` is supplied.
+        vcxo: VCXO frequency in Hz. Required when ``clock`` is supplied,
+            unless that is a ``fixed_clock``.
         mode: Optional JESD quick-configuration mode key. If omitted, all
             modes are enumerated.
         jesd_class: ``"jesd204b"`` or ``"jesd204c"``. Required only when
@@ -548,12 +750,24 @@ def find_extreme_rate(
         ``mode``, ``jesd_class``, ``M``, ``L``, ``Np``, ``F``, ``S``, ``K``,
         ``clock_config``, ``fpga_config``, ``objective_value``.
         ``clock_config`` and ``fpga_config`` are populated only when the
-        respective component is supplied.
+        respective component is supplied. ``M`` and ``L`` are those of one
+        chip. Where several share the FPGA link (``conv.instances``) the
+        lanes of all of them have to fit.
 
     Raises:
         ValueError: Invalid ``target``, ``sense``, or mode arguments, or
-            ``clock`` supplied without ``fpga``/``vcxo``.
+            ``clock`` supplied without ``fpga``/``vcxo``. Also a
+            ``fpga.qpll_clkout_rate`` for every link that the transceiver
+            has none of, and with a clock chain any other setting that a
+            part refuses with every mode that is left to try: one of
+            ``fpga`` that its transceiver cannot do, that contradicts
+            another one, or that is keyed by a converter other than
+            ``conv``.
         NotImplementedError: ``solver != "CPLEX"`` or CPLEX is not installed.
+        adijif.SolutionVerificationError: A solved mode of the clock chain
+            breaks a clock rule.
+        RuntimeError: No mode was solved, and the code of a model failed on
+            at least one. The error it failed with is named and is the cause.
         Exception: No feasible mode found, or the converter is nested.
     """
     if target not in ("lane", "sample"):
@@ -575,7 +789,7 @@ def find_extreme_rate(
                 "find_extreme_rate requires fpga when clock is supplied "
                 "(no-FPGA clock-chain solving is not supported)."
             )
-        if vcxo is None:
+        if vcxo is None and clock.is_a_part:
             raise ValueError("vcxo is required when clock is supplied")
     elif vcxo is not None:
         raise ValueError("vcxo is only meaningful when clock is supplied")
@@ -597,6 +811,9 @@ def find_extreme_rate(
     )
 
     best: Optional[dict] = None
+    refused: List[tuple] = []
+    crashed: List[tuple] = []
+    infeasible: List[tuple] = []
     for jc, m in modes_to_try:
         try:
             if clock is not None:
@@ -613,7 +830,10 @@ def find_extreme_rate(
                     fpga_max_lane_rate,
                     fpga_max_lanes,
                 )
-        except _InfeasibleMode:
+        except _InfeasibleMode as e:
+            kinds = {_RefusedMode: refused, _CrashedMode: crashed}
+            if e.args:
+                kinds.get(type(e), infeasible).append((jc, m, e.args[0]))
             continue
         if best is None:
             best = result
@@ -626,5 +846,19 @@ def find_extreme_rate(
                 best = result
 
     if best is None:
-        raise Exception(f"No feasible JESD configuration found for {conv.name}")
+        raise _no_mode_left(
+            conv, len(modes_to_try), refused, crashed, infeasible
+        )
+    if refused or crashed:
+        warnings.warn(
+            f"The search left out some of the {len(modes_to_try)} JESD modes "
+            f"of {conv.name}, and one of these could have a better rate."
+            + _first_reason("are refused", refused)
+            + ("." if refused and crashed else "")
+            + _first_reason("stopped with an error in a model", crashed),
+            stacklevel=2,
+        )
+    note = best.pop("_note", "")
+    if note:
+        warnings.warn(note, stacklevel=2)
     return best

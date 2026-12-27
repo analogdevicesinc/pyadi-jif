@@ -4,6 +4,8 @@ import pytest
 
 import adijif
 
+from .common import skip_solver
+
 
 def test_ltc6953_m_setter_range():
     """Verify m setter with a list of values."""
@@ -63,6 +65,71 @@ def test_ltc6953_solve_arb_source_input():
     config = clk.get_config()
     assert config["input_ref"] == 500e6
     assert config["output_clocks"]["CLK1"]["divider"] == 5
+
+
+def test_ltc6953_request_clock_constraint_records_names():
+    """System mode records each requested clock name, in request order."""
+    clk = adijif.ltc6953(solver="CPLEX")
+    clk.setup_constraints(2_000_000_000)
+    clk.request_clock_constraint("a")
+    clk.request_clock_constraint("b")
+    assert clk._clk_names == ["a", "b"]
+
+    # A new setup starts a new list; names must not pile up across solves
+    # or leak into other instances through the class attribute.
+    clk.setup_constraints(2_000_000_000)
+    assert clk._clk_names == []
+    assert adijif.ltc6953._clk_names == []
+
+
+def test_ltc6953_as_system_clock_chip():
+    """LTC6953 as the system clock chip solves and reports its dividers."""
+    skip_solver("CPLEX")
+    vcxo = 2e9
+    sys = adijif.system("ad9144", "ltc6953", "xilinx", vcxo, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+
+    cfg = sys.solve()
+
+    clk = cfg["clock"]
+    assert clk["input_ref"] == vcxo
+    names = list(clk["output_clocks"])
+    assert len(names) == len(clk["out_dividers"]) >= 3
+    assert "AD9144_sysref" in names
+    # 1 GSPS DAC clock from the 2 GHz input
+    assert clk["output_clocks"]["AD9144_ref_clk"] == {
+        "rate": 1e9,
+        "divider": 2,
+    }
+    for name, div in zip(names, clk["out_dividers"]):  # noqa: B905
+        assert div in sys.clock.m_available
+        assert clk["output_clocks"][name] == {
+            "rate": vcxo / div,
+            "divider": div,
+        }
+
+    # Solving again rebuilds the name list instead of appending to it
+    again = sys.solve()["clock"]
+    assert sorted(again["output_clocks"]) == sorted(names)
+    assert len(again["out_dividers"]) == len(names)
+
+
+@pytest.mark.drawing
+def test_ltc6953_as_system_clock_chip_draws():
+    """A system clocked by the LTC6953 draws, with the chip fed by REF_IN."""
+    skip_solver("CPLEX")
+    sys = adijif.system("ad9144", "ltc6953", "xilinx", 2e9, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+    cfg = sys.solve()
+
+    diagram = sys.draw(cfg)
+
+    assert "LTC6953" in diagram
+    assert "REF_IN" in diagram
+    assert "AD9144" in diagram
+
+    # The standalone drawing still works on the same solved model
+    assert "LTC6953" in sys.clock.draw()
 
 
 def test_ltc6952_m_setter():

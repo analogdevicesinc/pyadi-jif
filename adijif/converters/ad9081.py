@@ -1,7 +1,7 @@
 """AD9081 high speed MxFE clocking model."""
 
 from abc import ABCMeta, abstractmethod
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Tuple, Union
 
 import numpy as np
 
@@ -49,6 +49,13 @@ class ad9081_core(converter, metaclass=ABCMeta):
 
     name = "AD9081"
 
+    # HD follows from the other parameters in the mode tables, and the driver
+    # writes the HD it is given, so another one does not make a mode invalid
+    _jesd_params_to_skip_check = [
+        *converter._jesd_params_to_skip_check,
+        "HD",
+    ]
+
     # Integrated PLL constants
     l_available = [1, 2, 3, 4]
     l = 1  # pylint:  disable=E741
@@ -89,7 +96,12 @@ class ad9081_core(converter, metaclass=ABCMeta):
 
     config = {}  # type: ignore
 
-    device_clock_max = 12e9
+    # Limits of the device clock without the PLL, in whole hertz. It is the
+    # DAC clock then. That one goes down to 2.9 GHz, but the driver turns the
+    # PLL on for a device clock of 3 GHz and below
+    # (AD9081_REF_CLK_FREQ_HZ_MAX)
+    device_clock_min = 3_000_000_001
+    device_clock_max = 12_000_000_000
     _lmfc_divisor_sysref_available = [
         1,
         2,
@@ -171,17 +183,68 @@ class ad9081_core(converter, metaclass=ABCMeta):
         """
         raise NotImplementedError
 
+    @abstractmethod
+    def _direct_clock(self) -> Any:  # noqa: ANN401
+        """Work out the device clock of a part that bypasses its PLL.
+
+        The device clock is then the DAC clock. The ADC clock is made from
+        it by a divider of 1 to 4, also on a part that only receives.
+
+        Returns:
+            Any: Rate in hertz, or a solver expression of it.
+
+        Raises:
+            NotImplementedError: Method not implemented
+        """
+        raise NotImplementedError
+
+    def _check_direct_clock(self, clk: Any) -> None:  # noqa: ANN401
+        """Hold the device clock to the rates that bypass the PLL.
+
+        The Linux driver reads the choice from the rate, in whole hertz: it
+        bypasses the PLL for a device clock above 3 GHz
+        (AD9081_REF_CLK_FREQ_HZ_MAX) and turns it on for any other. The
+        device clock is then the DAC clock, which ends at 12 GHz.
+
+        Args:
+            clk (Any): Rate in hertz, or a solver expression of it.
+
+        Raises:
+            ValueError: The rate is beyond the limits.
+        """
+        low, high = self.device_clock_min, self.device_clock_max
+        if not isinstance(clk, (int, float)):
+            self._add_equation([clk >= low, clk <= high])
+        elif not low <= clk <= high:
+            raise ValueError(
+                f"The {self.name} cannot run directly on a clock of "
+                f"{clk / 1e9:g} GHz: the on-chip PLL is bypassed for a "
+                f"device clock above {low / 1e9:g} GHz and up to "
+                f"{high / 1e9:g} GHz"
+            )
+
     def _pll_config(self, rxtx: bool = False) -> Dict:
+        if self.solver != "CPLEX":
+            # Said first: no setting of the part changes it
+            raise Exception(
+                f"The {self.name} with its on-chip PLL needs the CPLEX "
+                f"solver, not {self.solver}. Set clocking_option to 'direct' "
+                "for a device clock that bypasses the PLL"
+            )
         self._converter_clock_config()  # type: ignore
 
         self.config["ad9081_m_vco"] = self._convert_input(
-            [5, 7, 8, 11], "ad9081_m_vco"
+            [5, 7, 8, 11], self._variable_name("ad9081_m_vco")
         )
         self.config["ad9081_n_vco"] = self._convert_input(
-            [*range(2, 51)], "ad9081_n_vco"
+            [*range(2, 51)], self._variable_name("ad9081_n_vco")
         )
-        self.config["ad9081_r"] = self._convert_input([1, 2, 3, 4], "ad9081_r")
-        self.config["ad9081_d"] = self._convert_input([1, 2, 3, 4], "ad9081_d")
+        self.config["ad9081_r"] = self._convert_input(
+            [1, 2, 3, 4], self._variable_name("ad9081_r")
+        )
+        self.config["ad9081_d"] = self._convert_input(
+            [1, 2, 3, 4], self._variable_name("ad9081_d")
+        )
 
         self.config["ad9081_ref_clk"] = self._add_intermediate(
             self.config["converter_clk"]
@@ -260,18 +323,17 @@ class ad9081_core(converter, metaclass=ABCMeta):
         )
 
         # Make ref_clk an integer since API requires it
-        if self.solver == "CPLEX":
-            self.config["integer_ad9081_ref_clk"] = integer_var(
-                min=int(100e6), max=int(2e9), name="integer_ad9081_ref_clk"
-            )
-            self._add_equation(
-                [
-                    self.config["integer_ad9081_ref_clk"]
-                    == self.config["ad9081_ref_clk"]
-                ]
-            )
-        else:
-            raise Exception("Only CPLEX solver supported")
+        self.config["integer_ad9081_ref_clk"] = integer_var(
+            min=int(100e6),
+            max=int(2e9),
+            name=self._variable_name("integer_ad9081_ref_clk"),
+        )
+        self._add_equation(
+            [
+                self.config["integer_ad9081_ref_clk"]
+                == self.config["ad9081_ref_clk"]
+            ]
+        )
 
         return self.config["ad9081_ref_clk"]
 
@@ -285,18 +347,20 @@ class ad9081_core(converter, metaclass=ABCMeta):
         """
         # SYSREF
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_divisor_sysref_available, "lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                self._variable_name("lmfc_divisor_sysref"),
+            )
 
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / self.config["lmfc_divisor_sysref"]
-        )
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock / self.config["lmfc_divisor_sysref"]
+            )
 
         # Device Clocking
         if self.clocking_option == "direct":
-            # raise Exception("Not implemented yet")
-            clk = self.sample_clock * self.datapath_decimation
+            clk = self._direct_clock()
+            self._check_direct_clock(clk)
         else:
             clk = self._pll_config()  # type: ignore
 
@@ -304,7 +368,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref"]]
+        return [clk, self.config.get("sysref")]
 
 
 class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
@@ -383,11 +447,38 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         the RX clocking constraints
         """
         adc_clk = self.decimation * self.sample_clock
-        self.config["l"] = self._convert_input([1, 2, 3, 4], "l")
+        self.config["l"] = self._convert_input(
+            [1, 2, 3, 4], self._variable_name("l")
+        )
         self.config["adc_clk"] = self._convert_input(adc_clk)
         self.config["converter_clk"] = self._add_intermediate(
             self.config["adc_clk"] * self.config["l"]
         )
+
+    def _direct_clock(self) -> Any:  # noqa: ANN401
+        """Get the device clock: the ADC clock times its divider.
+
+        Returns:
+            Any: Solver expression of the rate, which has a divider of 1 to
+            4 to choose. Of an ADC clock that is known only the dividers
+            with a device clock within the limits are left.
+        """
+        adc_clk = self.decimation * self.sample_clock
+        dividers = [*self.l_available]
+        if isinstance(adc_clk, (int, float)):
+            dividers = [
+                divider
+                for divider in dividers
+                if self.device_clock_min
+                <= adc_clk * divider
+                <= self.device_clock_max
+            ]
+            if not dividers:
+                self._check_direct_clock(adc_clk * max(self.l_available))
+        self.config["l"] = self._convert_input(
+            dividers, self._variable_name("l")
+        )
+        return adc_clk * self.config["l"]
 
     def _check_valid_internal_configuration(self) -> None:
         mode = self._check_valid_jesd_mode()
@@ -510,6 +601,15 @@ class ad9081_tx(ad9081_tx_draw, dac, ad9081_core):
             self.config["dac_clk"]
         )
 
+    def _direct_clock(self) -> Any:  # noqa: ANN401
+        """Get the device clock: the DAC clock itself.
+
+        Returns:
+            Any: Rate in hertz, or a solver expression when the sample
+            clock is one.
+        """
+        return self.interpolation * self.sample_clock
+
 
 class ad9081(ad9081_core):
     """AD9081 combined transmit and receive model."""
@@ -560,12 +660,20 @@ class ad9081(ad9081_core):
         """
         clk = (
             "ad9081_dac_clock"
-            if self.adc.clocking_option == "direct"
+            if self.clocking_option == "direct"
             else "ad9081_pll_ref"
         )
         return [clk, "ad9081_adc_sysref", "ad9081_dac_sysref"]
 
-    def _converter_clock_config(self) -> None:
+    def _check_converter_clocks(self) -> Tuple[float, float]:
+        """Check that the ADC clock can be made from the DAC clock.
+
+        Returns:
+            Tuple[float, float]: Rate of the ADC and of the DAC clock.
+
+        Raises:
+            Exception: The DAC clock is not 1 to 4 times the ADC clock.
+        """
         adc_clk = self.adc.decimation * self.adc.sample_clock
         dac_clk = self.dac.interpolation * self.dac.sample_clock
         l = dac_clk / adc_clk
@@ -580,22 +688,57 @@ class ad9081(ad9081_core):
                 f"ADC clock must be DAC clock/L where L={self.adc.l_available}."
                 + f" Got {l} ({dac_clk}/{adc_clk})"
             )
+        return adc_clk, dac_clk
+
+    def _direct_clock(self) -> float:
+        """Get the device clock: the DAC clock itself.
+
+        The two sides still share it and the SERDES PLL.
+
+        Returns:
+            float: Rate in hertz.
+        """
+        _, dac_clk = self._check_converter_clocks()
+        self._share_serdes_pll()
+        return dac_clk
+
+    def _converter_clock_config(self) -> None:
+        adc_clk, dac_clk = self._check_converter_clocks()
 
         self.config["dac_clk"] = self._convert_input(dac_clk)
         self.config["adc_clk"] = self._convert_input(adc_clk)
         self.config["converter_clk"] = self._add_intermediate(
             self.config["dac_clk"]
         )
+        self._share_serdes_pll()
 
-        # Add single PLL constraint
-        # JESD204B/C transmitter is a power of 2 divisor of the lane rate of
-        # the JESD204B/C receiver
+    def _share_serdes_pll(self) -> None:
+        """Tie the lane rates of the two sides, which have one SERDES PLL.
+
+        The lane rate of the JESD204 transmitter is that of the receiver
+        divided by a power of 2.
+
+        Raises:
+            ValueError: No such divider exists (GEKKO, which has no
+                variable for it: both lane rates are known).
+            Exception: Unknown solver.
+        """
+        divs = [int(2**d) for d in range(16)]
         if self.solver == "gekko":
-            raise Exception("Not implemented for GEKKO")
+            div = self.dac.bit_clock / self.adc.bit_clock
+            found = [d for d in divs if abs(div - d) <= d * 1e-9]
+            if not found:
+                raise ValueError(
+                    f"The lane rate of the DAC, {self.dac.bit_clock} bps, is "
+                    "no power of 2 times that of the ADC, "
+                    f"{self.adc.bit_clock} bps. The {self.name} has one "
+                    "SERDES PLL for both"
+                )
+            self.config["serdes_pll_div"] = found[0]
+            return
         elif self.solver == "CPLEX":
-            divs = [int(2**d) for d in range(16)]
             self.config["serdes_pll_div"] = self._convert_input(
-                divs, "serdes_pll_div", default=1
+                divs, self._variable_name("serdes_pll_div"), default=1
             )
         else:
             raise Exception(f"Unknown solver {self.solver}")
@@ -617,26 +760,32 @@ class ad9081(ad9081_core):
         """
         # SYSREF
         self.config = {}
-        self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-            self.adc._adc_lmfc_divisor_sysref, "adc_lmfc_divisor_sysref"
-        )
-        self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-            self.dac._dac_lmfc_divisor_sysref, "dac_lmfc_divisor_sysref"
-        )
+        if self.adc._takes_sysref:
+            self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
+                self.adc._lmfc_divisors(self.adc._adc_lmfc_divisor_sysref),
+                self._variable_name("adc_lmfc_divisor_sysref"),
+            )
+        if self.dac._takes_sysref:
+            self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
+                self.dac._lmfc_divisors(self.dac._dac_lmfc_divisor_sysref),
+                self._variable_name("dac_lmfc_divisor_sysref"),
+            )
 
-        self.config["sysref_adc"] = self._add_intermediate(
-            self.adc.multiframe_clock / self.config["adc_lmfc_divisor_sysref"]
-        )
-        self.config["sysref_dac"] = self._add_intermediate(
-            self.dac.multiframe_clock / self.config["dac_lmfc_divisor_sysref"]
-        )
+        if self.adc._takes_sysref:
+            self.config["sysref_adc"] = self._add_intermediate(
+                self.adc.multiframe_clock
+                / self.config["adc_lmfc_divisor_sysref"]
+            )
+        if self.dac._takes_sysref:
+            self.config["sysref_dac"] = self._add_intermediate(
+                self.dac.multiframe_clock
+                / self.config["dac_lmfc_divisor_sysref"]
+            )
 
         # Device Clocking
         if self.clocking_option == "direct":
-            # raise Exception("Not implemented yet")
-            # adc_clk = self.sample_clock * self.datapath_decimation
-            # clk = dac_clk
-            clk = self.dac.interpolation * self.dac.sample_clock
+            clk = self._direct_clock()
+            self._check_direct_clock(clk)
         else:
             clk = self._pll_config(rxtx=True)
 
@@ -644,7 +793,11 @@ class ad9081(ad9081_core):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref_adc"], self.config["sysref_dac"]]
+        return [
+            clk,
+            self.config.get("sysref_adc"),
+            self.config.get("sysref_dac"),
+        ]
 
 
 class ad9082_rx(ad9081_rx):
@@ -699,7 +852,7 @@ class ad9082(ad9081):
         """
         clk = (
             "ad9082_dac_clock"
-            if self.adc.clocking_option == "direct"
+            if self.clocking_option == "direct"
             else "ad9082_pll_ref"
         )
         return [clk, "ad9082_adc_sysref", "ad9082_dac_sysref"]
