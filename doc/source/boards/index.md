@@ -125,7 +125,7 @@ Board presets need the CPLEX solver. Other solvers are refused.
 
 `build` and `solve` take a `pin` argument:
 
-- `pin="reference"` (default): The transceiver PLL, its dividers, and the output clock of each link, the settings of the clock chip, PLLs and FPGA, and the clock rates are fixed to what the release ships. The result is the configuration of the release. If the pins can't be met together, `solve` raises `PinnedSolveFailed` and lists them.
+- `pin="reference"` (default): The transceiver PLL, its dividers, and the output clock of each link, the dividers of the on-chip PLL of a converter, the settings of the clock chip, PLLs and FPGA, and the clock rates are fixed to what the release ships. The result is the configuration of the release. If the pins can't be met together, `solve` raises `PinnedSolveFailed` and lists them.
 - `pin="topology"`: The board is wired, and the solver chooses the clock tree and the transceiver settings. Parts, carrier, framing, sample rates, and clock outputs that several inputs share stay as they are on the board.
 
 ```{exec_code}

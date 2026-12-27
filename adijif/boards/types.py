@@ -174,8 +174,9 @@ class ConverterSlot:
     same roles in the reference."""
 
     attrs: Mapping[str, Any] = field(default_factory=dict)
-    """Attributes set on the converter object for every build.
-    Ex: ``{"clocking_option": "integrated_pll"}``."""
+    """Attributes set on the converter object for every build. The dividers
+    of an on-chip PLL among them are pins: they are set under
+    ``pin="reference"`` only. Ex: ``{"clocking_option": "integrated_pll"}``."""
 
     __hash__ = None  # type: ignore[assignment]
 
@@ -1255,8 +1256,8 @@ class BoardContext:
     """The ``ClocksBundle`` the build initialised."""
 
     pins: tuple[str, ...] = ()
-    """What ``pin="reference"`` fixed, one sentence per pin: transceiver
-    PLLs and output clocks, attributes of the variant, and the rates of
+    """What ``pin="reference"`` fixed, one sentence per pin: dividers of the
+    on-chip PLL of a converter, transceiver PLLs and output clocks, attributes of the variant, and the rates of
     the reference. Empty under ``pin="topology"``."""
 
     reframed: tuple[str, ...] = ()

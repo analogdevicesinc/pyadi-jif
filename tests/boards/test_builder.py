@@ -346,6 +346,24 @@ def test_override_applies_under_topology():
     assert solution.report.row("tx.xcvr_pll").verdict == "differs"
 
 
+def test_the_on_chip_dividers_of_a_design_are_pins():
+    # The variant runs at 12 GSPS / 2 with D = 1. With 125 MSPS the DAC clock
+    # is 36 times that, 4.5 GHz, and the VCO starts at 5.8 GHz: D is 2
+    name = ("ad9081_fmca_ebz", "zc706", "np12")
+    pinned = boards.build(*name)
+    assert {"converters.mxfe.r = 1", "converters.mxfe.d = 1"} <= set(
+        pinned.board.pins
+    )
+    assert (pinned.converter.r, pinned.converter.d) == (1, 1)
+    rates = {"rx.sample_rate": 125e6, "tx.sample_rate": 125e6}
+    free = boards.solve(*name, pin="topology", overrides=rates)
+    assert free.config["converter"]["pll_config"]["d"] == 2
+    assert free.config["converter"]["clocking_option"] == "integrated_pll"
+    # The ADC clock divider of a part without a DAC is no such pin
+    part = boards.build("ad9209_fmca_ebz", "vck190", pin="topology").converter
+    assert part.l == 3 and part.r != 1
+
+
 def _dividers(config, name):
     keys = ("m", "n", "n1", "n2")
     link = config[f"fpga_{name}"]

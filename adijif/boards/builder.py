@@ -10,8 +10,9 @@ Two pin levels:
 
 ``reference``
     the transceiver PLL, its dividers and the output clock of every link,
-    the clock chip, PLL and FPGA attributes of the variant, and the
-    asserted clock rates of the release reference are fixed.
+    the dividers of the on-chip PLL of a converter, the clock chip, PLL and
+    FPGA attributes of the variant, and the asserted clock rates of the
+    release reference are fixed.
 ``topology``
     the board is wired (parts, carrier, links, framing, rates, shared
     outputs, deviations) and the solver chooses the rest.
@@ -1249,12 +1250,18 @@ def build_preset(
             stacklevel=3,
         )
 
+    pins = []
     slots = roles.slot_objects(system, preset)
     for slot in preset.converters:
         converter = slots[slot.slot]
         if slot.instances != 1:
             _set(converter, "instances", slot.instances, f"slot {slot.slot}")
         for attr, value in slot.attrs.items():
+            # Another DAC rate can need other dividers
+            if attr in getattr(converter, "_on_chip_pll_dividers", ()):
+                if pin != "reference":
+                    continue
+                pins.append(f"converters.{slot.slot}.{attr} = {value!r}")
             _set(converter, attr, value, f"slot {slot.slot}")
     bindings = roles.bind_links(system, preset)
     deviating = _hd_deviations(design)
@@ -1320,7 +1327,6 @@ def build_preset(
     xcvr_pll = dict(plan.xcvr_pll)
     dividers = dict(plan.dividers)
     out_clk = dict(plan.out_clk)
-    pins = []
     if pin == "reference":
         for link in plan.links:
             if link.xcvr_pll is not None:

@@ -13,7 +13,7 @@ import pytest
 
 from adijif import boards
 from adijif.boards import registry
-from adijif.boards.reference import _on_chip_dividers, gaps, stale
+from adijif.boards.reference import gaps, stale
 from adijif.boards.types import ClockNode, RefOut, Val
 
 from ..common import skip_solver
@@ -387,6 +387,8 @@ def test_a_gap_makes_the_preset_partial_and_has_to_be_declared(case):
 
 def _mxfe_slot(part, **attrs):
     """Required values of an MxFE with these attributes."""
+    from adijif.boards.reference import _on_chip_dividers
+
     slot = boards.ConverterSlot("mxfe", part, attrs=attrs)
     return _on_chip_dividers(slot)
 
