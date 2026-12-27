@@ -88,6 +88,8 @@ for binding examples, validation order, and compatibility rules.
 The producer and consumer both enforce contract version 1.0. Unsupported
 versions, inconsistent JESD transport/lane rates, duplicate IDs, fractional
 hertz, and non-JSON solver objects fail before a device tree can be changed.
+For a SYSREF from the generator of an AD9528, the error names `clock.sysref` and
+`clock.sysref_from`, the two settings that give another rate.
 
 ## Current topology support
 

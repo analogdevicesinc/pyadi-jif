@@ -997,6 +997,7 @@ class system(SystemPLL, system_draw):
             # anything is written to the model.
             self.fpga._check_link_settings(self._links())
             self._check_sysref_plls()
+            self._prepare_sysref()
 
             # Setup clock chip
             self.clock.setup_constraints(self.vcxo)

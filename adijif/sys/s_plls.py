@@ -148,6 +148,33 @@ class SystemPLL:
                     break
         return found, config, clock_names
 
+    def _links_with_sysref_of_the_clock_chip(self) -> List[str]:
+        """Name the links that ask the clock chip for their SYSREF.
+
+        Returns:
+            List[str]: Names of the links that take SYSREF and are attached
+            to no SYSREF PLL.
+        """
+        of_a_pll = {
+            name
+            for pll in self._plls_sysref
+            for name in pll._connected_to_output
+        }
+        return [
+            name
+            for name, link in self._named_links()
+            if link._takes_sysref and name not in of_a_pll
+        ]
+
+    def _prepare_sysref(self) -> None:
+        """Tell the clock chip and the links who makes which SYSREF."""
+        names = self._links_with_sysref_of_the_clock_chip()
+        self.clock._check_sysref_use(names)
+        for name, link in self._named_links():
+            link._sysref_from_generator = (
+                self.clock._generates_sysref and name in names
+            )
+
     def _get_sysref_clock(
         self, conv: convc, config: dict, clock_names: List[str]
     ) -> Tuple[dict, List[str]]:

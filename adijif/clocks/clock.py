@@ -92,6 +92,24 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             for name in self._model_settings
         )
 
+    @property
+    def _generates_sysref(self) -> bool:
+        """Whether the SYSREF of a system comes from a SYSREF generator.
+
+        One rate then serves every link, and the converters offer it every
+        whole divisor of their multiframe clock. A chip with a generator
+        overrides this.
+        """
+        return False
+
+    def _check_sysref_use(self, links: List[str]) -> None:
+        """Refuse a SYSREF setting that no output of a system would have.
+
+        Args:
+            links (List[str]): Names of the links that take their SYSREF
+                from this chip.
+        """
+
     def request_sysref_constraint(
         self, clk_name: str
     ) -> Union[int, float, CpoExpr, GK_Intermediate]:

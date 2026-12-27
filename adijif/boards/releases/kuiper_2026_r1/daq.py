@@ -1090,30 +1090,17 @@ _AD9680_MIN = (
     " applies the 300 MSPS minimum of the converter clock to the decimated"
     " rate ('sample clock too slow for device')"
 )
-# The SYSREF rate is in the reference of both daq3 trees. Each of the first
-# two sentences names one converter model that has no solution for it on its
-# own. With both out of the way the SYSREF generator of the AD9528 solves to
-# the rate and to K 16.
-_AD9680_SYSREF = (
-    "the AD9680 model allows a SYSREF only at LMFC / n^2, and the SYSREF of"
-    " this board is at LMFC / 37 (1041666.67 Hz)"
-)
-_AD9152_SYSREF = (
-    "the AD9152 model allows a SYSREF only at LMFC / n with n up to 20, and"
-    " the SYSREF of this board is at LMFC / 37 (1041666.67 Hz)"
-)
 # xilinx_transceiver.c:397-417,535-564 against the solver, which has no
-# objective for M. Both sets give the same PLL and lane rate.
-_DAQ3_XCVR_M = (
-    "the transceiver model leaves the reference divider M of the PLL free"
-    " and solves with M 1 on both links, where the Linux driver programs M 2"
-    " and twice the feedback divider; a design has no setting for it"
+# objective for these dividers. All sets give the same PLL and lane rate. It
+# is the only difference in a solve of either carrier: the SYSREF generator
+# comes out at LMFC / 37 with K 16, as the driver sets it.
+_DAQ3_XCVR_DIVIDERS = (
+    "the transceiver model leaves the reference divider M and the feedback"
+    " dividers of a PLL free (N1 and N2 of a CPLL, N of a QPLL), so it need"
+    " not return the set the Linux driver programs, and a design has no"
+    " setting for them"
 )
-_DAQ3_BLOCKERS = (
-    _AD9680_SYSREF,
-    _AD9152_SYSREF,
-    _DAQ3_XCVR_M,
-)
+_DAQ3_BLOCKERS = (_DAQ3_XCVR_DIVIDERS,)
 
 
 def _entry(

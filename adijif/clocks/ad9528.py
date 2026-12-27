@@ -96,6 +96,10 @@ class ad9528(ad9528_bf):
     _sysref_names: List[str] = []
     """Outputs of the current model that carry SYSREF of the generator."""
 
+    _sysref_tier = 100
+    """Tier of the objective for the SYSREF generator. It only decides what
+    every other objective, those of a user included, leaves open."""
+
     _generator_in_use = False
     """The current model ties the K divider to something."""
 
@@ -298,6 +302,11 @@ class ad9528(ad9528_bf):
         driver sets the part up, and the default. ``channel_divider`` is
         the channel divider of each SYSREF output, 1 to 256, which can have
         rates of their own.
+
+        The generator takes the highest rate that divides the multiframe
+        clock of every link, unless :attr:`sysref` or a clock constraint
+        asks for another one. It is a whole number of hertz whenever one
+        such rate is.
 
         A clock requested by name in ``set_requested_clocks`` is always a
         channel divider output.
@@ -534,8 +543,55 @@ class ad9528(ad9528_bf):
         self._sysref_names = []
         self._sysref_solved = None
         self._generator_in_use = False
-        if self._sysref is not None and self._sysref_from == "generator":
+        if self._sysref is not None and self._generates_sysref:
             self._pin_sysref(self._sysref_of_the_generator())
+
+    @property
+    def _generates_sysref(self) -> bool:
+        """Whether the SYSREF of a system comes from the generator."""
+        return self._sysref_from == "generator"
+
+    def _check_sysref_use(self, links: List[str]) -> None:
+        """Refuse a rate for channel dividers that make no SYSREF.
+
+        Args:
+            links (List[str]): Names of the links that take their SYSREF
+                from this chip.
+
+        Raises:
+            ValueError: ``sysref`` is set for channel dividers and no link
+                has one. The generator runs without a link as well.
+        """
+        if links or self._sysref is None or self._generates_sysref:
+            return
+        raise ValueError(
+            f"sysref asks the {self.name} for {self._sysref} Hz, and no"
+            " output has it: sysref_from is 'channel_divider', and no link"
+            " takes its SYSREF from this chip. Set sysref to None, or"
+            " sysref_from to 'generator'"
+        )
+
+    def _prefer_the_highest_sysref(self) -> None:
+        """Take the smallest division the links allow.
+
+        All rates that fit a set of links are whole fractions of the
+        highest one, so what the solver returned first said nothing.
+        Written with R1 * K, which is the rate the other way round and a
+        whole number. GEKKO has one tier of objectives, which is taken.
+        """
+        if self.solver == "gekko":
+            return
+        division = self.config["k"]
+        if not self.sysref_external:
+            division = self.config["r1"] * division
+        if isinstance(division, Real):
+            return
+        self._add_objective(
+            division,
+            sense="min",
+            tier=self._sysref_tier,
+            name="ad9528.sysref_max",
+        )
 
     def _sysref_of_the_generator(self) -> Any:
         """Use the SYSREF generator in the current model.
@@ -605,7 +661,9 @@ class ad9528(ad9528_bf):
             (int or float or CpoExpr or GK_Intermediate): Abstract
                 or concrete clock reference
         """
-        if self._sysref_from == "generator":
+        if self._generates_sysref:
+            if not self._sysref_names and self._sysref is None:
+                self._prefer_the_highest_sysref()
             self._sysref_names.append(clk_name)
             return self._sysref_of_the_generator()
         output = self.request_clock_constraint(clk_name)
@@ -631,7 +689,7 @@ class ad9528(ad9528_bf):
             required (int, float, CpoExpr, GK_Intermediate): SYSREF the
                 converter model asks for.
         """
-        if self._sysref_from != "generator" or self.solver == "gekko":
+        if not self._generates_sysref or self.solver == "gekko":
             super()._require_sysref(output, required)
             return
         above = 1 + self._sysref_match
@@ -676,7 +734,7 @@ class ad9528(ad9528_bf):
         self._last_config = None
         if len(clk_names) != len(out_freqs):
             raise Exception("clk_names is not the same size as out_freqs")
-        if self._sysref is not None and self._sysref_from != "generator":
+        if self._sysref is not None and not self._generates_sysref:
             raise ValueError(
                 "sysref is the rate of the SYSREF generator, and sysref_from"
                 " is 'channel_divider'. Request SYSREF from a channel divider"

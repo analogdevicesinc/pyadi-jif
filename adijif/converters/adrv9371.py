@@ -180,7 +180,8 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                [*range(1, 20)], name="lmfc_divisor_sysref"
+                self._lmfc_divisors([*range(1, 20)]),
+                name="lmfc_divisor_sysref",
             )
 
         self.config["input_clock_divider_x2"] = self._convert_input(
@@ -192,10 +193,7 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
         if self._takes_sysref:
             self.config["sysref"] = self._add_intermediate(
                 self.multiframe_clock
-                / (
-                    self.config["lmfc_divisor_sysref"]
-                    * self.config["lmfc_divisor_sysref"]
-                )
+                / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
             )
 
         self._add_equation(
@@ -379,12 +377,12 @@ class adrv9371(adrv9371_core):
         self.config = {}
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisor_sysref_available,
+                self.adc._lmfc_divisors(self._lmfc_divisor_sysref_available),
                 name="adc_lmfc_divisor_sysref",
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisor_sysref_available,
+                self.dac._lmfc_divisors(self._lmfc_divisor_sysref_available),
                 name="dac_lmfc_divisor_sysref",
             )
 

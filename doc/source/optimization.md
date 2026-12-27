@@ -338,6 +338,10 @@ print(f"r2 = {cfg['clock']['r2']}")
 
 The solver is now free to pick any valid R2.
 
+The objective of the AD9528 for the highest SYSREF its generator can make is
+`ad9528.sysref_max`. It comes after every other objective, so your own always
+go first.
+
 ## Step 7: Combine constraints with multi-tier objectives
 
 The two tools compose. A realistic flow constrains the clocks you care

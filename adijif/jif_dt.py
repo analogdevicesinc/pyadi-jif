@@ -337,12 +337,20 @@ def _clock_requirement(
         sink = clock_name
         requirement_id = _semantic_id(clock_name)
 
+    rate = config["rate"]
+    if config.get("source") == "sysref_generator" and rate != int(rate):
+        raise ValueError(
+            f"{clock_name}.rate_hz must be a positive integral Hz value, and"
+            f" the SYSREF generator of the {source_name} makes {rate} Hz."
+            " Ask for another rate with clock.sysref, or let the channel"
+            " dividers make it with clock.sysref_from = 'channel_divider'"
+        )
     divider = config.get("divider")
     return ClockRequirement(
         id=requirement_id,
         role=role,
         sink=sink,
-        rate_hz=_integer_hz(config["rate"], f"{clock_name}.rate_hz"),
+        rate_hz=_integer_hz(rate, f"{clock_name}.rate_hz"),
         source=source_name,
         divider=int(divider) if divider is not None else None,
     )

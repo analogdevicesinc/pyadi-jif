@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, Iterable, List, Optional, Union
 
 from adijif.utils import get_jesd_mode_from_params
 
@@ -93,7 +93,8 @@ class _ad9371_profile_mixin:
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisor_sysref_available, name="lmfc_divisor_sysref"
+                self._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                name="lmfc_divisor_sysref",
             )
         self.config["ref_clk"] = self._add_intermediate(
             self.profile_device_clock
@@ -279,11 +280,14 @@ class ad9371(adrv9009):
         ]
 
     @staticmethod
-    def _common_sysrefs(lmfcs: List[float]) -> List[int]:
+    def _common_sysrefs(
+        lmfcs: List[float], divisors: Iterable[int]
+    ) -> List[int]:
         """List the SYSREF rates that divide every LMFC given.
 
         Args:
             lmfcs: LMFC in hertz of each link that takes SYSREF.
+            divisors: Divisors of the lowest LMFC to offer.
 
         Returns:
             List[int]: Rates in hertz, highest first.
@@ -293,7 +297,7 @@ class ad9371(adrv9009):
         """
         minimum_lmfc = min(lmfcs)
         possible_sysrefs = []
-        for divisor in range(1, 65):
+        for divisor in divisors:
             candidate = minimum_lmfc / divisor
             if candidate != int(candidate):
                 continue
@@ -329,9 +333,13 @@ class ad9371(adrv9009):
             name for name in self._nested if getattr(self, name)._takes_sysref
         ]
         if names:
+            links = [getattr(self, name) for name in names]
             shared_sysref = self._convert_input(
                 self._common_sysrefs(
-                    [getattr(self, name).multiframe_clock for name in names]
+                    [link.multiframe_clock for link in links],
+                    links[0]._lmfc_divisors(
+                        self._lmfc_divisor_sysref_available
+                    ),
                 ),
                 name="shared_sysref",
             )

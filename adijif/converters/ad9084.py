@@ -258,21 +258,18 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                [*range(1, 21)], "lmfc_divisor_sysref"
+                self._lmfc_divisors([*range(1, 21)]), "lmfc_divisor_sysref"
             )
 
             if self.solver == "gekko":
                 self.config["sysref"] = self.model.Intermediate(
                     self.multiframe_clock  # type: ignore
-                    / (
-                        self.config["lmfc_divisor_sysref"]
-                        * self.config["lmfc_divisor_sysref"]
-                    )
+                    / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
                 )
             elif self.solver == "CPLEX":
-                self.config["sysref"] = self.multiframe_clock / (
-                    self.config["lmfc_divisor_sysref"]
-                    * self.config["lmfc_divisor_sysref"]
+                self.config["sysref"] = (
+                    self.multiframe_clock
+                    / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
                 )
 
         # Device Clocking
@@ -600,28 +597,24 @@ class ad9084(ad9084_core):
         self.config = {}
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-                [*range(1, 21)], "adc_lmfc_divisor_sysref"
+                self.adc._lmfc_divisors([*range(1, 21)]),
+                "adc_lmfc_divisor_sysref",
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-                [*range(1, 21)], "dac_lmfc_divisor_sysref"
+                self.dac._lmfc_divisors([*range(1, 21)]),
+                "dac_lmfc_divisor_sysref",
             )
 
         if self.adc._takes_sysref:
             self.config["sysref_adc"] = self._add_intermediate(
                 self.adc.multiframe_clock
-                / (
-                    self.config["adc_lmfc_divisor_sysref"]
-                    * self.config["adc_lmfc_divisor_sysref"]
-                )
+                / self.adc._lmfc_ratio(self.config["adc_lmfc_divisor_sysref"])
             )
         if self.dac._takes_sysref:
             self.config["sysref_dac"] = self._add_intermediate(
                 self.dac.multiframe_clock
-                / (
-                    self.config["dac_lmfc_divisor_sysref"]
-                    * self.config["dac_lmfc_divisor_sysref"]
-                )
+                / self.dac._lmfc_ratio(self.config["dac_lmfc_divisor_sysref"])
             )
 
         if self.clocking_option == "direct":

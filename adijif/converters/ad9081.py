@@ -294,7 +294,8 @@ class ad9081_core(converter, metaclass=ABCMeta):
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisor_sysref_available, "lmfc_divisor_sysref"
+                self._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                "lmfc_divisor_sysref",
             )
 
             self.config["sysref"] = self._add_intermediate(
@@ -627,11 +628,13 @@ class ad9081(ad9081_core):
         self.config = {}
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-                self.adc._adc_lmfc_divisor_sysref, "adc_lmfc_divisor_sysref"
+                self.adc._lmfc_divisors(self.adc._adc_lmfc_divisor_sysref),
+                "adc_lmfc_divisor_sysref",
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-                self.dac._dac_lmfc_divisor_sysref, "dac_lmfc_divisor_sysref"
+                self.dac._lmfc_divisors(self.dac._dac_lmfc_divisor_sysref),
+                "dac_lmfc_divisor_sysref",
             )
 
         if self.adc._takes_sysref:

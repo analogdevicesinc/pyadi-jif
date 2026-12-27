@@ -155,6 +155,17 @@ def test_the_export_takes_k_for_no_channel_divider():
     assert all(isinstance(value, int) for value in dividers.values())
 
 
+def test_the_export_says_how_to_get_a_whole_rate():
+    skip_solver("CPLEX")
+    system = one_link("ad9680", 100e6, 1e9)
+    system.clock.r1 = 3
+    # 100 MHz / 6 and the LMFC of 31.25 MHz have 2083333.33 Hz in common
+    config = system.solve()
+    assert config["clock"]["k"] == 8
+    with pytest.raises(ValueError, match="integral Hz .*clock.sysref_from"):
+        JifDtContract.from_system_solution(system, config)
+
+
 # -- a rate that is no whole number of hertz ------------------------------
 
 
@@ -190,12 +201,8 @@ def test_the_fractional_rate_of_daq3(settings):
     assert rates == {config["sysref"]}
 
 
-def daq3(monkeypatch):
-    """The links and the clock tree of daq3: 1233.33 MSPS, 12.33 Gbps.
-
-    The AD9680 model offers LMFC / n^2 and the AD9152 model LMFC / n up to
-    n = 20, and the board runs at LMFC / 37. Both offer every n here.
-    """
+def daq3():
+    """The links and the clock tree of daq3: 1233.33 MSPS, 12.33 Gbps."""
     system = adijif.system(
         ["ad9680", "ad9152"], "ad9528", "xilinx", 100e6, solver="CPLEX"
     )
@@ -209,42 +216,19 @@ def daq3(monkeypatch):
         )
         part.set_quick_configuration_mode(mode["mode"], mode["jesd_class"])
         assert part.multiframe_clock == pytest.approx(DAQ3_LMFC, rel=1e-14)
-
-        def clocks(part=part, plain=part.get_required_clocks, index=index):
-            n = integer_var(1, 256, name=f"n_{index}")
-            return [plain()[0], part.multiframe_clock / n]
-
-        monkeypatch.setattr(part, "get_required_clocks", clocks)
     return system
 
 
 @pytest.mark.parametrize("rate", [None, 1041666.67])
-def test_the_whole_system_of_daq3_solves(monkeypatch, rate):
+def test_the_whole_system_of_daq3_solves(rate):
+    # 16.67 MHz and 38.54 MHz have LMFC / 37 in common, with K 16
     skip_solver("CPLEX")
-    system = daq3(monkeypatch)
+    system = daq3()
     system.clock.sysref = rate
-    config = system.solve()
-    clock = config["clock"]
+    clock = system.solve()["clock"]
     assert (clock["r1"], clock["m1"], clock["n2"]) == (3, 3, 37)
-    # K 16 or a multiple: 16.67 MHz and 38.54 MHz have LMFC / 37 in common
-    assert clock["k"] % 16 == 0
-    if rate is not None:
-        assert clock["k"] == 16
-        assert clock["sysref"] == pytest.approx(DAQ3_SYSREF, rel=1e-14)
-
-
-def test_daq3_with_the_limits_of_its_converter_models_needs_channels():
-    # No LMFC / n^2 with n below 20 is 16.67 MHz / K
-    skip_solver("CPLEX")
-    system = adijif.system("ad9680", "ad9528", "xilinx", 100e6, solver="CPLEX")
-    system.fpga.setup_by_dev_kit_name("zcu102")
-    system.converter.sample_clock = 3.7e9 / 3
-    with pytest.raises(Exception, match="No solution"):
-        system.solve()
-    system.clock.sysref_from = "channel_divider"
-    outputs = system.solve()["clock"]["output_clocks"]
-    ratio = system.converter.multiframe_clock / outputs["AD9680_sysref"]["rate"]
-    assert ratio == pytest.approx(round(ratio))
+    assert clock["k"] == 16
+    assert clock["sysref"] == pytest.approx(DAQ3_SYSREF, rel=1e-14)
 
 
 @pytest.mark.parametrize("off", [0, 1e-15, -1e-15, 2.7e-12, -2.7e-12])
@@ -283,6 +267,125 @@ def test_one_k_for_links_of_different_rates():
     clock.solve()
     config = clock.get_config()
     assert (config["k"], config["sysref"]) == (24, 2.56e6)
+
+
+# -- which rate the generator takes ---------------------------------------
+
+
+def one_link(part, vcxo, rate):
+    """One converter behind an AD9528 with the framing it starts with."""
+    system = adijif.system(part, "ad9528", "xilinx", vcxo, solver="CPLEX")
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.sample_clock = rate
+    return system
+
+
+@pytest.mark.parametrize(
+    "part, vcxo, rate, lmfc, sysref",
+    [
+        # Each is the common divisor of VCXO / 2 and the LMFC, rate / 32.
+        # None is LMFC / n^2, the only ones the AD9680 has for a channel.
+        ("ad9680", 100e6, 1000e6, 31.25e6, 6.25e6),  # LMFC / 5
+        ("ad9680", 100e6, 500e6, 15.625e6, 3.125e6),  # LMFC / 5
+        ("ad9680", 100e6, 750e6, 23.4375e6, 1.5625e6),  # LMFC / 15
+        ("ad9680", 125e6, 625e6, 19.53125e6, 3.90625e6),  # LMFC / 5
+        ("ad9680", 122.88e6, 1228.8e6, 38.4e6, 7.68e6),  # LMFC / 5
+        # LMFC / 3; LMFC / 9 is square and no whole number of hertz
+        ("ad9680", 125e6, 750e6, 23.4375e6, 7.8125e6),
+        # LMFC / 25, and the AD9144 stops at LMFC / 20 for a channel
+        ("ad9144", 100e6, 625e6, 19.53125e6, 781.25e3),
+        ("ad9144", 80e6, 1000e6, 31.25e6, 1.25e6),
+    ],
+)
+def test_the_generator_makes_the_highest_common_rate(
+    part, vcxo, rate, lmfc, sysref
+):
+    skip_solver("CPLEX")
+    system = one_link(part, vcxo, rate)
+    assert system.converter.multiframe_clock == lmfc
+    config = system.solve()
+    clock = config["clock"]
+    assert clock["sysref"] == sysref
+    assert clock["r1"] * clock["k"] == vcxo / 2 / sysref
+    contract = JifDtContract.from_system_solution(system, config)
+    (exported,) = [
+        item.rate_hz
+        for item in contract.clock_requirements
+        if item.role == "converter-sysref"
+    ]
+    assert exported == sysref
+
+
+def test_parts_with_several_links_offer_every_divisor():
+    # ADRV9009 at 125 MSPS: LMFC 3.90625 MHz and 40 MHz have LMFC / 25 in
+    # common. AD9081 at 250 MSPS: 7.8125 MHz and 50 MHz have LMFC / 5
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9009", "ad9528", "xilinx", 80e6, solver="CPLEX")
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    for link in (system.converter.adc, system.converter.dac):
+        link.sample_clock = 125e6
+    system.converter.adc.decimation = 4
+    system.converter.dac.interpolation = 4
+    system.converter.adc.set_quick_configuration_mode("17", "jesd204b")
+    system.converter.dac.set_quick_configuration_mode("6", "jesd204b")
+    assert system.solve()["clock"]["sysref"] == 156250
+
+    system = adijif.system("ad9081", "ad9528", "xilinx", 100e6, solver="CPLEX")
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    adc, dac = system.converter.adc, system.converter.dac
+    adc.sample_clock = dac.sample_clock = 250e6
+    adc.datapath.cddc_decimations = [4] * 4
+    adc.datapath.fddc_decimations = [4] * 8
+    adc.datapath.fddc_enabled = [True] * 8
+    dac.datapath.cduc_interpolation = 12
+    dac.datapath.fduc_interpolation = 4
+    dac.datapath.fduc_enabled = [True] * 8
+    dac.set_quick_configuration_mode("9", "jesd204b")
+    adc.set_quick_configuration_mode("10.0", "jesd204b")
+    assert system.solve()["clock"]["sysref"] == 1562500
+
+
+def test_links_of_other_sources_keep_the_divisors_of_their_model():
+    skip_solver("CPLEX")
+    system = one_link("ad9680", 125e6, 1e9)
+    link = system.converter
+    system.solve()
+    assert link._lmfc_divisors([1, 2]) == [*range(1, 1025)]
+    system.clock.sysref_from = "channel_divider"
+    system.solve()
+    assert link._lmfc_divisors([1, 2]) == [1, 2]
+    system.clock.sysref_from = "generator"
+    system.add_pll_sysref("adf4030", 125e6, link, system.fpga)
+    system.solve()
+    assert link._lmfc_divisors([1, 2]) == [1, 2]
+    other = adijif.system("ad9680", "hmc7044", "xilinx", 125e6, solver="CPLEX")
+    other.fpga.setup_by_dev_kit_name("zcu102")
+    other.initialize()
+    assert other.converter._lmfc_divisors([1, 2]) == [1, 2]
+
+
+def names_of(system):
+    return [objective.name for objective in system.list_objectives()]
+
+
+def test_the_highest_rate_is_the_last_objective():
+    skip_solver("CPLEX")
+    system = one_link("ad9680", 100e6, 1e9)
+    system.initialize()
+    assert names_of(system) == ["ad9528.n2_min", "ad9528.sysref_max"]
+    # Behind any tier a caller would use
+    first, last = system.list_objectives()
+    assert first.tier == 1 and last.tier == 100
+    system.clock.disable_objective("ad9528.sysref_max")
+    assert names_of(system) == ["ad9528.n2_min"]
+    system = one_link("ad9680", 100e6, 1e9)
+    # Nothing is left to choose with a rate asked for
+    system.clock.sysref = 3.125e6
+    system.initialize()
+    assert names_of(system) == ["ad9528.n2_min"]
 
 
 # -- the input of the generator and the calibration of the VCO ------------
@@ -348,6 +451,30 @@ def test_the_vco_has_to_be_calibrated(m1, n2, works):
 
 
 # -- SYSREF from channel dividers -----------------------------------------
+
+
+def test_a_rate_no_channel_divider_makes_is_refused():
+    skip_solver("CPLEX")
+    system = one_link("ad9680", 125e6, 1e9)
+    system.clock.sysref_from = "channel_divider"
+    system.clock.sysref = 1000001
+    system.converter.sysref_source = "none"
+    with pytest.raises(ValueError, match="no output has it: sysref_from"):
+        system.solve()
+    # The generator runs without a link, as on the AD9083 board:
+    # 125 MHz / 2 / 8. It is the K the rate asks for that is there.
+    system.clock.sysref_from = "generator"
+    system.clock.sysref = 7.8125e6
+    assert system.solve()["clock"]["sysref"] == 7.8125e6
+    # And a SYSREF PLL leaves the channels nothing to make
+    system = one_link("ad9680", 125e6, 1e9)
+    system.add_pll_sysref("adf4030", 125e6, system.converter, system.fpga)
+    system.clock.sysref_from = "channel_divider"
+    system.clock.sysref = 7.8125e6
+    with pytest.raises(ValueError, match="no output has it"):
+        system.solve()
+    system.clock.sysref = None
+    system.solve()
 
 
 def test_channel_dividers_can_make_sysref_as_before():

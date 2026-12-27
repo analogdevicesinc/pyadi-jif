@@ -400,10 +400,11 @@ def test_a_clock_generator_frees_the_reference():
     assert fpga["link_clock_source"] == "device_clock"
     assert fpga["out_clk_select"] == "XCVR_REFCLK"
     # The transceiver still makes the lane rate from the reference
-    vco = 245.76e6 * fpga["n"] / fpga["m"]
     if fpga["type"] == "cpll":
+        vco = 245.76e6 * fpga["n1"] * fpga["n2"] / fpga["m"]
         assert 2 * vco / fpga["d"] == 4915.2e6
     else:
+        vco = 245.76e6 * fpga["n"] / fpga["m"]
         assert vco / fpga["clkout_rate"] * 2 / fpga["d"] == 4915.2e6
 
 

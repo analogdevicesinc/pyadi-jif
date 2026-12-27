@@ -104,9 +104,22 @@ SYSREF = VCXO × (2 with the doubler) / R1 / (2 × K),  K = 1 to 65535
 ```
 
 There is one K, so every output that carries this SYSREF has the same rate. A
-system uses the generator, as the Linux driver does. The solver picks K so that
-SYSREF divides the multiframe clock of every link. To ask for a rate, set it on
-the clock chip:
+system uses the generator, as the Linux driver does. SYSREF has to divide the
+multiframe clock of every link, by any whole number up to 1024. The solver takes
+the highest such rate, which is the greatest common divisor of the multiframe
+clocks and VCXO / R1 / 2. It is a whole number of hertz whenever one of the
+possible rates is. A 100 MHz VCXO and a multiframe clock of 31.25 MHz give
+6.25 MHz, for example.
+
+```{note}
+Earlier versions made SYSREF with the channel dividers of the AD9528, so the
+SYSREF a system picks by default is another one now. It is often lower. Set
+`sysref_from` as shown below to get the old rate back.
+```
+
+The driver also halves the rate until it is within the limit in the device tree
+(`adi,jesd204-max-sysref-frequency-hz`), which adijif doesn't know. To ask for a
+rate, set it on the clock chip:
 
 ```python
 import adijif
@@ -138,9 +151,10 @@ output by up to 256, and each output can have its own rate:
 sys.clock.sysref_from = "channel_divider"
 ```
 
-Use this if no K fits. An example is a VCXO that has no useful rate in common
-with the multiframe clock. The solution then has no `k` and `sysref`, and SYSREF
-has a `divider` like any other output.
+Use this if the converters need rates of their own, or a higher rate than the
+generator can make. The solution then has no `k` and `sysref`, and SYSREF has a
+`divider` like any other output. `sysref` still holds each of them to a rate, and
+the solve raises a `ValueError` if no link takes its SYSREF from the chip.
 
 With `sysref_external` the generator divides the signal at the VCXO input. The
 doubler and R1 belong to PLL2 and have no part in it: SYSREF = VCXO / (2 × K).

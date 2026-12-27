@@ -477,6 +477,49 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """Whether this link asks for a SYSREF clock."""
         return self.sysref_source != "none"
 
+    _sysref_from_generator = False
+    """A clock chip makes the SYSREF of this link with a generator. The
+    system sets it on every link each time it builds the model."""
+
+    _generator_lmfc_divisors = range(1, 1025)
+    """Divisors of the LMFC a link offers a SYSREF generator, see
+    :meth:`_lmfc_divisors`."""
+
+    def _lmfc_divisors(self, offered: List[int]) -> List[int]:
+        """Divisors of the LMFC the SYSREF of this link can have.
+
+        A link accepts a SYSREF at LMFC / n for any whole n. The models
+        offer the ones a channel divider of a clock chip can make. A
+        generator divides the reference of the chip, so n is what the two
+        rates leave: with a sample clock of reference * N2 / (R1 * D),
+        2 * N2 at most. N2 of the AD9528 has 8 bits, so 1024 values hold
+        every n it can need, and every n one of the models offers.
+
+        Args:
+            offered (List[int]): Divisors the model of the part offers.
+
+        Returns:
+            List[int]: Every whole number up to 1024 for the SYSREF of a
+            generator, the offered ones for any other.
+        """
+        if self._sysref_from_generator:
+            return [*self._generator_lmfc_divisors]
+        return offered
+
+    def _lmfc_ratio(self, divisor: Any) -> Any:
+        """LMFC over SYSREF, for the parts that offer square numbers.
+
+        Args:
+            divisor (Any): The variable made of :meth:`_lmfc_divisors`.
+
+        Returns:
+            Any: The square of the variable, or the variable itself when a
+            generator makes SYSREF: it needs the numbers in between.
+        """
+        if self._sysref_from_generator:
+            return divisor
+        return divisor * divisor
+
     def _check_is_a_link(self, setting: str) -> None:
         """Refuse a setting of a link on a part that holds several.
 

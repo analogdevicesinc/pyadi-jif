@@ -5,6 +5,7 @@ dividers and rates are those of ``adi-daq2.dtsi``; the transceiver PLL of
 each link is the one the carrier's device tree selects.
 """
 
+import re
 from fractions import Fraction
 
 import pytest
@@ -197,18 +198,17 @@ def check_daq2_m4_l4_states_the_shipped_numbers():
     }
 
 
-def check_daq3_waits_for_the_sysref_of_its_converters():
+def check_daq3_waits_for_the_dividers_of_its_transceivers():
     for carrier in ("zcu102", "zc706"):
         preset = boards.get_preset("daq3", carrier)
         assert preset.status == "blocked"
         assert preset.design is not None and preset.reference is not None
-        text = " ".join(preset.blockers)
-        # Each converter model refuses the SYSREF rate. The clock chip has
-        # it: 100 MHz / 3 / 2 / 16.
-        for part in ("the AD9680 model", "the AD9152 model"):
-            assert f"{part} allows a SYSREF only at LMFC" in text
-        assert "AD9528" not in text
-        assert "reference divider M" in text and "M 2" in text
+        (text,) = preset.blockers
+        # M alone is not enough: N1 and N2, or N, are as free. Which values
+        # a solve gives differs between the carriers
+        for divider in ("M", "N1", "N2", "N"):
+            assert re.search(rf"\b{divider}\b", text), divider
+        assert not re.search(r"\d Gbps|\bM \d", text)
         # The -3 part of the zc706 project reaches the lane rate
         assert "speed grade" not in text
         with pytest.raises(NotImplementedError):
