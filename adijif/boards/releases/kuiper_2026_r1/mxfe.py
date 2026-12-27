@@ -234,6 +234,8 @@ def _reference(
     n2, r2 = dividers
     cite = f"{dts}:{line}"
     found = [_output(out, dts, hz, cite) for out in outs]
+    if any(link.name == "tx" and "HD" in link.jesd for link in links):
+        evidence = (*evidence, _TX_HD)
     return Reference(
         links=links,
         clock={
@@ -571,8 +573,11 @@ _EVIDENCE = (
     f"{_HMC7044}:1043-1062 the driver tries PLL2 with the reference doubler"
     " first, and turns the doubler off only when the rate comes closer"
     " without it. The rate is exact with it here",
-    "The HD row of a transmit link compares with a constant: the transmit"
-    " mode table of adijif has no HD column, and the model sets 0",
+)
+
+_TX_HD = (
+    "The HD row of the transmit link compares with a constant: the transmit"
+    " mode table of adijif has no HD column, and the model sets 0"
 )
 
 _DEFAULT = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-default.dtsi"
