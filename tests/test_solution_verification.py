@@ -271,7 +271,8 @@ def test_pins_on_clocks_from_external_plls_are_checked():
 
     clocks = sys.initialize()
     clocks.constrain("AD9084_RX_ref_clk_from_ext_pll", equal_to=20e9)
-    clocks.constrain("AD9084_RX_sysref", equal_to=25e6)
+    # LEMC of mode 47, F = 1 and S = 1: 2.5 GSPS / K = 2.5 GHz / 256
+    clocks.constrain("AD9084_RX_sysref", equal_to=9.765625e6)
     cfg = sys.do_solve()
     assert check_user_clock_constraints(sys, cfg) == []
 

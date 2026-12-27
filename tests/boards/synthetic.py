@@ -345,7 +345,8 @@ BENCH_NEW_PART_REFERENCE = Reference(
 # --- second PLL that makes SYSREF from two outputs of the clock chip.
 
 _PLL_JESD = {
-    **{"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 256, "N": 12},
+    # N is Np in the mode table of the part, as in all of its profiles
+    **{"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 256, "N": 16},
     "HD": 1,
 }
 _PLL_E = 1

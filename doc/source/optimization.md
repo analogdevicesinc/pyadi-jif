@@ -117,7 +117,9 @@ add an expression to `sys.model` using the solver's native API.
   constraints added before that are gone, so a reset followed by other
   constraints starts from none. The same holds for rates passed as
   `sys.solve({...})`. A system that is solved again with nothing changed
-  keeps its model and the constraints in it.
+  keeps its model and the constraints in it. For the AD9084, AD9088, and
+  ADRV9042 a new sample rate, JESD204 mode, or `K` counts as a changed
+  profile.
 - **A changed FPGA setting keeps it.** When a setting of `sys.fpga` changes
   (a development kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin),
   or one of `sys.clock` when the clock chip is an AD9528, the next

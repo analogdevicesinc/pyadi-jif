@@ -191,6 +191,14 @@ AD9209 clock tree
 See {ref}`AD9084 Apollo profiles <ad9084-apollo-profiles>` for importing
 Apollo/ACE JSON profiles and solving the surrounding clocks and FPGA interface.
 
+The mode tables of the AD9084 and the AD9088 have defaults for `K`, `N`, and `HD`, which you can change after choosing a mode:
+
+- `K` of a JESD204C link is the smallest one that fills whole multiblocks, `256 * E / F` with `E = F / gcd(F, 256)`. `K` of a JESD204B link is 32.
+- `N` is `Np`.
+- `HD` is 1 when a lane doesn't carry whole samples in a frame.
+
+A `K` that doesn't fit `F` is refused when the model is built.
+
 ### AD9084 RX diagram
 
 ```{exec_code}

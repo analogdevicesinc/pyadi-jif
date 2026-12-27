@@ -11,8 +11,7 @@ HMC7044. An ADF4030 makes SYSREF from two outputs of the HMC7044. The fixed
 of its own.
 
 A variant holds the numbers of one device profile, the file the device tree
-names. All variants are ``blocked``: adijif cannot reproduce them yet. The
-blockers of a preset say why.
+names.
 """
 
 from adijif.boards.registry import register
@@ -20,7 +19,6 @@ from adijif.boards.types import (
     BoardSpec,
     ClockNode,
     ConverterSlot,
-    Deviation,
     LinkSetup,
     PllNode,
     ProfileRef,
@@ -71,10 +69,8 @@ def _variant(
     Returns:
         Variant: Both links of one side, and how the clock chips are set.
     """
-    # The high density bit is not part of the mode lookup: see deviations
     framing = {"M": 4, "L": L, "F": F, "S": 1, "Np": 16, "K": K}
-    framing |= {"N": 16, "CS": 0, "jesd_class": "jesd204c"}
-    source = f"firmware/{profile.name.replace('.bin', '.json')}"
+    framing |= {"N": 16, "CS": 0, "HD": 0, "jesd_class": "jesd204c"}
     return Variant(
         name,
         links=(
@@ -132,15 +128,6 @@ def _variant(
                 "vco_hz": 2_500_000_000,
                 "multiblocks_in_emb": {"rx": 1, "tx": 1},
             },
-        ),
-        deviations=tuple(
-            Deviation(
-                f"{link}.jesd.HD",
-                0,
-                "the device profile clears the high density bit of the link"
-                f" ({source}:{line} at Linux 4b2e305bc496)",
-            )
-            for link, line in (("rx", 3693), ("tx", 4009))
         ),
         profile=profile,
     )

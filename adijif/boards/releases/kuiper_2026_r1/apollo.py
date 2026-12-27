@@ -24,17 +24,10 @@ Which source wins:
 
 Derived from source, not observed on hardware.
 
-``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. They were seen in a solve of the entry with
-its blockers taken away, for one side of the converter; vck190 with GTYP
-transceivers stood in for vpk180. With the high density bit left out of the
-mode check and the transceiver PLL not pinned, every value of the three
-references came out as stated. vck190 was solved again with both sides
-(``converter.instances``), and the M and L of its FPGA links came out as
-stated too. The transmit crossbar (``cduc.sources``) was stated after the
-first solve. The solver does not work it out: the model repeats what the
-design sets. When the model changes, test them again and remove what no
-longer holds.
+All values of the references are compared. The crossbars and the decimation
+of the data paths are settings of the design, which the model repeats: they
+show that the preset has what the profile states, and no solver works them
+out.
 
 The boot directories of this family are below ``versal_apollo``, which has
 its own kernel image.
@@ -51,15 +44,6 @@ from adijif.boards.types import (
     RefOut,
     Val,
 )
-
-_GAPS: dict[str, str] = {
-    "bug-ad9084-hd-in-mode-check": (
-        "The AD9084 model refuses the links of this board. The device profile"
-        " clears the high density bit of the links, every mode in the tables"
-        " of the model has it set, and the check that the JESD204 settings"
-        " are a mode of the part compares it"
-    ),
-}
 
 _ARM64 = "arch/arm64/boot/dts/xilinx"
 _HMC7044 = "drivers/iio/frequency/hmc7044.c"
@@ -553,7 +537,7 @@ def _entry(
     boot_dir: str,
     board: str,
     variant: str = "default",
-    *gaps: str,
+    *,
     kuiper_carrier: str = "",
     reference: Reference | None = None,
 ) -> KuiperEntry:
@@ -566,7 +550,6 @@ def _entry(
         boot_dir: Boot directory.
         board: Board name.
         variant: Variant name.
-        gaps: Keys of ``_GAPS`` that block the entry.
         kuiper_carrier: Kuiper carrier name, when it differs.
         reference: Expected values, when entered.
 
@@ -583,7 +566,6 @@ def _entry(
         carrier,
         variant,
         reference,
-        tuple(_GAPS[gap] for gap in gaps),
     )
 
 
@@ -595,7 +577,6 @@ ENTRIES = (
         "versal_apollo/versal-vck190-reva-ad9084",
         "ad9084_ebz",
         "default",
-        "bug-ad9084-hd-in-mode-check",
         reference=_reference(
             _VCK190,
             _M4_L4,
@@ -609,7 +590,6 @@ ENTRIES = (
         "versal_apollo/versal-vpk180-reva-ad9084",
         "ad9084_ebz",
         "default",
-        "bug-ad9084-hd-in-mode-check",
         reference=_reference(
             _VPK180,
             _M4_L4,
@@ -623,7 +603,6 @@ ENTRIES = (
         "versal_apollo/versal-vpk180-reva-ad9084/m4_l1",
         "ad9084_ebz",
         "m4_l1",
-        "bug-ad9084-hd-in-mode-check",
         reference=_reference(
             _VPK180,
             _M4_L1,

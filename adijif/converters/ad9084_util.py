@@ -1,6 +1,8 @@
 """AD9084 MxFE Utility Functions."""
 
+import functools
 import json
+import math
 import os
 from typing import Dict, Union
 
@@ -41,6 +43,47 @@ def _convert_to_config(
     }
 
 
+def jesd_defaults(F: int, Np: int, jesd_class: str) -> Dict[str, int]:
+    """Work out the link parameters the mode table has no column for.
+
+    The spreadsheet has M, L, S, F and Np of each mode. The rest follows from
+    them:
+
+    - ``K`` of a JESD204C link: K frames of F octets fill an extended
+      multiblock of E multiblocks, of 256 octets of a lane each, so
+      K * F = 256 * E. E is the smallest whole number that makes K one,
+      F / gcd(F, 256). LEMC is then the lane rate / (66 * 32 * E), as the
+      Linux driver has it (drivers/jesd204/jesd204-core.c:415-419 at
+      4b2e305bc496). The device profiles at hand agree: seven of the
+      release, for F of 1, 2, 3 and 8, and two of version 9, for F of 1 and
+      4.
+    - ``K`` of a JESD204B link: 32, the most the standard has. It meets
+      17 <= F * K <= 1024 for each F of the table, 1 to 32, where a smaller
+      one does not for F = 1. A larger LMFC period is the safe choice for
+      deterministic latency. UNCONFIRMED for the part: its data sheet leaves
+      the modes to UG-2300, which was not at hand, and no profile at hand is
+      JESD204B.
+    - ``N``: Np, no tail bits. All profiles have it so.
+    - ``HD``: 1 when the octets of a frame on a lane do not hold whole
+      samples, so that a sample is split over lanes. This is the definition
+      of the standard. The profiles agree: 1 for F = 1 and 0 for F of 2, 4
+      and 8 with Np = 16, 0 for F = 3 with Np = 12. UNCONFIRMED against
+      UG-2300 for the modes without a profile, above all where it is not
+      the same as F = 1: 16, 18, 36, 56, 72 and 74 (F > 1, split) and the
+      modes with F = 1 and Np = 8 (whole samples).
+
+    Args:
+        F (int): Octets per frame and lane.
+        Np (int): Bits per sample on the link.
+        jesd_class (str): ``"jesd204b"`` or ``"jesd204c"``.
+
+    Returns:
+        Dict[str, int]: ``K``, ``N`` and ``HD``.
+    """
+    K = 256 // math.gcd(F, 256) if jesd_class == "jesd204c" else 32
+    return {"K": K, "N": Np, "HD": 1 if 8 * F % Np else 0}
+
+
 def _load_rx_config_modes(part: str) -> Dict:
     """Load RX JESD configuration tables from file.
 
@@ -77,6 +120,24 @@ def _load_tx_config_modes(part: str) -> Dict:
     )
 
 
+@functools.lru_cache(maxsize=None)
+def _read_sheet(filename: str, sheet_name: str) -> pd.DataFrame:
+    """Read a worksheet once: the AD9084 and the AD9088 share them.
+
+    The frame is the one in the cache. A caller must not change it.
+
+    Args:
+        filename (str): Excel filename inside the resources directory.
+        sheet_name (str): Worksheet name.
+
+    Returns:
+        pd.DataFrame: The worksheet.
+    """
+    loc = os.path.dirname(__file__)
+    with open(os.path.join(loc, "resources", filename), "rb") as f:
+        return pd.read_excel(f, sheet_name=sheet_name)
+
+
 def _read_table_xlsx(filename: str, part: str, sheet_name: str) -> Dict:
     """Parse JESD configuration table from an Excel file.
 
@@ -86,14 +147,11 @@ def _read_table_xlsx(filename: str, part: str, sheet_name: str) -> Dict:
         sheet_name (str): Worksheet name to read ("JTX_RxPath" or "JRX_TxPath").
 
     Returns:
-        Dict: Nested dict keyed by jesd class then mode number string.
+        Dict: Nested dict keyed by jesd class then mode number string. It
+        belongs to the caller: every call builds new ones.
     """
-    loc = os.path.dirname(__file__)
-    fn = os.path.join(loc, "resources", filename)
-    table = pd.read_excel(open(fn, "rb"), sheet_name=sheet_name)
-
     # Normalize TX-specific column names if reading the TX sheet
-    table = table.rename(
+    table = _read_sheet(filename, sheet_name).rename(
         columns={
             "Parameter\n/Mode": "Mode",
             "M ": "M",
@@ -124,19 +182,19 @@ def _read_table_xlsx(filename: str, part: str, sheet_name: str) -> Dict:
             "M": int(row["M"]),
             "F": int(row["F"]),
             "S": int(row["S"]),
-            "HD": 1,
             "Np": int(row["Np"]),
         }
 
-        if has_204b:
-            b_cfg = cfg.copy()
-            b_cfg["jesd_class"] = "jesd204b"
-            modes_204b[mode_str] = b_cfg
-
-        if has_204c:
-            c_cfg = cfg.copy()
-            c_cfg["jesd_class"] = "jesd204c"
-            modes_204c[mode_str] = c_cfg
+        for listed, jesd_class, modes in (
+            (has_204b, "jesd204b", modes_204b),
+            (has_204c, "jesd204c", modes_204c),
+        ):
+            if listed:
+                modes[mode_str] = {
+                    **cfg,
+                    **jesd_defaults(cfg["F"], cfg["Np"], jesd_class),
+                    "jesd_class": jesd_class,
+                }
 
     return {"jesd204b": modes_204b, "jesd204c": modes_204c}
 
