@@ -208,8 +208,12 @@ After completing the quick start:
 
 ### Supported Clock Chips
 - HMC7044 - High-performance jitter attenuator
-- AD9545 - Multi-input clock generator
+- AD9516 - Clock distribution, without its PLL
 - AD9523-1 - Low jitter clock distribution
+- AD9528 - JESD204B clock generator with SYSREF
+- AD9545 - Multi-input clock generator
+- LTC6952 - Clock distribution with a PLL
+- LTC6953 - Clock distribution
 
 ### Supported FPGAs
 - **Xilinx:** 7-series, UltraScale, UltraScale+

@@ -30,7 +30,7 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 - **Decimated links**: the ADC clock has a lowest rate of 300 MSPS and a highest of 1250 MSPS, and the sample rate of the link has both over the decimation. The 300 MSPS were applied to the sample rate itself, so that a link at 250 MSPS with a decimation of 4 was refused as `sample clock too slow for device`.
 - **Rate searches**: with a decimation of more than 1, a search for the lowest rate returns a lower sample rate than before. A search for the highest sample rate stays at an ADC clock the part has: 312.5 MSPS with a decimation of 4, where it returned up to 625 MSPS. A script that sets `sample_clock_min` itself can leave that out.
 - **A part with another `name`**: `get_required_clock_names` returns `<name>_ref_clk` and `<name>_sysref`, the names that the clocks already had in a system. It returned `AD9680_ref_clk` and `AD9680_sysref` for any name.
-- **Changes after a solve**: another sample rate, decimation, JESD204 mode, or `K` builds the model again and keeps your clock constraints. The next `solve()` kept the old model, so that the clocks were those of the old rate, or it raised an error about the lane rate. After `initialize()`, `do_solve()` raises a `RuntimeError` for such a change.
+- **Changes after a solve**: another sample rate, decimation, JESD204 mode, or `K` builds the model again and keeps your clock constraints. The next `solve()` kept the old model, so that the clocks were those of the old rate, or it raised an error about the lane rate. After `initialize()`, `do_solve()` raises a `RuntimeError` for such a change. An objective added after `initialize()` is dropped with a `UserWarning`: add it again.
 
 ## AD9144 and AD9152
 
