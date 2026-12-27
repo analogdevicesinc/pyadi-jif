@@ -1,0 +1,33 @@
+# Changed results
+
+A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, the AD9081 family, and the AD9084 and AD9088.
+
+## Transceiver PLLs
+
+| Now | Before |
+| --- | --- |
+| The feedback divider of a Versal PLL is a whole number. A solve that needs a fraction fails and names [`xcvr_pll_fractional_n`](#xcvr-pll-fractional-n), which allows one | The solver could add a fraction to any divider, also one of 65536 / 65536, which can't be programmed |
+| `n` of a solution is the whole part of the divider, and `n_dot_frac` the divider with its fraction | Both had the fraction |
+| An RPLL drives lanes up to 12.5 Gbps | Up to 16 Gbps |
+| The highest lane rate of a GTYE5 is 28.21 Gbps, and the reference of the VCK190 ends at 820 MHz | 32.75 Gbps and 875 MHz |
+| `sys_clk_select` takes `XCVR_LCPLL` and `XCVR_RPLL` on a Versal part | It refused them |
+| A **force_** flag for a PLL that the transceiver doesn't have is an error, on every carrier | It had no effect |
+
+## AD9081 and AD9082
+
+- **Dividers**: `l`, `d`, `m_vco`, `n_vco`, and `r` are [settings](#converters-clock-dividers) that the solver keeps to. A value that a script set before had no effect and now has one. A divider that isn't set reads as a list of all its values.
+- **VCO**: it starts at 5.8 GHz instead of 6 GHz, for every part of the family.
+- **Receivers with the on-chip PLL**: the output of the PLL is held to the 2.9 to 12 GHz that the part needs. `ad9081_rx` and `ad9082_rx` can come out with other dividers and another device clock, also if a script sets none of them. An ADC clock of 2 GHz, for example, now has an `l` of 2 or more.
+- **ADC clock**: with the on-chip PLL, a receiver whose ADC clock is faster than the part allows raises a `ValueError` that says so. It was `No solution found`.
+- **AD9082**: `ad9082_rx` takes sample rates up to 6 GSPS instead of 4 GSPS, so a search for the highest rate can return more.
+- **Solution**: a part that only receives or only transmits has a `datapath_<name>` section, and the converter section of a receiver has `l`.
+
+## AD9084 and AD9088
+
+- **Framing**: `K`, `N`, and `HD` of a mode are [worked out from `F` and `Np`](#adijif-converters-ad9084). `K` was 4, `N` 12, and `HD` 1 for every mode.
+- **LEMC and SYSREF**: both follow from `K`, so they are lower than before. Mode 47 at 2.5 GSPS has a `K` of 256 and an LEMC of 9.765625 MHz. It was 625 MHz, and the solver could choose a SYSREF that the link can't use.
+- **A `K` that doesn't fit `F`**: it raises a `ValueError`.
+- **Changes after a solve**: another sample rate, clocking option, JESD204 mode, `K`, or data path rate builds the model again, and drops clock constraints that aren't persistent.
+- **Device profiles**: [versions 9.1.0 and 10.1.x](converter_profiles.md) are read, and `K`, `N`, `CS`, and `HD` of the profile are applied. A profile for JESD204B raises a `ValueError`.
+- **Fine transmit paths**: the solution has their crossbar as `fduc.sources`. A path that is on and has a source of 0 raises a `ValueError`.
+- **Solution**: a part that only receives or only transmits has a `datapath_<name>` section.

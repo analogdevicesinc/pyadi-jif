@@ -92,7 +92,7 @@ Two kinds of rows compare the clock tree of the model with the one of the board,
 (board-versal-transceivers)=
 ## Transceivers of a Versal carrier
 
-On a Versal carrier the HDL project gives the transceiver wizard of Vivado the lane rate, the reference, the PLL and the output clock (`library/xilinx/scripts/versal_xcvr_subsystem.tcl`). The wizard works out the dividers. The HDL project, the Linux kernel and the shipped files don't have them: Linux has no driver for these transceivers. This is true for every Versal carrier, so no reference declares it as `not_modelled`:
+On a Versal carrier the HDL project gives a transceiver wizard the lane rate, the reference, the PLL and the output clock (`library/xilinx/scripts/versal_xcvr_subsystem.tcl`). The wizard works out the dividers. The HDL project, the Linux kernel and the shipped files don't have them: Linux has no driver for these transceivers. This is true for every Versal carrier, so no reference declares it as `not_modelled`:
 
 | Value | In the reference | In the report |
 | --- | --- | --- |

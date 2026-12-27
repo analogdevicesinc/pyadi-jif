@@ -121,6 +121,29 @@ print(config["converter_AD9081_RX"])
 
 On a combined part the dividers belong to the part, `sys.converter.r`, and not to its `adc` or `dac`. Its `l` follows from the two converter rates. With the PLL bypassed (`clocking_option = "direct"`), the device clock is the DAC clock and `l` is the only divider. The next solve after a change builds the model again and keeps your clock constraints.
 
+The VCO runs at 5.8 to 12 GHz and the phase detector at 25 to 750 MHz. The ADC clock ends at 4 GHz, on an AD9082 at 6 GHz.
+
+(converters-lane-rate-minimum)=
+## Lane rates below the data sheet
+
+A lane rate below the documented minimum of a part is refused. If you know that your link runs there, lower the limit of that one link with **bit_clock_min**, after you choose the JESD204 mode:
+
+```{exec_code}
+:caption_output: Lane rate
+import adijif
+
+cnv = adijif.ad9081_rx()
+cnv.set_quick_configuration_mode("1.0", "jesd204c")
+cnv.datapath.cddc_decimations = [6] * 4
+cnv.datapath.fddc_decimations = [8] * 8
+cnv.sample_clock = 2.9e9 / 48
+cnv.bit_clock_min = 5.98e9  # the data sheet has 6 Gbps
+cnv.validate_config()
+print(cnv.bit_clock)
+```
+
+The limit holds for this object and its JESD204 class. Other links keep that of the part.
+
 (converters-sysref-source)=
 ## Where a link gets SYSREF from
 

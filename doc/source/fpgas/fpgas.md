@@ -63,8 +63,9 @@ the GT wizard would reject.
 
 ### Current known limitations
 
--   When multiple converters are connected to the same FPGA, or RX and TX from the same converter, the solver does not force the clocks to come from a single QTile.
+-   When multiple converters are connected to the same FPGA, or RX and TX from the same converter, the solver doesn't know which links have lanes in one transceiver quad. Name them in `shared_quads`, see [Links in One Quad](#shared-quads).
 
+(fpgas-versal)=
 ## Versal FPGAs
 
 Versal devices use a different PLL architecture from previous generations. Instead of CPLL/QPLL, Versal transceivers have:
@@ -102,8 +103,9 @@ share the PLLs of a quad, see [Links in One Quad](#shared-quads).
 
 The evaluation kits VCK190 (XCVC1902-2VSVA2197E, GTYE5) and VPK180
 (xcvp1802-lsvc4072-2MP-e-S, GTYP) can be configured via `setup_by_dev_kit_name`.
-The VPK180 has eight lanes there, as in the ADI HDL designs. Below is a complete
-example:
+The VPK180 has eight lanes there, as in the ADI HDL designs. Both take a transceiver
+reference of 60 to 820 MHz. The [board presets](#board-versal) have complete boards
+for both. Below is a complete example:
 
 ```{exec_code}
 :caption_output: "VCK190 + AD9680 output"

@@ -171,6 +171,28 @@ An override of `<link>.jesd` keeps the parameters that it doesn't name, except `
 
 `build` returns a plain system, so you can also change its attributes yourself before you solve it.
 
+(board-versal)=
+## Boards on a Versal carrier
+
+The VCK190 and the VPK180 have transceivers with other PLLs than the carriers before them, and the release says less about them:
+
+- **PLL**: the links of the release run on the LCPLL. Its name for `<link>.xcvr_pll` is `"XCVR_LCPLL"`, and that of the other PLL is `"XCVR_RPLL"`, for lane rates up to 12.5 Gbps. Names such as `"XCVR_QPLL0"` are refused.
+- **Dividers**: the HDL project gives the rates to a transceiver wizard, which works out the dividers. No file of the release has them. The VCO rate follows from the lane rate and is compared. How the VCO is split into `m`, `n`, `d` and `clkout_rate` is the choice of the solver, and the report says `not_stated`. It makes the right rates, but the FPGA image can have another set. If you know the one of your build, give it as `<link>.xcvr_pll_dividers`.
+- **Whole feedback divider**: `n` is a whole number, as in the release. An LCPLL can add a fraction where a rate needs one. Allow it with the override `fpga.xcvr_pll_fractional_n`.
+- **One setting for both links**: the receive and the transmit lanes are in the same quads. Two different sets of dividers for the two links are refused.
+
+```{exec_code}
+:caption_output: "Transceiver of a receive link on the VPK180"
+from adijif import boards
+
+report = boards.solve("ad9081_fmca_ebz", "vpk180").report
+for row in report.rows:
+    if row.path.startswith(("rx.xcvr", "rx.out_clk", "rx.fpga")):
+        print(f"{row.verdict:<10} {row.path}: {row.actual}")
+```
+
+See [Versal FPGAs](#fpgas-versal) for the limits of the transceivers and [Transceivers of a Versal carrier](#board-versal-transceivers) for what a reference states.
+
 ## Explorer page and catalog
 
 The **Board Presets** page of the [JIF Tools Explorer](#board-presets-page) shows the status, the blockers, and the comparison in a browser.

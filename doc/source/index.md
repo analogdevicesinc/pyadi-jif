@@ -153,6 +153,7 @@ clocking/index
 fpgas/index
 parts.md
 defs.md
+changed_results.md
 ```
 
 ```{toctree}
