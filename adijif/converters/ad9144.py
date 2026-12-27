@@ -335,10 +335,13 @@ class ad9144(ad9144_draw, ad9144_bf):
             self.config["dac_clk"] * self.config["lo_div_mode_p2"]
         )
 
+        # At 420 MHz, the lowest DAC clock, the phase detector runs at pfd_min.
+        # The solver doesn't use pfd_max itself: twice the ref_div_factor
+        # makes the same clocks
         self._add_equation(
             [
                 self.config["ref_div_factor"] * self.pfd_min
-                < self.config["ref_clk"],
+                <= self.config["ref_clk"],
                 self.config["ref_div_factor"] * self.pfd_max
                 > self.config["ref_clk"],
                 self.config["ref_clk"] >= self.input_clock_min,

@@ -157,6 +157,19 @@ def _searched(device, sense):
     )
 
 
+def _solve_at(device, sample_clock):
+    """Solve a system like that of a search, at a rate that is given."""
+    name = device.name.lower()
+    system = adijif.system(name, "hmc7044", "xilinx", 122.88e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.set_quick_configuration_mode("4")
+    system.converter.interpolation = device.interpolation
+    system.converter.clocking_option = device.clocking_option
+    system.converter.sample_clock = sample_clock
+    return system.solve()
+
+
 @pytest.mark.parametrize("name", ["ad9144", "ad9152", "ad9154"])
 @pytest.mark.parametrize("option", ["direct", "integrated_pll"])
 def test_a_search_with_a_clock_chip(name, option):
@@ -176,6 +189,21 @@ def test_a_search_with_a_clock_chip(name, option):
             assert reference == pytest.approx(found["sample_clock"] * 4)
         else:
             assert 35e6 <= reference <= 1e9
+    # A system solves at the lowest rate that the search found
+    _solve_at(device, found["sample_clock"])
+
+
+@pytest.mark.parametrize(
+    "name, dac_clock",
+    # The lowest of the on-chip PLL, 420 MHz and 6.75 GHz / 16. The lanes take
+    # 1.44 Gbps over 10 bits, a DAC clock of 288 MHz with 2
+    [("ad9144", 420e6), ("ad9152", 421.875e6), ("ad9154", 420e6)],
+)
+def test_a_search_for_the_lowest_rate_of_the_on_chip_pll(name, dac_clock):
+    device = part("4", 100e6, 2, name=name, clocking_option="integrated_pll")
+    found = _searched(device, "min")["sample_clock"]
+    assert found * 2 == pytest.approx(dac_clock, rel=2e-4)
+    _solve_at(device, found)
 
 
 def test_the_search_stays_out_of_the_gap_of_the_on_chip_pll():
@@ -285,6 +313,27 @@ def test_the_on_chip_pll_finds_its_reference():
     assert config["ref_div_factor"] == 2
     assert config["BCount"] == 16
     assert config["lo_div_mode"] == 1
+
+
+@pytest.mark.parametrize("name", ["ad9144", "ad9154"])
+@pytest.mark.parametrize(
+    "dac_clock, reference, bcount, divider",
+    # BCount starts at 6: 420 MHz / 12 is a phase detector at 35 MHz, the
+    # lowest reference the Linux driver takes
+    # (drivers/iio/frequency/ad9144.c:192). A reference of 80 MHz is divided
+    # by 2: 960 MHz / 24 is 40 MHz
+    [(420e6, 35e6, 6, 1), (420e6, 560e6, 6, 16), (960e6, 80e6, 12, 2)],
+)
+def test_the_phase_detector_at_its_limits(
+    name, dac_clock, reference, bcount, divider
+):
+    skip_solver("CPLEX")
+    device = part("6", dac_clock / 4, 4, name=name)
+    device.clocking_option = "integrated_pll"
+    clock, _ = device.get_required_clocks()
+    device._add_equation([clock == reference])
+    config = device.get_config(device.model.solve(LogVerbosity="Quiet"))
+    assert (config["BCount"], config["ref_div_factor"]) == (bcount, divider)
 
 
 @pytest.mark.parametrize("name", ["ad9144", "ad9152", "ad9154"])
