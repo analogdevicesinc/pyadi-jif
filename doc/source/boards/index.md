@@ -40,7 +40,7 @@ print(preset.name)
 The status of a preset is worked out from the board data, without running a solver.
 
 - `ready`: The preset builds, and its reference declares no gap.
-- `partial`: The preset builds. Its reference declares values that are known to differ, or that the models have no value for.
+- `partial`: The preset builds. Its reference has gaps, such as values that are known to differ or that the models have no value for.
 - `blocked`: The preset can't be built. `preset.blockers` says why: a part or carrier without a model, a feature the models lack, or board data that isn't entered yet.
 
 Building a blocked preset raises `BoardNotBuildable`, which carries the same list:

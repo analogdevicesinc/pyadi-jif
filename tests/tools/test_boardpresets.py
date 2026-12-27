@@ -18,6 +18,7 @@ from adijif.boards.types import ReferenceReport, ReportRow
 from adijif.tools.explorer.src.pages.helpers.boards import (
     draw_solution,
     escape_markdown,
+    path_reasons,
     report_table,
     verdict_summary,
 )
@@ -245,7 +246,10 @@ def test_partial_preset_lists_its_gaps(monkeypatch) -> None:
     reference = preset.reference
     link = reference.links[0].name
     path = f"{link}.lane_rate_hz"
-    gaps = {"waived": {path: "made up"}, "not_modelled": (f"{link}.jesd.K",)}
+    gaps = {
+        "waived": {path: "made up"},
+        "not_modelled": {f"{link}.jesd.K": "invented"},
+    }
     entry = dataclasses.replace(
         preset.entry, reference=dataclasses.replace(reference, **gaps)
     )
@@ -263,6 +267,14 @@ def test_partial_preset_lists_its_gaps(monkeypatch) -> None:
     assert "Known differences" in _subheaders(at)
     assert "Not modelled" in _subheaders(at)
     assert "made up" in _text(at)
+    assert f"- {link}.jesd.K" in _text(at)
+
+
+def test_path_reasons_shows_the_reason_when_there_is_one() -> None:
+    assert path_reasons({"rx.jesd.E": "no model has E"}) == [
+        "rx.jesd.E: no model has E"
+    ]
+    assert path_reasons(("rx.jesd.E", "clock")) == ["rx.jesd.E", "clock"]
 
 
 def test_report_table_formats_rates_and_counts() -> None:

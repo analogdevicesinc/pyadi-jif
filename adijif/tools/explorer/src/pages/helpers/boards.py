@@ -4,7 +4,7 @@ import logging
 import re
 from collections import Counter
 from fractions import Fraction
-from typing import Any, Optional
+from typing import Any, Iterable, Mapping, Optional, Union
 
 import pandas as pd
 
@@ -25,6 +25,20 @@ def escape_markdown(text: str) -> str:
         str: Markdown that renders as ``text``.
     """
     return _MARKDOWN.sub(r"\\\1", text)
+
+
+def path_reasons(items: Union[Mapping[str, str], Iterable[str]]) -> list[str]:
+    """Write the declared gaps of a reference as sentences.
+
+    Args:
+        items: Paths, with the reason of each when it is a mapping.
+
+    Returns:
+        list[str]: ``"<path>: <reason>"``, or the path alone.
+    """
+    if isinstance(items, Mapping):
+        return [f"{path}: {reason}" for path, reason in items.items()]
+    return list(items)
 
 
 def _format(value: Any, rate: bool) -> str:

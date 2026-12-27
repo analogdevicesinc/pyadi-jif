@@ -72,8 +72,8 @@ Rules for the values:
 If **pyadi-jif** can't reproduce something, say so in the data:
 
 - `waived` maps the path of a value that is known to differ to the reason.
-- `not_modelled` lists the paths that the models have no value for.
-- `blockers` of the entry holds sentences about what stops the whole entry, for a cause that the registry can't work out from the parts. Users read these sentences.
+- `not_modelled` maps the path of a value that the models don't have to the reason.
+- `blockers` of the entry holds sentences about what stops the whole entry, for a cause that the registry can't work out from the parts. Users read these sentences, so say what is missing, without issue numbers or notes to other developers.
 
 The first two make the preset `partial`, and the last one `blocked`. A test fails when a gap is declared that no longer exists.
 

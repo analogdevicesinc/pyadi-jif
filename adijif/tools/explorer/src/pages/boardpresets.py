@@ -10,14 +10,15 @@ from ..utils import Page, get_diagram_theme
 from .helpers.boards import (
     draw_solution,
     escape_markdown,
+    path_reasons,
     report_table,
     verdict_summary,
 )
 
 _STATUS_TEXT = {
     "ready": "the preset builds, and its reference declares no gap",
-    "partial": "the preset builds, and its reference declares values that"
-    " differ or that are not modelled",
+    "partial": "the preset builds, but not every value of its reference is"
+    " reproduced",
     "blocked": "adijif cannot build this preset yet",
 }
 
@@ -74,8 +75,9 @@ class BoardPresets(Page):
         "whether adijif can build it.\n\n"
         "- **ready**: the preset builds, and its reference declares no "
         "gap.\n"
-        "- **partial**: the preset builds, and the page lists the values "
-        "that are known to differ or that are not modelled.\n"
+        "- **partial**: the preset builds, but not every value of its "
+        "reference is reproduced. The page lists the values that are known "
+        "to differ or that are not modelled.\n"
         "- **blocked**: the preset does not build, and the page lists what "
         "is missing.\n\n"
         "The reference values come from device trees, HDL build parameters "
@@ -247,15 +249,10 @@ class BoardPresets(Page):
         )
         if reference.waived:
             self.section("Known differences")
-            st.markdown(
-                _bullets(
-                    f"{path}: {reason}"
-                    for path, reason in reference.waived.items()
-                )
-            )
+            st.markdown(_bullets(path_reasons(reference.waived)))
         if reference.not_modelled:
             self.section("Not modelled")
-            st.markdown(_bullets(reference.not_modelled))
+            st.markdown(_bullets(path_reasons(reference.not_modelled)))
         if reference.conflicts:
             with st.expander("Where the sources disagree"):
                 st.markdown(
