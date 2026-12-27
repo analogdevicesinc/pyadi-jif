@@ -166,6 +166,8 @@ These are the keys. `<link>` is the name of a link of the preset, such as `rx`:
 
 An unknown key is an error. Under `pin="reference"`, so is a value that contradicts a pin. The message names the pin.
 
+An override of `<link>.jesd` keeps the parameters that it doesn't name, except `HD`, which follows the new framing. Name `N` as well if you change `Np`, and `K` if the new mode has another one. `None` leaves `CS` or `HD` to the mode table.
+
 `build` returns a plain system, so you can also change its attributes yourself before you solve it.
 
 ## Explorer page and catalog
