@@ -9,7 +9,7 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, roles
-from adijif.boards.reference import chip_kind, iter_values
+from adijif.boards.reference import chip_kind, iter_values, stale
 from adijif.boards.types import (
     ClockNode,
     ConverterSlot,
@@ -1252,6 +1252,50 @@ def test_a_pinned_solve_without_a_solution_names_the_pins():
     )
     free = boards.build_preset(preset, pin="topology")
     assert free.board.pins == ()
+
+
+def test_a_waived_rate_is_not_pinned():
+    # A waiver says that the model makes another rate. Pinned to the rate
+    # of the board the solve would have no solution.
+    preset = synthetic.PRESETS["bench_trx_60khz"]
+    assert preset.status == "partial"
+    solution = boards.solve_preset(preset, pin="reference")
+    for role in ("rx.sysref", "tx.sysref"):
+        row = solution.report.row(f"outputs.DEV_SYSREF.{role}.rate_hz")
+        assert (row.expected, row.verdict) == (60e3, "waived")
+        assert row.actual != row.expected
+    assert stale(solution.report, preset.reference) == ()
+    pins = solution.system.board.pins
+    assert not any("SYSREF" in pin for pin in pins)
+    assert any("DEV_CLK: trx.device-clock" in pin for pin in pins)
+    with pytest.raises(boards.PinnedSolveFailed):
+        boards.solve_preset(synthetic.bench_trx_60khz())
+
+
+@pytest.mark.parametrize(
+    "declared, pinned",
+    [
+        ({"waived": "outputs.DEV_SYSREF.rx.sysref.rate_hz"}, {"tx.sysref"}),
+        ({"waived": "outputs.DEV_SYSREF.divider"}, {"rx.sysref", "tx.sysref"}),
+        ({"not_modelled": "outputs.DEV_SYSREF"}, set()),
+        ({"not_modelled": "outputs.DEV_SYSREF.rate_hz"}, set()),
+        ({"not_modelled": "outputs.DEV_SYSREF.tx.sysref"}, {"rx.sysref"}),
+        ({"not_modelled": "outputs.DEV"}, {"rx.sysref", "tx.sysref"}),
+    ],
+)
+def test_a_pin_follows_the_paths_of_the_report(declared, pinned):
+    ((field, path),) = declared.items()
+    reference = dataclasses.replace(
+        synthetic.BENCH_TRX_REFERENCE, **{field: {path: "a reason to read"}}
+    )
+    preset = synthetic.preset(synthetic.BENCH_TRX, "zc706", reference=reference)
+    system = boards.build_preset(preset)
+    found = {
+        role
+        for role in ("rx.sysref", "tx.sysref")
+        if any(f"DEV_SYSREF: {role} at" in pin for pin in system.board.pins)
+    }
+    assert found == pinned
 
 
 def test_counts_and_dividers_are_compared_exactly():

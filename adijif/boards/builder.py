@@ -30,7 +30,7 @@ from typing import Any, Mapping
 
 from adijif.boards import roles
 from adijif.boards.jesd_modes import JESD_KEYS, resolve_mode
-from adijif.boards.reference import TOLERANCE_HZ
+from adijif.boards.reference import TOLERANCE_HZ, is_not_modelled, is_waived
 from adijif.boards.types import (
     PINS,
     BoardContext,
@@ -574,7 +574,8 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> list[str]:
     A rate of the reference is pinned within
     :data:`adijif.boards.reference.TOLERANCE_HZ`, the tolerance of the
     comparison: a rate that a device tree rounds to whole hertz then has a
-    solution.
+    solution. A rate that is waived or ``not_modelled`` is one the model
+    makes otherwise or not at all, and is not pinned.
 
     Args:
         system: System with ``system.board`` attached.
@@ -598,7 +599,13 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> list[str]:
         # neither has one that is switched off
         if not output.rate_hz.asserted or not output.enabled:
             continue
+        base = f"outputs.{output.label}"
         for role in output.roles:
+            paths = (f"{base}.{role}.rate_hz", f"{base}.rate_hz")
+            if is_waived(reference, *paths) or is_not_modelled(
+                reference, *paths
+            ):
+                continue
             try:
                 key = roles.clock_key(role, system)
             except roles.RoleNotModelled:
@@ -613,7 +620,7 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> list[str]:
                 persistent=True,
             )
             pinned.append(
-                f"outputs.{output.label}: {role} at {_hertz(rate)} Hz"
+                f"{base}: {role} at {_hertz(rate)} Hz"
                 f" (clock {clocks.solution_name(key)})"
             )
     return pinned

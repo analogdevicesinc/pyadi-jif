@@ -289,6 +289,34 @@ def _under(path: str, item: str) -> bool:
     return path == item or path.startswith(item + ".")
 
 
+def is_not_modelled(reference: Reference, *paths: str) -> bool:
+    """Whether a value or its row is under a ``not_modelled`` item.
+
+    Args:
+        reference: Expected values of a preset.
+        paths: Row path and value path of the value.
+
+    Returns:
+        bool: True when an item is one of the paths or a prefix of one.
+    """
+    return any(
+        _under(path, item) for item in reference.not_modelled for path in paths
+    )
+
+
+def is_waived(reference: Reference, *paths: str) -> bool:
+    """Whether a value or its row is waived.
+
+    Args:
+        reference: Expected values of a preset.
+        paths: Row path and value path of the value.
+
+    Returns:
+        bool: True when a waiver names one of the paths.
+    """
+    return any(path in reference.waived for path in paths)
+
+
 def overridden_paths(overrides: Mapping[str, Any]) -> set[str]:
     """Row paths whose design input a set of overrides replaces.
 
@@ -366,14 +394,6 @@ class _Rows:
         self.overridden = overridden
         self.rows: list[ReportRow] = []
 
-    def _hidden(self, paths: tuple[str, ...]) -> bool:
-        """Whether a row or its value is under a ``not_modelled`` item."""
-        return any(
-            _under(path, item)
-            for item in self.reference.not_modelled
-            for path in paths
-        )
-
     def add(
         self,
         path: str,
@@ -405,7 +425,7 @@ class _Rows:
         paths = (path, value_path or path)
         if same is None:
             same = _equal(value, actual, rate)
-        if self._hidden(paths):
+        if is_not_modelled(self.reference, *paths):
             verdict = "not_modelled"
         elif not expected.asserted or not compare:
             verdict = "reported"
@@ -413,7 +433,7 @@ class _Rows:
             verdict = "match"
         elif path in self.overridden:
             verdict = "overridden"
-        elif any(item in self.reference.waived for item in paths):
+        elif is_waived(self.reference, *paths):
             verdict = "waived"
         elif tree and self.free:
             verdict = "differs"

@@ -786,10 +786,44 @@ BENCH_TRX_REFERENCE = Reference(
 )
 
 
+def bench_trx_60khz(**reference):
+    """The AD9528 bench at the SYSREF rate of the ADRV9371 trees.
+
+    ``adi,jesd204-max-sysref-frequency-hz = <78125>`` makes the driver
+    halve the 7.68 MHz of the links down to 60 kHz, K = 1024. The model
+    makes SYSREF with a channel divider of at most 256 and cannot go there.
+    """
+    (variant,) = BENCH_TRX.carriers["zc706"]
+    params = {**variant.sysref.params, "max_sysref_hz": 78125}
+    variant = dataclasses.replace(
+        variant, sysref=dataclasses.replace(variant.sysref, params=params)
+    )
+    spec = dataclasses.replace(BENCH_TRX, carriers={"zc706": (variant,)})
+    outputs = tuple(
+        dataclasses.replace(
+            output, rate_hz=val(60e3, "runtime"), divider=val(1024, "runtime")
+        )
+        if output.label in ("DEV_SYSREF", "FMC_SYSREF")
+        else output
+        for output in BENCH_TRX_REFERENCE.outputs
+    )
+    expected = dataclasses.replace(
+        BENCH_TRX_REFERENCE, outputs=outputs, **reference
+    )
+    return preset(spec, "zc706", reference=expected)
+
+
+SYSREF_60KHZ = {
+    "outputs.DEV_SYSREF.rate_hz": (
+        "the model has no SYSREF generator and its channel dividers end at 256"
+    )
+}
+
 PRESETS = {
     "bench_mxfe": bench_mxfe(reference=True),
     "bench_pll": bench_pll(),
     "bench_trx": preset(BENCH_TRX, "zc706", reference=BENCH_TRX_REFERENCE),
+    "bench_trx_60khz": bench_trx_60khz(waived=SYSREF_60KHZ),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
