@@ -308,10 +308,6 @@ class SystemPLL:
     def _get_sysref_clock_fpga(self, config: dict, requests: dict) -> dict:
         """Get the SYSREF of the FPGA, at the rate every link has.
 
-        The rates are held together within :data:`RATE_TOLERANCE`, not with
-        one equality per link: the output is one float expression, and CP
-        Optimizer can break one of two equalities on it.
-
         Args:
             config (dict): Clocks of the system by name.
             requests (dict): SYSREF the converter model asks for, by the
@@ -333,14 +329,33 @@ class SystemPLL:
             if _is_known(sysref) and _is_known(config[f"{name}_sysref"]):
                 # Two given rates, which say more than a failed solve
                 required = config[f"{name}_sysref"]
-            if self.solver == "gekko" or _is_known(sysref):
-                self.clock._connect_rates(sysref, required, output)
-                continue
-            above = 1 + RATE_TOLERANCE
-            self.clock._add_equation(
-                [sysref <= required * above, required <= sysref * above]
-            )
+            self._hold_rates_together(sysref, required, output)
         return config
+
+    def _hold_rates_together(
+        self,
+        sysref: Any,  # noqa: ANN401
+        required: Any,  # noqa: ANN401
+        output: str,
+    ) -> None:
+        """Tie one SYSREF to the rate of one more link.
+
+        They are held together within :data:`RATE_TOLERANCE`, not with one
+        equality per link: the SYSREF is one float expression, and CP
+        Optimizer can break one of two equalities on it.
+
+        Args:
+            sysref (Any): SYSREF of the output.
+            required (Any): SYSREF the converter model asks for.
+            output (str): Name of the output, for an error message.
+        """
+        if self.solver == "gekko" or _is_known(sysref):
+            self.clock._connect_rates(sysref, required, output)
+            return
+        above = 1 + RATE_TOLERANCE
+        self.clock._add_equation(
+            [sysref <= required * above, required <= sysref * above]
+        )
 
     def _get_sysref_clock(
         self, conv: convc, config: dict, clock_names: List[str]
@@ -398,9 +413,10 @@ class SystemPLL:
         if device._nested:
             names = device._nested
             # A SYSREF PLL has one rate for every output: the one the first
-            # link that takes SYSREF asks for
+            # link that takes SYSREF asks for. It has to suit the other
+            # links as well where their multiframe clock is another
             requests = [
-                clks[i + 1]
+                (clks[i + 1], getattr(device, name).multiframe_clock)
                 for i, name in enumerate(names)
                 if getattr(device, name)._takes_sysref
             ]
@@ -408,8 +424,14 @@ class SystemPLL:
                 if not getattr(device, name)._takes_sysref:
                     continue
                 found, sys_refs = self.__apply_ext_sysref_constraint(
-                    name, requests[0], config, sys_refs
+                    name, requests[0][0], config, sys_refs
                 )
+                both = (getattr(device, name).multiframe_clock, requests[0][1])
+                same = all(map(_is_known, both)) and both[0] == both[1]
+                if found and clks[i + 1] is not requests[0][0] and not same:
+                    self._hold_rates_together(
+                        config[f"{name}_sysref"], clks[i + 1], f"{name}_sysref"
+                    )
                 if not found:
                     self._require_sysref_of_the_chip(
                         name,

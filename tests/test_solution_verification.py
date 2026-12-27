@@ -308,6 +308,57 @@ def test_clock_chip_arithmetic_is_checked(clock_chip):
     assert violation.actual == good_rate
 
 
+def test_sysref_of_a_pll_is_checked_against_the_multiframe_clock():
+    # LMFC 31.25 MHz, and the ADF4030 makes it from 2.375 GHz
+    skip_solver("CPLEX")
+    sys = _daq2("hmc7044")
+    sys.add_pll_sysref("adf4030", sys.clock, sys.converter, sys.fpga)
+    cfg = sys.solve()
+    assert check_clock_chip_outputs(sys, cfg) == []
+
+    bad = copy.deepcopy(cfg)
+    out = bad["clock_ext_pll_sysref_adf4030"]["output_clocks"]["AD9680_sysref"]
+    out["rate"] = out["rate"] * 76 / 77
+    with pytest.raises(adijif.SolutionVerificationError) as excinfo:
+        sys.verify_solution(bad)
+    (violation,) = excinfo.value.violations
+    assert violation.clock == "AD9680_sysref"
+    assert "divides the multiframe clock" in violation.rule
+
+
+def _unequal_multiframes(rx, tx, clock="hmc7044"):
+    """AD9081 whose DAC has half the multiframe clock of its ADC."""
+    sys = adijif.system("ad9081", clock, "xilinx", 100e6, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("vcu118")
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    part = sys.converter
+    part.clocking_option = "integrated_pll"
+    part.adc.sample_clock = part.dac.sample_clock = 500e6
+    part.adc.datapath.cddc_decimations = [4] * 4
+    part.adc.datapath.fddc_decimations = [2] * 8
+    part.dac.datapath.cduc_interpolation = 12
+    part.dac.datapath.fduc_interpolation = 2
+    part.adc.set_quick_configuration_mode(rx, "jesd204b")
+    part.dac.set_quick_configuration_mode(tx, "jesd204b")
+    return sys
+
+
+@pytest.mark.parametrize("rx, tx", [("13.0", "12"), ("19.0", "18")])
+def test_a_sysref_pll_has_a_rate_for_every_link_of_a_part(rx, tx):
+    # The PLL took a fraction of the first multiframe clock, which was the
+    # double of the second one
+    skip_solver("CPLEX")
+    sys = _unequal_multiframes(rx, tx)
+    sys.add_pll_sysref("adf4030", sys.clock, sys.converter, sys.fpga)
+    slow, fast = sorted(link.multiframe_clock for link in sys._links())
+    assert fast == 2 * slow
+    cfg = sys.solve()
+    outputs = cfg["clock_ext_pll_sysref_adf4030"]["output_clocks"]
+    (rate,) = {out["rate"] for out in outputs.values()}
+    assert slow / rate == pytest.approx(round(slow / rate), rel=1e-9)
+    assert round(slow / rate) >= 1
+
+
 def test_fpga_reference_rule_follows_reported_out_clk_select():
     skip_solver("CPLEX")
     sys = _daq2()

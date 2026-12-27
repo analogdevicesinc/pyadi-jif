@@ -299,27 +299,27 @@ def _sysref_generator_violations(
     return violations
 
 
-def _multiframe_violations(
-    system: "systemc", config: Dict, outputs: Dict
-) -> List[Violation]:
+def _multiframe_violations(system: "systemc", config: Dict) -> List[Violation]:
     """Check that each SYSREF divides the multiframe clock of its link.
 
-    That holds whatever chip makes it, and with which of its dividers.
+    That holds whatever chip makes it, the clock chip or a SYSREF PLL, and
+    with which of its dividers. The counter in the FPGA has a check of its
+    own, :func:`check_fpga_sysref`.
 
     Args:
         system: Solved system.
         config: Configuration as returned by ``system.solve``.
-        outputs: Output clocks of the clock chip.
 
     Returns:
         List[Violation]: One entry per link whose LMFC (LEMC) is no whole
-        multiple of the SYSREF the clock chip makes for it.
+        multiple of the SYSREF an output of the solution has for it.
     """
     violations: List[Violation] = []
+    rates = output_clock_rates(config)
     for link in _link_names(system):
         name = f"{link}_sysref"
         lmfc = config.get(f"jesd_{link}", {}).get("multiframe_clock")
-        rate = outputs.get(name, {}).get("rate")
+        rate = rates.get(name)
         if not _is_number(lmfc) or not _is_number(rate) or rate <= 0:
             continue
         fraction = lmfc / max(1, round(lmfc / rate))
@@ -367,8 +367,9 @@ def check_clock_chip_outputs(
     reference and the PLL dividers in the same configuration. An output
     with the SYSREF of a generator (AD9528) has no channel divider and is
     held against the K divider of the generator. The SYSREF of a link has
-    to divide its multiframe clock, on every chip, and a SYSREF rate set on
-    the clock chip has to be there as well.
+    to divide its multiframe clock, whether a clock chip or a SYSREF PLL
+    makes it, and a SYSREF rate set on the clock chip has to be there as
+    well.
 
     Args:
         system: Solved system.
@@ -385,7 +386,7 @@ def check_clock_chip_outputs(
     outputs = cfg.get("output_clocks")
     if not isinstance(outputs, dict):
         return []
-    violations = _multiframe_violations(system, config, outputs)
+    violations = _multiframe_violations(system, config)
     source = _divider_source_rate(system.clock, cfg)
     if source is None:
         return violations
