@@ -569,9 +569,12 @@ class xilinx(xilinx_bf, xilinx_draw):
         - None (default): "device_clock" for a link whose
           ``device_clock_source`` is "fabric", "out_clk" for the others.
 
-        In the ADI HDL designs this is the ``link_clk`` argument of
-        ``ad_xcvrcon``: "out_clk" when it is left empty, as it is for the
-        ADRV9025, whose clock generators make the device clock only.
+        In an ADI HDL design, find what drives the net that ``ad_xcvrcon``
+        has as its ``link_clk`` argument. An ``rx_out_clk`` or
+        ``tx_out_clk`` of the transceivers (util_adxcvr) is "out_clk", as on
+        the AD9083, and so is an empty argument, as on the ADRV9025, whose
+        clock generators make the device clock only. The output of a clock
+        generator or of the clock chip is "device_clock".
 
         ``ref_clock_constraint`` is another rule and holds with either: it
         has to be "Unconstrained" for a reference that is not the link

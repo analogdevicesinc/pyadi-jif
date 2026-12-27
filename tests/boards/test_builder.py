@@ -1837,12 +1837,21 @@ def test_a_board_whose_link_clock_is_the_output_clock_has_no_such_freedom():
         boards.solve_preset(preset)
 
 
-@pytest.mark.parametrize("name", ["fmcomms8", "adrv9009", "adrv9025"])
-def test_where_the_links_of_the_transceiver_boards_get_their_clocks(name):
-    # fmcomms8_bd.tcl:207,219,259 gives ad_xcvrcon the clocks of the clock
-    # chip, adrv9009_bd.tcl:263 those of clock generators, both as the link
-    # clock. adrv9026_bd.tcl:317,326,338 gives it a device clock only.
-    variant = {"adrv9025": "nls"}.get(name, "default")
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("fmcomms8", "adrv9009", "adrv9025"),
+        *("adrv9371x", "ad9695_fmc", "ad9083_evb"),
+    ],
+)
+def test_where_the_links_of_the_boards_get_their_clocks(name):
+    # fmcomms8_bd.tcl:207,219,259 and ad9695_fmc_bd.tcl:114-115 give
+    # ad_xcvrcon the clocks of the clock chip, adrv9009_bd.tcl:263 and
+    # adrv9371x_bd.tcl:237-238,244-245,254-255 those of clock generators, all
+    # as the link clock. adrv9026_bd.tcl:317,326,338 gives it a device clock
+    # only. The link clock ad9083_evb_bd.tcl:112-114 gives it is the output
+    # clock of the transceivers.
+    variant = {"adrv9025": "nls", "adrv9371x": "adrv9371"}.get(name, "default")
     design = boards.get_preset(name, "zcu102", variant).design
     found = {
         link.name: (link.device_clock, link.link_clock) for link in design.links
@@ -1852,6 +1861,9 @@ def test_where_the_links_of_the_transceiver_boards_get_their_clocks(name):
             ("rx", "orx", "tx"), ("external", "device_clock")
         ),
         "adrv9009": dict.fromkeys(("rx", "orx", "tx"), ("fabric", None)),
+        "adrv9371x": dict.fromkeys(("rx", "orx", "tx"), ("fabric", None)),
+        "ad9695_fmc": {"rx": ("external", "device_clock")},
+        "ad9083_evb": {"rx": ("external", None)},
         "adrv9025": {
             "rx": ("fabric", "out_clk"),
             "orx": ("external", "out_clk"),

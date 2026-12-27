@@ -56,6 +56,7 @@ _AD9371 = "drivers/iio/adc/ad9371.c"
 _MYKONOS = "drivers/iio/adc/mykonos"
 _AD9528 = "drivers/iio/frequency/ad9528.c"
 _JESD_CORE = "drivers/jesd204/jesd204-core.c"
+_JESD_RX = "drivers/iio/jesd204/axi_jesd204_rx.c"
 _JESD_TX = "drivers/iio/jesd204/axi_jesd204_tx.c"
 _ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
 _CLKGEN = "drivers/clk/clk-axi-clkgen.c"
@@ -422,11 +423,7 @@ def _reference(
             clock(
                 "FMC_CLK",
                 1,
-                tuple(
-                    f"{name}.{kind}"
-                    for kind in ("fpga-ref", "fpga-link")
-                    for name in ("rx", "orx", "tx")
-                ),
+                ("rx.fpga-ref", "orx.fpga-ref", "tx.fpga-ref"),
                 66,
             ),
             sysref(
@@ -440,6 +437,24 @@ def _reference(
                 ("rx.sysref", "orx.sysref", "tx.sysref"),
             ),
             clock("DEV_CLK", 13, ("trx.device-clock",), 57),
+            *(
+                RefOut(
+                    f"axi_{node}_clkgen",
+                    None,
+                    (f"{name}.fpga-link",),
+                    Val(
+                        _LANE_HZ / 40,
+                        "runtime",
+                        cite=f"{core} (link clock, lane rate / 40)",
+                    ),
+                    chip="fpga",
+                )
+                for name, node, core in (
+                    ("rx", "rx", f"{_JESD_RX}:135-143,854-856"),
+                    ("orx", "rx_os", f"{_JESD_RX}:135-143,854-856"),
+                    ("tx", "tx", f"{_JESD_TX}:107-115,615-617"),
+                )
+            ),
         ),
         # The model requests no SYSREF for the FPGA
         board_only=("FMC_SYSREF",),

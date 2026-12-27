@@ -111,7 +111,9 @@ register(
 )
 
 # One output of the Synchrona is the transceiver reference and the device
-# clock: projects/ad9695_fmc/zcu102/system_top.v:106-120 at HDL 4840c81f2
+# clock: projects/ad9695_fmc/zcu102/system_top.v:106-120 at HDL 4840c81f2.
+# The device clock is the link clock as well: projects/ad9695_fmc/common/
+# ad9695_fmc_bd.tcl:114-115
 _AD9695 = Variant(
     "default",
     links=(
@@ -132,6 +134,7 @@ _AD9695 = Variant(
             datapath={"decimation": 1},
             xcvr_pll="XCVR_QPLL",
             out_clk="XCVR_REFCLK",
+            link_clock="device_clock",
         ),
     ),
     shared=(("rx.fpga-ref", "rx.fpga-link"),),

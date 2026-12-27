@@ -118,6 +118,7 @@ def check_the_clocks():
         outputs = {
             out.channel: (out.label, out.rate_hz.value, out.divider.value)
             for out in reference.outputs
+            if out.chip != "fpga"
         }
         # SYSREF: the multiframe rates 7.68 and 3.84 MHz have 3.84 MHz in
         # common. Halved six times that is 60 kHz, the first rate not above
@@ -138,15 +139,27 @@ def check_the_clocks():
 def check_what_each_clock_feeds():
     for boot_dir in _ENTRIES:
         reference = boards.from_kuiper(boot_dir).reference
-        roles = {out.channel: set(out.roles) for out in reference.outputs}
+        roles = {
+            out.channel: set(out.roles)
+            for out in reference.outputs
+            if out.chip != "fpga"
+        }
         links = ("rx", "orx", "tx")
         assert roles[13] == {"trx.device-clock"}
         assert roles[12] == {f"{name}.sysref" for name in links}
         assert roles[3] == {f"{name}.fpga-sysref" for name in links}
-        assert roles[1] == {
-            f"{name}.{kind}"
-            for name in links
-            for kind in ("fpga-ref", "fpga-link")
+        assert roles[1] == {f"{name}.fpga-ref" for name in links}
+        # A clock generator per link makes the device clock from it:
+        # adrv9371x_bd.tcl:237-239,244-246,254-256. 4.9152 Gbps / 40
+        made = {
+            out.label: (out.roles, out.rate_hz.value)
+            for out in reference.outputs
+            if out.chip == "fpga"
+        }
+        assert made == {
+            "axi_rx_clkgen": (("rx.fpga-link",), 122.88e6),
+            "axi_rx_os_clkgen": (("orx.fpga-link",), 122.88e6),
+            "axi_tx_clkgen": (("tx.fpga-link",), 122.88e6),
         }
 
 

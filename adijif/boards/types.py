@@ -368,8 +368,10 @@ class LinkSetup:
     when :attr:`out_clk` is ``"XCVR_REFCLK"`` or ``"XCVR_REFCLK_DIV2"``.
     ``"device_clock"`` is the source of the device clock. ``None`` is
     ``"device_clock"`` for a device clock from the ``"fabric"`` and
-    ``"out_clk"`` for any other. Wiring, as :attr:`device_clock`: it is the
-    ``link_clk`` argument of ``ad_xcvrcon`` in the HDL project."""
+    ``"out_clk"`` for any other. Wiring, as :attr:`device_clock`. In the HDL
+    project it is the driver of the net that ``ad_xcvrcon`` has as its
+    ``link_clk`` argument: ``"out_clk"`` without one, or for an
+    ``rx_out_clk`` or ``tx_out_clk`` of the transceivers."""
 
     mode_hint: Mapping[str, Any] = field(default_factory=dict)
     """Extra columns of the part's mode table that pick one mode when the

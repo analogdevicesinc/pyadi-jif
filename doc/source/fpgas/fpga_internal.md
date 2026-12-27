@@ -170,12 +170,18 @@ JESD204C on a GTH transceiver (GTHE3 and GTHE4, such as on the ZCU102) is differ
 
 A select also has to leave the **ref clock** between `ref_clock_min` and `ref_clock_max` of the transceiver. At 16.22 Gbps, for example, *XCVR_REFCLK_DIV2* on the ZCU102 would need 983.04 MHz, and a GTHE4 takes up to 820 MHz. Such a select is left out, and if no other is allowed the solve stops with an error that gives both rates.
 
-In an ADI HDL design, look at the `ad_xcvrcon` call of the link. If it's given a link clock, the source is *device_clock*. If the link clock is left empty, it's *out_clk*, also when a clock generator makes the device clock:
+In an ADI HDL design, look at the link clock in the `ad_xcvrcon` call of the link, and trace that net to what drives it:
+
+- If it's an `rx_out_clk` or `tx_out_clk` of the transceivers (`util_adxcvr`), the source is *out_clk*. The link clock of `ad9083_evb` has a name of its own and is such a clock.
+- If it's the output of a clock generator, or a port with a clock of the clock chip, the source is *device_clock*.
+- If the call has no link clock, the source is *out_clk*, also when a clock generator makes the device clock.
 
 | HDL project | Link clock | Device clock | Settings |
 | --- | --- | --- | --- |
-| `adrv9009` | clock generator | the same clock | `device_clock_source = "fabric"` |
-| `fmcomms8`, `adrv9009zu11eg` | clock chip | the same clock | `link_clock_source = "device_clock"` |
+| `adrv9009`, `adrv9371x` | clock generator | the same clock | `device_clock_source = "fabric"` |
+| `fmcomms8`, `adrv9009zu11eg`, `ad9695_fmc` | clock chip | the same clock | `link_clock_source = "device_clock"` |
+| `ad9083_evb` | transceiver | clock chip | the defaults |
+| `ad6676evb`, `fmcomms11` | transceiver | the same clock | `device_clock_source = "link_clock"` |
 | `adrv9026` | transceiver | clock generator | `device_clock_source = "fabric"`, `link_clock_source = "out_clk"` |
 
 **ref_clock_constraint** is a separate rule and holds with every source. Its default, *CORE_CLOCK*, still makes the **ref clock** the **link clock**, so a **ref clock** at another rate needs *Unconstrained*. This is the transmit link of the ADRV9009 on the ZCU102, with a **ref clock** of twice the **link clock**:

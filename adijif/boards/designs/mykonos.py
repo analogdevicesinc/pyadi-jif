@@ -10,10 +10,11 @@ observation receiver (``orx``) and the transmitter (``tx``). An AD9528 with
 a 122.88 MHz VCXO makes four clocks:
 
 - the device clock of the transceiver;
-- one clock for the FPGA. It is the reference of all transceivers, and
-  through a clock generator per link, which divides by one, the device
-  clock of every link. All lanes run at 4.9152 Gbps, so it equals the link
-  clock (lane rate / 40);
+- one clock for the FPGA. It is the reference of all transceivers and the
+  input of three clock generators, one per link. Each makes the link clock
+  and the device clock of its link (projects/adrv9371x/common/
+  adrv9371x_bd.tcl:237-239,244-246,254-256 at HDL 4840c81f2). All lanes run
+  at 4.9152 Gbps, so all of these have the same rate (lane rate / 40);
 - one SYSREF for the transceiver and one for the FPGA.
 
 The chip sends the samples of both receivers as 16 bits without control
@@ -57,14 +58,7 @@ _SYSREF = SysrefPolicy(
 
 _SHARED = (
     ("rx.sysref", "orx.sysref", "tx.sysref"),
-    (
-        "rx.fpga-ref",
-        "orx.fpga-ref",
-        "tx.fpga-ref",
-        "rx.fpga-link",
-        "orx.fpga-link",
-        "tx.fpga-link",
-    ),
+    ("rx.fpga-ref", "orx.fpga-ref", "tx.fpga-ref"),
 )
 
 
@@ -89,6 +83,7 @@ def _variant(name: str, part: str) -> Variant:
         "K": 32,
         "HD": 0,
         "out_clk": "XCVR_REFCLK",
+        "device_clock": "fabric",
     }
     return Variant(
         name,
