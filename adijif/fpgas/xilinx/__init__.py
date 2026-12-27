@@ -1,5 +1,6 @@
 """Xilinx FPGA clocking model."""
 
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from docplex.cp.modeler import if_then
@@ -56,6 +57,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     in the FPGA fabric ("fabric"). ``link_clock_source`` says whether the
     link clock is the output clock of the transceiver or comes from the
     source of the device clock.
+
+    ``sysref_period`` is the period of a SYSREF that the FPGA makes, in
+    cycles of the device clock, for the links whose ``sysref_source`` is
+    "fabric".
 
     The settings are read when a system builds its solver model. A system
     that is solved again after one of them changed builds the model again,
@@ -292,6 +297,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "qpll_clkout_rate": None,
         "device_clock_source": ["external"],
         "link_clock_source": None,
+        "sysref_period": 128,
     }
     """ Settings that take a {converter: value} dict in which a link may be
         left out, each with the value such a link gets: the one the setting
@@ -328,6 +334,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "out_clk_select",
         "device_clock_source",
         "link_clock_source",
+        "sysref_period",
         "device_clock_and_ref_clock_relation",
         "requires_separate_link_layer_out_clock",
         "request_device_clock",
@@ -429,6 +436,10 @@ class xilinx(xilinx_bf, xilinx_draw):
 
     _link_clock_source_options = ["out_clk", "device_clock"]
     _link_clock_source = None
+
+    makes_sysref = True
+    _sysref_period_max = 512
+    _sysref_period = 128
 
     configs = []  # type: ignore
     _transceiver_models = {}  # type: ignore
@@ -618,6 +629,90 @@ class xilinx(xilinx_bf, xilinx_draw):
                     + f"{self._link_clock_source_options} and None"
                 )
         self._link_clock_source = value
+
+    @property
+    def sysref_period(self) -> Union[int, Dict[conv, int]]:
+        """Get the period of a SYSREF made in the FPGA.
+
+        A link whose ``sysref_source`` is "fabric" gets SYSREF from a
+        counter that runs on the device clock of the link, the
+        ad_sysref_gen of the ADI HDL designs. The period is a number of
+        cycles of that clock, and a parameter of the design
+        (SYSREF_PERIOD): the solver does not choose it. The default, 128,
+        is that of the HDL. The counter has 8 bits for half a period, so
+        the period is even and at most 512.
+
+        SYSREF has to divide the LMFC or LEMC of the link, so the period
+        has to be a whole number of multiframes. A period that is not is
+        an error that names one that is.
+
+        The setting takes one number for every link, or a dict
+        {converter: number} like ``device_clock_source``. A link left out
+        of a dict has 128. No other link reads it.
+
+        Returns:
+            int, dict: Period in cycles of the device clock, in the form
+                it was set.
+        """
+        return self._sysref_period
+
+    @sysref_period.setter
+    def sysref_period(self, value: Union[int, Dict[conv, int]]) -> None:
+        """Set the period of a SYSREF made in the FPGA.
+
+        Args:
+            value (int, dict): Period in cycles of the device clock.
+
+        Raises:
+            ValueError: The counter cannot have the period.
+        """
+        given = value
+        if isinstance(value, dict):
+            self._check_converter_keys("sysref_period", value)
+            given = value = dict(value)
+        for item in given.values() if isinstance(given, dict) else [given]:
+            if (
+                isinstance(item, bool)
+                or not isinstance(item, int)
+                or item % 2
+                or not 2 <= item <= self._sysref_period_max
+            ):
+                raise ValueError(
+                    f"Invalid sysref_period {item!r}: the counter takes an "
+                    f"even number from 2 to {self._sysref_period_max}"
+                )
+        self._sysref_period = value
+
+    def _check_sysref_period(self, converter: conv) -> None:
+        """Check the SYSREF the FPGA makes against the multiframe of a link.
+
+        The framing says how many cycles of the device clock a multiframe
+        has, whatever the sample rate: a lane has F octets per frame, and
+        the transport layer takes a fixed number of them per cycle.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Raises:
+            ValueError: The period is no whole number of multiframes.
+        """
+        period = self._get_for_converter("sysref_period", converter)
+        octets, _, transport_width = self._get_data_path(converter)
+        cycles = Fraction(octets) * converter.K / Fraction(transport_width)
+        if (period / cycles).denominator == 1:
+            return
+        fits = cycles.numerator * (1 + cycles.numerator % 2)
+        advice = (
+            f"A multiple of {fits} up to {self._sysref_period_max} does"
+            if fits <= self._sysref_period_max
+            else f"No period up to {self._sysref_period_max} does"
+        )
+        raise ValueError(
+            f"sysref_period of {converter.name}: SYSREF has to divide the "
+            f"LMFC or LEMC, and {period} cycles of the device clock are "
+            f"{float(period / cycles):g} multiframes of {float(cycles):g} "
+            f"cycles. {advice}"
+        )
 
     def _get_link_clock_source(self, converter: conv) -> str:
         """Get the source of the link clock of one link.
@@ -1500,6 +1595,13 @@ class xilinx(xilinx_bf, xilinx_draw):
                 )[0]
             if from_device_clock:
                 pll_config["link_clock_source"] = "device_clock"
+            if converter.sysref_source == "fabric":
+                # No clock chip output has it
+                period = self._get_for_converter("sysref_period", converter)
+                device_clock = self._get_link_layer_output(converter)[0]
+                pll_config["sysref_source"] = "fabric"
+                pll_config["sysref_period"] = period
+                pll_config["sysref_rate"] = device_clock / period
             pll_config["transport_samples_per_clock"] = self._sps[
                 converter.name
             ]
@@ -1616,6 +1718,37 @@ class xilinx(xilinx_bf, xilinx_draw):
             "L": int(chips * converter.L),
         }
 
+    def _get_data_path(self, converter: conv) -> Tuple[float, int, float]:
+        """Get the octets per lane each layer of an FPGA link works on.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            Tuple: Octets of a lane per frame (F), per cycle of the link
+                clock and per cycle of the device clock.
+
+        Raises:
+            Exception: Invalid JESD class.
+        """
+        size = self._get_link_size(converter)
+        if converter.jesd_class == "jesd204b":
+            data_path_width = 4  # Bytes
+        elif converter.jesd_class == "jesd204c":
+            data_path_width = 8  # Bytes
+        else:
+            raise Exception("Invalid JESD class")
+
+        # From https://github.com/analogdevicesinc/hdl/blob/807916e03713ea56d8c869c792fd0491a5313e1c/library/jesd204/scripts/jesd204.tcl#L426 # noqa: B950
+        F = size["M"] * converter.S * converter.Np / (8 * size["L"])
+        if F in [3, 6, 12, 24]:
+            tpl_data_path_width = F
+            while tpl_data_path_width < data_path_width:
+                tpl_data_path_width = tpl_data_path_width * 2
+        else:
+            tpl_data_path_width = max(F, data_path_width)
+        return F, data_path_width, tpl_data_path_width
+
     def _get_link_layer_output(self, converter: conv) -> Tuple[Any, Any, bool]:
         """Work out the clock at the output of the link layer of one link.
 
@@ -1630,29 +1763,11 @@ class xilinx(xilinx_bf, xilinx_draw):
             Tuple: Rate of the device clock, samples per device clock, both
                 a solver expression when the sample clock is one, and
                 whether the gearbox is used.
-
-        Raises:
-            Exception: Invalid JESD class.
         """
         size = self._get_link_size(converter)
-        L, M, S, Np = size["L"], size["M"], converter.S, converter.Np
-        if converter.jesd_class == "jesd204b":
-            link_layer_div = 40
-            data_path_width = 4  # Bytes
-        elif converter.jesd_class == "jesd204c":
-            link_layer_div = 66
-            data_path_width = 8  # Bytes
-        else:
-            raise Exception("Invalid JESD class")
-
-        # From https://github.com/analogdevicesinc/hdl/blob/807916e03713ea56d8c869c792fd0491a5313e1c/library/jesd204/scripts/jesd204.tcl#L426 # noqa: B950
-        F = M * S * Np / (8 * L)
-        if F in [3, 6, 12, 24]:
-            tpl_data_path_width = F
-            while tpl_data_path_width < data_path_width:
-                tpl_data_path_width = tpl_data_path_width * 2
-        else:
-            tpl_data_path_width = max(F, data_path_width)
+        L, M, Np = size["L"], size["M"], converter.Np
+        _, data_path_width, tpl_data_path_width = self._get_data_path(converter)
+        link_layer_div = 40 if converter.jesd_class == "jesd204b" else 66
 
         if data_path_width == tpl_data_path_width:
             sps = L * 8 * data_path_width / (M * Np)
@@ -2045,6 +2160,8 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._sps[converter.name] = sps
         self._use_gearbox[converter.name] = use_gearbox
         self._link_sizes[converter.name] = self._get_link_size(converter)
+        if converter.sysref_source == "fabric":
+            self._check_sysref_period(converter)
 
         sources = self._get_for_converter("device_clock_source", converter)
         if self._get_link_clock_source(converter) == "device_clock":

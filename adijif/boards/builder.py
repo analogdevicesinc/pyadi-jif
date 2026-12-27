@@ -749,6 +749,8 @@ def _configure_link(
         _assign(obj, "HD", hd, f"{link.name}.jesd.HD")
     if link.subclass == 0:
         obj.sysref_source = "none"
+    elif link.sysref_period is not None:
+        obj.sysref_source = "fabric"
     return same_framing
 
 
@@ -1188,6 +1190,15 @@ def build_preset(
         sources = {link.name: getattr(link, key) for link in design.links}
         if set(sources.values()) != {default}:
             _select_per_link(system, bindings, attr, key, sources)
+    periods = {
+        link.name: link.sysref_period
+        for link in design.links
+        if link.sysref_period is not None
+    }
+    if periods:
+        _select_per_link(
+            system, bindings, "sysref_period", "sysref_period", periods
+        )
     for deviation in design.deviations:
         if _is_jesd_key(deviation.key):
             continue

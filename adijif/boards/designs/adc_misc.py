@@ -182,6 +182,8 @@ _AD6676 = Variant(
             # 4840c81f2, arch/arm/boot/dts/xilinx/
             # zynq-zc706-adv7511-ad6676-fmc.dts:113 at Linux 4b2e305bc496)
             device_clock="link_clock",
+            # The ad_sysref_gen of projects/ad6676evb/zc706/system_top.v:172
+            sysref_period=128,
         ),
     ),
     shared=(("adc.device-clock", "rx.fpga-ref"),),

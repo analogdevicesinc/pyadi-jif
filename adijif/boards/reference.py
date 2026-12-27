@@ -335,8 +335,8 @@ def _is_generated(preset: Preset, output: RefOut) -> bool:
     )
 
 
-def _device_clocks_made(preset: Preset, output: RefOut) -> dict[str, str]:
-    """Device clocks an output of the FPGA is.
+def _clocks_made(preset: Preset, output: RefOut) -> dict[str, str]:
+    """Device clocks and SYSREFs an output of the FPGA is.
 
     Args:
         preset: The preset.
@@ -344,12 +344,15 @@ def _device_clocks_made(preset: Preset, output: RefOut) -> dict[str, str]:
 
     Returns:
         dict[str, str]: Name of the link by role, for the roles of the
-        output that are device clocks made in the FPGA. Empty for an output
-        of another chip.
+        output that are clocks the design makes in the FPGA. Empty for an
+        output of another chip.
     """
     if output.chip != FPGA_CHIP:
         return {}
-    made = roles.device_clocks_in_the_fpga(preset)
+    made = {
+        **roles.device_clocks_in_the_fpga(preset),
+        **roles.sysrefs_in_the_fpga(preset),
+    }
     return {role: made[role] for role in output.roles if role in made}
 
 
@@ -378,7 +381,10 @@ def incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
             who = "the FPGA" if kind == "fpga" else repr(output.chip)
             why = f"{who} makes it, which adijif solves no clock of"
             names = ("rate_hz", "divider", "parent")
-            if _device_clocks_made(preset, output):
+            made = _clocks_made(preset, output)
+            if made and set(made) <= set(roles.sysrefs_in_the_fpga(preset)):
+                continue
+            if made:
                 why = (
                     "adijif has the rate of a device clock, not how it is made"
                 )
@@ -569,7 +575,7 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
     for output in reference.outputs:
         if not any(
             roles.is_modelled(role, preset) for role in output.roles
-        ) and not _device_clocks_made(preset, output):
+        ) and not _clocks_made(preset, output):
             continue
         found.append(f"outputs.{output.label}.rate_hz")
         try:
@@ -996,7 +1002,10 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
         fpga = config.get(f"fpga_{binding.prefix}", {})
         for key, expected in ref.jesd.items():
             if key == "subclass":
-                sysref = f"{binding.prefix}_sysref" in board.clocks
+                sysref = (
+                    f"{binding.prefix}_sysref" in board.clocks
+                    or "sysref_rate" in fpga
+                )
                 actual, agrees = (1 if sysref else 0), "design"
             else:
                 actual, agrees = _jesd_value(key, binding, jesd)
@@ -1110,7 +1119,8 @@ def _generated_by_rule(
     """
     board = system.board
     if any(
-        binding.link.sysref_source != "none" for binding in board.links.values()
+        binding.link.sysref_source == "clock"
+        for binding in board.links.values()
     ):
         return None
     clock = system.clock
@@ -1154,6 +1164,9 @@ def _rule_rows(
             rate, divider = _generated_by_rule(system, section) or (None, None)
         if rate is not None and divider is not None:
             source = rate * divider
+    elif "sysref_rate" in section:
+        # A counter in the FPGA. What it divides is the device clock
+        source = section["sysref_rate"] * section["sysref_period"]
     elif not isinstance(output.parent, Val) and (
         f"{base}.rate_hz" not in rows.incomparable
     ):
@@ -1255,7 +1268,7 @@ def _output_rows(
                 same=listed,
             )
         generated = _is_generated(preset, output)
-        in_the_fpga = _device_clocks_made(preset, output)
+        in_the_fpga = _clocks_made(preset, output)
         for role in output.roles:
             path = f"{base}.{role}"
             if role in in_the_fpga:
@@ -1263,14 +1276,32 @@ def _output_rows(
                 # has its rate and nothing of what makes it
                 served = True
                 link = system.board.links[in_the_fpga[role]]
+                made_there = config[f"fpga_{link.prefix}"]
+                sysref = role.endswith("sysref")
                 rows.add(
                     f"{path}.rate_hz",
                     output.rate_hz,
-                    config[f"fpga_{link.prefix}"].get("device_clock_rate"),
+                    made_there.get(
+                        "sysref_rate" if sysref else "device_clock_rate"
+                    ),
                     tree=True,
                     value_path=f"{base}.rate_hz",
                     rate=True,
                 )
+                if sysref:
+                    # The design states the period, and the model repeats it
+                    if output.divider is not None:
+                        rows.add(
+                            f"{path}.divider",
+                            output.divider,
+                            made_there.get("sysref_period"),
+                            tree=True,
+                            agrees="design",
+                            value_path=f"{base}.divider",
+                            rate=False,
+                        )
+                    section = made_there
+                    continue
                 if output.divider is not None:
                     rows.add(f"{base}.divider", output.divider, None)
                 continue

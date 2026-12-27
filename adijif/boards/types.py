@@ -381,6 +381,13 @@ class LinkSetup:
     ``link_clk`` argument: ``"out_clk"`` without one, or for an
     ``rx_out_clk`` or ``tx_out_clk`` of the transceivers."""
 
+    sysref_period: int | None = None
+    """For a link whose SYSREF the FPGA makes: the period in cycles of the
+    device clock, ``fpga.sysref_period``. In the HDL project it is the
+    ``SYSREF_PERIOD`` of the ``ad_sysref_gen``, 128 unless the project sets
+    it. The clock chip is then not asked for a SYSREF. ``None`` for one that
+    comes from the clock chip or a PLL. Wiring, as :attr:`device_clock`."""
+
     mode_hint: Mapping[str, Any] = field(default_factory=dict)
     """Extra columns of the part's mode table that pick one mode when the
     JESD parameters match more than one. Ex: ``{"DualLink": False}``."""
@@ -391,7 +398,8 @@ class LinkSetup:
         """Check the names and freeze the mapping fields.
 
         Raises:
-            ValueError: Unknown JESD class or source of a clock.
+            ValueError: Unknown JESD class or source of a clock, or a
+                SYSREF for a link of subclass 0.
         """
         if self.jesd_class not in JESD_ENCODINGS:
             raise ValueError(
@@ -407,6 +415,11 @@ class LinkSetup:
             raise ValueError(
                 f"Link {self.name!r}: unknown link clock"
                 f" {self.link_clock!r}. Choices: {', '.join(LINK_CLOCKS)}"
+            )
+        if self.sysref_period is not None and self.subclass == 0:
+            raise ValueError(
+                f"Link {self.name!r} is subclass 0 and takes no SYSREF, so"
+                " it has no sysref_period"
             )
         _freeze_fields(self)
 
@@ -654,6 +667,9 @@ class RefOut:
     it, or the preset is ``partial``; its rate is compared with
     the one the solution has for the link, and its divider and parent, which
     adijif does not have, are given with the source ``derived`` or left out.
+    It is also ``<link>.sysref`` and ``<link>.fpga-sysref`` of a link with a
+    :attr:`LinkSetup.sysref_period`. The divider of that output is the
+    period and its parent the device clock, and both are compared.
     Any other output of another chip (a fixed source that is only named, a
     converter, the FPGA) can state the role it serves on the board; adijif
     cannot reproduce it. Such a preset is blocked, unless the reference
@@ -1048,8 +1064,8 @@ class ReportRow:
     - ``design``: equal to what the design sets and the model only
       repeats (the subclass, a JESD parameter the mode table of the part
       has no column for, often K, N and CS, the output clock select of
-      a transceiver whose output clock is unused, and the rate of a clock
-      from outside the board);
+      a transceiver whose output clock is unused, the rate of a clock from
+      outside the board, and the period of a SYSREF made in the FPGA);
     - ``reported``: derived in the reference, shown and not compared;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;

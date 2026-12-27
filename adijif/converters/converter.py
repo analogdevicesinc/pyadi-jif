@@ -439,7 +439,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             raise Exception("clocking_option not available for device")
         self._clocking_option = value
 
-    sysref_source_available = ("clock", "none")
+    sysref_source_available = ("clock", "fabric", "none")
     """Values :attr:`sysref_source` takes."""
 
     _sysref_source = "clock"
@@ -451,6 +451,10 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         ``"clock"``, the default, is a JESD204 subclass 1 link: SYSREF
         comes from the clock chip, or from the SYSREF PLL the converter is
         attached to, at a rate that divides the LMFC or LEMC of the link.
+        ``"fabric"`` is a subclass 1 link whose SYSREF the FPGA makes, with
+        a counter on the device clock of the link
+        (``fpga.sysref_period``). The clock chip is not asked for it, and
+        the FPGA configuration of the link has its rate.
         ``"none"`` is a subclass 0 link: it asks for no SYSREF, so there
         is no ``<link>_sysref`` clock and no rule on its rate.
 
@@ -458,7 +462,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         one setting per link: ``converter.adc.sysref_source``.
 
         Returns:
-            str: ``"clock"`` or ``"none"``.
+            str: ``"clock"``, ``"fabric"`` or ``"none"``.
         """
         self._check_is_a_link("sysref_source")
         return self._sysref_source
@@ -468,7 +472,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """Set where the link gets its SYSREF from.
 
         Args:
-            value (str): ``"clock"`` or ``"none"``.
+            value (str): ``"clock"``, ``"fabric"`` or ``"none"``.
 
         Raises:
             ValueError: Any other value.
@@ -484,8 +488,8 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
 
     @property
     def _takes_sysref(self) -> bool:
-        """Whether this link asks for a SYSREF clock."""
-        return self.sysref_source != "none"
+        """Whether this link asks the clock chip or a PLL for SYSREF."""
+        return self.sysref_source == "clock"
 
     _instances = 1
 
@@ -646,7 +650,8 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
     ) -> None:
         """Connect SYSREF to the framer or deframer of the converter.
 
-        Draws nothing for a link that takes no SYSREF.
+        Draws nothing for a link that takes no SYSREF, or takes it from
+        the FPGA, whose drawing connects it.
 
         Args:
             clocks (Dict): Clocking configuration, rates by clock name.

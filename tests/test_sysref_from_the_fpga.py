@@ -1,0 +1,290 @@
+"""SYSREF that a counter in the FPGA makes.
+
+``sysref_source`` ``"fabric"`` of a link. The counter is the ad_sysref_gen of
+the ADI HDL designs: it runs on the device clock of the link and its period
+is ``fpga.sysref_period`` cycles. SYSREF has to divide the LMFC, which is
+sample rate / (S * K).
+"""
+
+import copy
+from types import SimpleNamespace
+
+import pytest
+
+import adijif
+from adijif.sys.verification import SolutionVerificationError, check_fpga_sysref
+from adijif.utils import find_extreme_rate
+
+from .common import skip_solver
+
+
+def ad9680(source="fabric", period=None, solver="CPLEX"):
+    """AD9680, M2 L4 F1 S1 K32 at 1 GSPS.
+
+    LMFC 1 GHz / 32 = 31.25 MHz. The device clock has 4 samples per cycle,
+    250 MHz, and a multiframe 8 cycles.
+    """
+    skip_solver(solver)
+    system = adijif.system("ad9680", "hmc7044", "xilinx", 125e6, solver=solver)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.converter.sample_clock = 1e9
+    system.converter.set_quick_configuration_mode(str(0x88))
+    system.converter.sysref_source = source
+    if period is not None:
+        system.fpga.sysref_period = period
+    return system
+
+
+def adrv9009(**sources):
+    """ADRV9009 at 122.88 MSPS with M4 F8 on RX, 245.76 MSPS on TX."""
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9009", "ad9528", "xilinx", 122.88e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    for link, source in sources.items():
+        getattr(system.converter, link).sysref_source = source
+    return system
+
+
+def outputs(config):
+    return config["clock"]["output_clocks"]
+
+
+# -- the setting ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("period", [0, -2, 3, 127, 514, 128.0, True, "128"])
+def test_a_period_the_counter_cannot_have(period):
+    # ad_sysref_gen.v: half a period less one in 8 bits
+    system = ad9680()
+    with pytest.raises(ValueError, match="even number from 2 to 512"):
+        system.fpga.sysref_period = period
+    with pytest.raises(ValueError, match="even number from 2 to 512"):
+        system.fpga.sysref_period = {system.converter: period}
+    assert system.fpga.sysref_period == 128
+
+
+# -- one link ---------------------------------------------------------------
+
+
+def test_the_clock_chip_makes_no_sysref():
+    config = ad9680().solve()
+    assert set(outputs(config)) == {
+        "AD9680_ref_clk",
+        "zcu102_AD9680_ref_clk",
+        "zcu102_AD9680_device_clk",
+    }
+    fpga = config["fpga_AD9680"]
+    # 250 MHz / 128, which is the LMFC over 16
+    assert fpga["sysref_rate"] == 250e6 / 128 == 31.25e6 / 16
+    assert (fpga["sysref_source"], fpga["sysref_period"]) == ("fabric", 128)
+
+
+@pytest.mark.parametrize("source", ["clock", "none"])
+def test_no_other_link_reports_it(source):
+    config = ad9680(source, period=6).solve()
+    assert not [key for key in config["fpga_AD9680"] if "sysref" in key]
+
+
+def test_the_period_is_that_of_the_design():
+    config = ad9680(period=320).solve()
+    assert config["fpga_AD9680"]["sysref_rate"] == 781_250
+
+
+def test_a_device_clock_made_in_the_fpga_runs_the_counter():
+    system = ad9680()
+    system.fpga.device_clock_source = "link_clock"
+    config = system.solve()
+    assert set(outputs(config)) == {"AD9680_ref_clk", "zcu102_AD9680_ref_clk"}
+    fpga = config["fpga_AD9680"]
+    assert (fpga["device_clock_rate"], fpga["sysref_rate"]) == (
+        250e6,
+        250e6 / 128,
+    )
+
+
+def test_a_period_that_is_no_whole_number_of_multiframes():
+    system = ad9680(period=100)
+    with pytest.raises(ValueError) as error:
+        system.solve()
+    text = str(error.value)
+    assert "100 cycles of the device clock are 12.5 multiframes of 8" in text
+    assert "A multiple of 8 up to 512 does" in text
+    system.fpga.sysref_period = 104
+    # 250 MHz / 104
+    rate = system.solve()["fpga_AD9680"]["sysref_rate"]
+    assert rate == pytest.approx(31.25e6 / 13)
+
+
+def test_the_cycles_of_a_multiframe_behind_a_gearbox():
+    # ADRV9009 RX, M4 L1 F8 K32: 256 octets, eight per cycle
+    system = adrv9009(adc="fabric")
+    rx = system.converter.adc
+    (mode,) = [
+        mode
+        for mode, row in rx.quick_configuration_modes["jesd204b"].items()
+        if (row["M"], row["L"], row["F"], row["S"], row["Np"])
+        == (4, 1, 8, 1, 16)
+    ]
+    rx.set_quick_configuration_mode(mode, "jesd204b")
+    system.fpga.sysref_period = 16
+    with pytest.raises(ValueError, match="0.5 multiframes of 32 cycles"):
+        system.solve()
+
+
+def test_a_search_for_the_sample_rate_checks_the_period():
+    # The sample clock is a variable there, the framing is not
+    skip_solver("CPLEX")
+    fpga, adc = adijif.xilinx(), adijif.ad9680()
+    fpga.setup_by_dev_kit_name("zc706")
+    adc.sysref_source = "fabric"
+
+    def search():
+        clock = adijif.hmc7044()
+        return find_extreme_rate(
+            adc, fpga=fpga, clock=clock, vcxo=125e6, mode="136"
+        )
+
+    best = search()
+    # 4 samples per cycle of the device clock
+    rate = best["fpga_config"]["fpga_AD9680"]["sysref_rate"]
+    assert rate == pytest.approx(best["sample_clock"] / 4 / 128)
+    fpga.sysref_period = 12
+    with pytest.raises(ValueError, match="1.5 multiframes of 8 cycles"):
+        search()
+
+
+def test_no_period_reaches_a_long_multiframe():
+    # A multiframe of 1023 samples has 1023 / 4 cycles, so an even number
+    # of cycles that is whole multiframes is a multiple of 2046
+    system = ad9680()
+    with pytest.raises(ValueError, match="No period up to 512 does"):
+        system.fpga._check_sysref_period(
+            SimpleNamespace(
+                **{"M": 2, "L": 4, "S": 1, "Np": 16, "K": 1023},
+                jesd_class="jesd204b",
+                instances=1,
+                name="x",
+            )
+        )
+
+
+# -- parts with several links -----------------------------------------------
+
+
+def test_one_link_of_a_transceiver():
+    system = adrv9009(adc="fabric")
+    config = system.solve()
+    assert [name for name in outputs(config) if "sysref" in name] == [
+        "dac_sysref"
+    ]
+    fpga = config["fpga_adc"]
+    device = outputs(config)["zcu102_adc_device_clk"]["rate"]
+    assert fpga["sysref_rate"] == device / 128
+    lmfc = config["jesd_adc"]["multiframe_clock"]
+    assert (lmfc / fpga["sysref_rate"]) % 1 == 0
+    assert "sysref_rate" not in config["fpga_dac"]
+
+
+def test_a_period_per_link():
+    system = adrv9009(adc="fabric", dac="fabric")
+    system.fpga.sysref_period = {system.converter.dac: 256}
+    config = system.solve()
+    assert config["fpga_adc"]["sysref_period"] == 128
+    assert config["fpga_dac"]["sysref_period"] == 256
+    # The generator of the AD9528 has nothing to make
+    assert "k" not in config["clock"]
+
+
+def test_a_period_for_no_link_of_the_system():
+    system = ad9680()
+    system.fpga.sysref_period = {adijif.ad9144(): 128}
+    with pytest.raises(ValueError, match="sysref_period"):
+        system.solve()
+
+
+# -- what cannot make it ----------------------------------------------------
+
+
+def test_the_fpga_has_to_be_in_the_solve():
+    system = ad9680()
+    system.enable_fpga_clocks = False
+    with pytest.raises(ValueError, match="enable_fpga_clocks is off"):
+        system.solve()
+
+
+def test_an_fpga_class_without_sysref(monkeypatch):
+    system = ad9680()
+    monkeypatch.setattr(type(system.fpga), "makes_sysref", False)
+    with pytest.raises(ValueError, match="'fabric' for AD9680.*makes none"):
+        system.solve()
+
+
+def test_a_sysref_pll_with_nothing_to_make():
+    system = adrv9009(adc="fabric", dac="none")
+    system.add_pll_sysref("adf4030", 122.88e6, system.converter, system.fpga)
+    with pytest.raises(ValueError, match="'fabric' for adc and 'none' for dac"):
+        system.solve()
+
+
+# -- after a solve ----------------------------------------------------------
+
+
+def test_a_changed_period_or_source_builds_the_model_again():
+    system = ad9680()
+    system.solve()
+    model = system.model
+    system.fpga.sysref_period = 256
+    with pytest.raises(RuntimeError, match="sysref_period"):
+        system.do_solve()
+    config = system.solve()
+    assert system.model is not model
+    assert config["fpga_AD9680"]["sysref_rate"] == 250e6 / 256
+    system.converter.sysref_source = "clock"
+    config = system.solve()
+    assert "AD9680_sysref" in outputs(config)
+    assert "sysref_rate" not in config["fpga_AD9680"]
+
+
+def test_the_check_after_the_solve():
+    system = ad9680()
+    config = system.solve()
+    assert check_fpga_sysref(system, config) == []
+    wrong = copy.deepcopy(config)
+    wrong["fpga_AD9680"]["sysref_rate"] = 2e6
+    first, second = check_fpga_sysref(system, wrong)
+    assert (first.expected, first.actual) == (250e6 / 128, 2e6)
+    # The nearest divisor of the LMFC: 31.25 MHz / 16
+    assert second.expected == 31.25e6 / 16
+    del wrong["fpga_AD9680"]["sysref_rate"]
+    (missing,) = check_fpga_sysref(system, wrong)
+    assert (missing.expected, missing.actual) == (250e6 / 128, 0)
+    with pytest.raises(SolutionVerificationError, match="SYSREF of AD9680"):
+        system.verify_solution(wrong)
+
+
+# -- consumers --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("device_clock", ["external", "link_clock", "fabric"])
+def test_the_drawing_shows_where_sysref_comes_from(device_clock):
+    system = ad9680()
+    system.fpga.device_clock_source = device_clock
+    config = system.solve()
+    drawing = system.draw(config)
+    assert "SYSREF-Generator" in drawing
+    system.converter.sysref_source = "clock"
+    assert "SYSREF-Generator" not in system.draw(system.solve())
+
+
+def test_the_contract_has_it_with_the_link():
+    system = ad9680()
+    solution = system.solve()
+    contract = system.export_config(format="adi.jif-dt", solution=solution)
+    assert not [
+        clock
+        for clock in contract.clock_requirements
+        if clock.role == "converter-sysref"
+    ]
+    (link,) = contract.jesd_links
+    assert link.fpga_config["sysref_rate"] == 250e6 / 128

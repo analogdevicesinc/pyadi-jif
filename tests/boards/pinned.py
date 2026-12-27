@@ -63,6 +63,11 @@ def required_spot_checks(preset, system):
                 prefix = system.board.links[made].prefix
                 found[role] = (f"fpga_{prefix}.device_clock_rate",)
                 continue
+            made = roles.sysrefs_in_the_fpga(preset).get(role)
+            if made is not None:
+                prefix = system.board.links[made].prefix
+                found[role] = (f"fpga_{prefix}.sysref_rate",)
+                continue
             key = roles.clock_key(served[0], system)
             name = system.board.clocks.solution_name(key)
             section = sections.get(output.chip, "clock")

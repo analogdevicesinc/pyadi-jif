@@ -2,6 +2,7 @@
 
 ``sysref_source`` of a link is ``"clock"``, SYSREF of the clock chip or of
 the SYSREF PLL that is attached, or ``"none"``, a JESD204 subclass 0 link.
+``"fabric"``, SYSREF made in the FPGA, is in test_sysref_from_the_fpga.py.
 SYSREF has to divide the LMFC, which is sample rate / (S * K).
 """
 
@@ -53,13 +54,13 @@ def sysrefs(config):
 def test_a_link_takes_sysref_from_the_clock_chip_by_default():
     assert adijif.ad9680().sysref_source == "clock"
     assert adijif.ad9081().adc.sysref_source == "clock"
-    assert converter.sysref_source_available == ("clock", "none")
+    assert converter.sysref_source_available == ("clock", "fabric", "none")
 
 
 @pytest.mark.parametrize("value", ["fpga", "NONE", None, 0, True])
 def test_an_unknown_source_is_refused_with_the_choices(value):
     part = adijif.ad9680()
-    with pytest.raises(ValueError, match="one of 'clock', 'none', got"):
+    with pytest.raises(ValueError, match="'clock', 'fabric', 'none', got"):
         part.sysref_source = value
     assert part.sysref_source == "clock"
 

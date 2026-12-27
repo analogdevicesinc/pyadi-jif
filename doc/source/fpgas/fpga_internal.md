@@ -55,6 +55,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
     - *ref_clock*: Use **ref clock** which drives the **PHY** layer
     - *fabric*: Use a clock generator (MMCM) in the FPGA
 - **link_clock_source**: Control the source of the **link clock**, for every link or per link. See [Link Clock Source](#link-clock-source)
+- **sysref_period**: Period of a SYSREF that the FPGA makes, in cycles of the **device clock**. See [SYSREF made in the FPGA](#sysref-period)
 
 By default **adijif** will try to determine valid PLL settings and necessary muxing settings to meet the **link clock** and **ref clock** requirements. The **device clock source** can also be automatically be determined by the solver.
 
@@ -205,6 +206,31 @@ cfg = sys.solve({"ADRV9009_TX_fpga_ref_clk": 245.76e6})
 print("link clock  ", cfg["jesd_ADRV9009_TX"]["bit_clock"] / 40)
 print("device clock", cfg["fpga_ADRV9009_TX"]["device_clock_rate"])
 print("ref clock   ", cfg["clock"]["output_clocks"]["zcu102_ADRV9009_TX_ref_clk"]["rate"])
+```
+
+(sysref-period)=
+### SYSREF made in the FPGA
+
+A board without a clock chip that makes SYSREF can have a counter for it in the FPGA. The ADI HDL has `ad_sysref_gen` for this, and `ad6676evb` uses it. Set [`sysref_source`](#converters-sysref-source) of the link to `"fabric"`. The counter runs on the **device clock** of the link, whatever the source of that clock, and drives the converter and the link layer.
+
+`sysref_period` is the period in cycles of that clock. It's a parameter of the design, `SYSREF_PERIOD`, so the solver doesn't choose it. The default is 128, as in the HDL. The counter takes even numbers up to 512. Give a dict to set it per link.
+
+SYSREF has to divide the LMFC or LEMC, so a period has to be a whole number of multiframes. The solve stops with an error if it isn't. The configuration of the link in the FPGA has the result:
+
+```{exec_code}
+:caption_output: "SYSREF of the FPGA"
+import adijif
+
+sys = adijif.system("ad9680", "hmc7044", "xilinx", 125e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.converter.sample_clock = 1e9
+sys.converter.set_quick_configuration_mode("136")
+sys.converter.sysref_source = "fabric"
+sys.fpga.sysref_period = 320
+
+cfg = sys.solve()
+print("LMFC  ", cfg["jesd_AD9680"]["multiframe_clock"])
+print("SYSREF", cfg["fpga_AD9680"]["sysref_rate"])
 ```
 
 ### Topologies

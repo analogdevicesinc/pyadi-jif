@@ -20,7 +20,7 @@ This module is the only place that knows how those translate into
 raises and lists what would.
 
 The model asks for no SYSREF for the FPGA, for none for a link of subclass
-0, and for no device clock for a link that makes it in the FPGA. The board
+0, and for no device clock and no SYSREF that is made in the FPGA. The board
 can have all of them, so the roles are valid; :class:`RoleNotModelled` tells
 them from a mistake.
 """
@@ -237,6 +237,34 @@ def device_clocks_in_the_fpga(preset: Preset) -> dict[str, str]:
     }
 
 
+def sysrefs_in_the_fpga(preset: Preset) -> dict[str, str]:
+    """SYSREFs that a counter in the FPGA makes.
+
+    The model asks the clock chip for none of them. The solution has their
+    rate and period in the FPGA configuration of the link. One signal runs
+    to both ends of the link.
+
+    Args:
+        preset: The preset.
+
+    Returns:
+        dict[str, str]: Name of the link by role id: ``<link>.sysref``,
+        ``<link>.fpga-sysref``, and ``<slot>.sysref`` of a slot with one
+        link.
+    """
+    found = {}
+    links = preset.design.links if preset.design else ()
+    slots = [link.slot for link in links]
+    for link in links:
+        if link.sysref_period is None:
+            continue
+        for name in (link.name, link.slot):
+            if name == link.name or slots.count(name) == 1:
+                found[f"{name}.sysref"] = link.name
+        found[f"{link.name}.fpga-sysref"] = link.name
+    return found
+
+
 def is_modelled(role: str, preset: Preset) -> bool:
     """Whether the model of a preset requests a clock for a role.
 
@@ -246,9 +274,9 @@ def is_modelled(role: str, preset: Preset) -> bool:
 
     Returns:
         bool: False for the kinds in :data:`NOT_MODELLED_KINDS`, and for
-        the SYSREF of a link the design states as subclass 0, or of a slot
-        with such links only, and the device clock of a link that does not
-        take it from the clock chip.
+        the SYSREF of a link the design states as subclass 0 or with a
+        SYSREF of the FPGA, or of a slot with such links only, and the
+        device clock of a link that does not take it from the clock chip.
     """
     name, _, kind = role.rpartition(".")
     if kind in NOT_MODELLED_KINDS:
@@ -257,12 +285,12 @@ def is_modelled(role: str, preset: Preset) -> bool:
         return role not in device_clocks_in_the_fpga(preset)
     if kind != "sysref" or preset.design is None:
         return True
-    subclasses = [
-        link.subclass
+    asked = [
+        link.subclass and link.sysref_period is None
         for link in preset.design.links
         if name in (link.name, link.slot)
     ]
-    return not subclasses or any(subclasses)
+    return not asked or any(asked)
 
 
 def _candidates(
@@ -284,7 +312,7 @@ def _candidates(
 
     Raises:
         RoleNotModelled: The model has no clock of that kind, or none
-            for a link of subclass 0.
+            for a link of subclass 0 or with a SYSREF of the FPGA.
         ValueError: The role names no slot, link or PLL of the preset.
     """
     name, kind = _split(role)
@@ -317,7 +345,12 @@ def _candidates(
             for binding in links.values()
             if name in (binding.name, binding.slot)
         ]
-        if asked and set(asked) == {"none"}:
+        if asked and set(asked) == {"fabric"}:
+            raise RoleNotModelled(
+                f"Role {role!r}: the FPGA makes the SYSREF of the link and"
+                " the model requests none from the clock chip"
+            )
+        if asked and "clock" not in asked:
             raise RoleNotModelled(
                 f"Role {role!r}: the link is subclass 0 and the model requests"
                 " no SYSREF for it"

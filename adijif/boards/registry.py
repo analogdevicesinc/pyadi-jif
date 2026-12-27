@@ -586,12 +586,24 @@ def _output_blockers(preset: Preset) -> list[str]:
             or is_not_modelled(reference, f"{path}.rate_hz")
         ):
             continue
-        maker = "the FPGA" if output.chip == FPGA_CHIP else repr(output.chip)
-        sentence = (
-            f"output {output.label!r} ({_choices(served)}) comes from {maker},"
-            " which adijif solves no clock of: it would take that clock from"
-            " the clock chip"
-        )
+        sentence = f"output {output.label!r} ({_choices(served)}) comes from "
+        if output.chip != FPGA_CHIP:
+            sentence += (
+                f"{output.chip!r}, which adijif solves no clock of: it would"
+                " take that clock from the clock chip"
+            )
+        elif all(role.endswith((".sysref", ".fpga-link")) for role in served):
+            # adijif has these two, where the design says so
+            sentence += (
+                "the FPGA, and the design leaves it to the clock chip: a link"
+                " states sysref_period for a SYSREF made there, and"
+                " device_clock for a device clock"
+            )
+        else:
+            sentence += (
+                "the FPGA, of which adijif solves device clocks and SYSREFs"
+                " only: it would take that clock from the clock chip"
+            )
         if not any(role in direct for role in served):
             sentence += (
                 f" (declare {path!r} in not_modelled to build the preset"

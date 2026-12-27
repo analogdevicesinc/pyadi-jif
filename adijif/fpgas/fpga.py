@@ -99,6 +99,10 @@ class fpga(core, gekko_translation, metaclass=ABCMeta):
                 system, the sub-converters of a part with several links.
         """
 
+    makes_sysref = False
+    """Whether the class models SYSREF made in the FPGA, for the links whose
+    ``sysref_source`` is ``"fabric"``."""
+
     def _takes_device_clock(self, converter: conv) -> bool:
         """Say whether a link can take its device clock from the clock chip.
 

@@ -628,6 +628,61 @@ def check_fpga_device_clock(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the SYSREF of each link whose FPGA makes it.
+
+    A counter on the device clock of the link makes it
+    (``sysref_source`` ``"fabric"``). Its rate is that clock over
+    ``fpga.sysref_period``, and has to divide the LMFC or LEMC.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per SYSREF at another rate, and per one
+        that does not divide the LMFC or LEMC.
+    """
+    violations: List[Violation] = []
+    for name, link in system._named_links():
+        fpga_cfg = config.get(f"fpga_{name}")
+        jesd_cfg = config.get(f"jesd_{name}")
+        if (
+            link.sysref_source != "fabric"
+            or not isinstance(fpga_cfg, dict)
+            or not isinstance(jesd_cfg, dict)
+        ):
+            continue
+        clock = f"SYSREF of {name}"
+        # A solution that does not say it is one without SYSREF
+        actual = fpga_cfg.get("sysref_rate", 0)
+        period = system.fpga._get_for_converter("sysref_period", link)
+        device_clock = (
+            jesd_cfg["sample_clock"] / fpga_cfg["transport_samples_per_clock"]
+        )
+        if abs(device_clock / period - actual) > TOLERANCE_HZ:
+            violations.append(
+                Violation(
+                    clock,
+                    device_clock / period,
+                    actual,
+                    f"sysref_period: device clock {device_clock} Hz / {period}",
+                )
+            )
+        multiframe = jesd_cfg["multiframe_clock"]
+        n = max(1, round(multiframe / actual)) if actual else 1
+        if actual and abs(multiframe / n - actual) > TOLERANCE_HZ:
+            violations.append(
+                Violation(
+                    clock,
+                    multiframe / n,
+                    actual,
+                    f"SYSREF has to divide the LMFC or LEMC {multiframe} Hz",
+                )
+            )
+    return violations
+
+
 def check_fpga_link_size(system: "systemc", config: Dict) -> List[Violation]:
     """Check the converters and lanes of each FPGA link against its chips.
 
@@ -675,6 +730,7 @@ DEFAULT_CHECKS: List[SolutionCheck] = [
     check_clock_chip_outputs,
     check_fpga_reference_rule,
     check_fpga_device_clock,
+    check_fpga_sysref,
     check_fpga_link_size,
 ]
 """Checks a new system runs after every solve, in this order."""

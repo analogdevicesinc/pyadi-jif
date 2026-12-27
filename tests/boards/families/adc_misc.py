@@ -206,6 +206,15 @@ def check_the_ad6676_clocks():
     }
 
 
+def check_the_fpga_makes_the_sysref_of_the_ad6676():
+    preset = boards.from_kuiper(_AD6676)
+    (link,) = preset.design.links
+    # 100 MHz / 128, 16 periods of the LMFC of 200 MHz / 16
+    assert (link.sysref_period, link.device_clock) == (128, "link_clock")
+    assert 100e6 / 128 == 200e6 / 16 / 16 == 781250.0
+    assert not any("sysref_gen" in text for text in preset.blockers)
+
+
 def check_the_fmcomms11_clock_tree():
     # The real rates: the kernel holds the first two at half of them
     assert _outputs(_FMCOMMS11) == {

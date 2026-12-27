@@ -766,8 +766,8 @@ class system(SystemPLL, system_draw):
 
         After a changed setting the clock constraints move to the new
         model: the caller did not ask for a reset. The settings leave the
-        clocks the system has as they were, except that a link with
-        ``sysref_source`` ``"none"`` has no SYSREF clock, and one whose
+        clocks the system has as they were, except that a link whose
+        ``sysref_source`` is not ``"clock"`` has no SYSREF clock, and one whose
         ``device_clock_source`` leaves out ``"external"`` no FPGA device
         clock; a constraint on such a clock is reported. A changed
         converter profile drops the ones that are not persistent, as it
@@ -969,13 +969,44 @@ class system(SystemPLL, system_draw):
                 if name in pll._connected_to_output
             ]
             if attached and not any(link._takes_sysref for _, link in attached):
+                sources: Dict[str, List[str]] = {}
+                for name, link in attached:
+                    sources.setdefault(link.sysref_source, []).append(name)
                 raise ValueError(
                     f"The SYSREF PLL {pll.name} has no clock to make: "
-                    "sysref_source is 'none' for "
-                    + ", ".join(name for name, _ in attached)
+                    "sysref_source is "
+                    + " and ".join(
+                        f"{source!r} for {', '.join(names)}"
+                        for source, names in sources.items()
+                    )
                     + ". Set it to 'clock' for one of them, or build the "
                     "system without the PLL."
                 )
+
+    def _check_sysref_of_the_fpga(self) -> None:
+        """Refuse a link whose SYSREF no part of the model makes.
+
+        Raises:
+            ValueError: ``sysref_source`` of a link is ``"fabric"``, and
+                the FPGA is left out of the solve or its class has no
+                SYSREF.
+        """
+        links = [
+            name
+            for name, link in self._named_links()
+            if link.sysref_source == "fabric"
+        ]
+        if not links or (self.enable_fpga_clocks and self.fpga.makes_sysref):
+            return
+        why = (
+            f"the model of {self.fpga.name} makes none"
+            if self.enable_fpga_clocks
+            else "enable_fpga_clocks is off"
+        )
+        raise ValueError(
+            f"sysref_source is 'fabric' for {', '.join(links)}: the FPGA "
+            f"makes that SYSREF from its device clock, and {why}"
+        )
 
     def _fpga_configuration_signature(self) -> Optional[tuple]:
         """Snapshot of the FPGA settings as the model build reads them.
@@ -1097,6 +1128,7 @@ class system(SystemPLL, system_draw):
             self.fpga._check_link_settings(self._links())
             for conv in convs:
                 conv._check_instances()
+            self._check_sysref_of_the_fpga()
             self._check_sysref_plls()
             self._prepare_sysref()
 
@@ -1390,7 +1422,7 @@ class system(SystemPLL, system_draw):
 
         Returns:
             int/float: Sysref rate in samples per second, or None for a
-            converter that takes no SYSREF
+            converter that takes no SYSREF from a clock
         """
         if not self.converter._takes_sysref:  # type: ignore
             return None

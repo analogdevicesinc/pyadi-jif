@@ -1776,6 +1776,83 @@ def test_what_the_model_asks_for_depends_on_the_subclass():
     assert not roles.is_modelled("rx.fpga-sysref", preset)
 
 
+# --- SYSREF the FPGA makes -------------------------------------------------
+
+
+def _sysref_of_the_fpga(rate=781250.0, period=320, designed=320):
+    """bench_fixed on a clock chip with a VCXO: AD9680 at 1 GSPS.
+
+    The device clock is 250 MHz and the LMFC 31.25 MHz, so 320 cycles are
+    40 multiframes.
+    """
+    spec, reference = synthetic.BENCH_FIXED, synthetic.BENCH_FIXED_REFERENCE
+    (variant,) = spec.carriers["zcu102"]
+    link = dataclasses.replace(variant.links[0], sysref_period=designed)
+    variant = dataclasses.replace(variant, links=(link,), vcxo_hz=125e6)
+    *others, sysref = reference.outputs
+    sysref = dataclasses.replace(
+        sysref,
+        roles=("rx.sysref", "rx.fpga-sysref"),
+        rate_hz=synthetic.val(rate, "hdl"),
+        divider=synthetic.val(period, "hdl"),
+    )
+    return synthetic.preset(
+        dataclasses.replace(
+            spec,
+            clock=dataclasses.replace(spec.clock, part="hmc7044"),
+            carriers={"zcu102": (variant,)},
+        ),
+        "zcu102",
+        reference=dataclasses.replace(reference, outputs=(*others, sysref)),
+    )
+
+
+def test_a_sysref_made_in_the_fpga_is_compared():
+    preset = _sysref_of_the_fpga()
+    assert preset.blockers == ()
+    for role in ("rx.sysref", "adc.sysref", "rx.fpga-sysref"):
+        assert not roles.is_modelled(role, preset), role
+    system = boards.build_preset(preset)
+    assert "AD9680_sysref" not in system.board.clocks
+    with pytest.raises(roles.RoleNotModelled, match="the FPGA makes"):
+        roles.clock_key("rx.sysref", system)
+    assert "rx.sysref" not in roles.model_roles(system)
+    report = boards.check(system, system.solve())
+    base = "outputs.sysref_gen"
+    for role in ("rx.sysref", "rx.fpga-sysref"):
+        row = report.row(f"{base}.{role}.rate_hz")
+        assert (row.actual, row.verdict) == (781250.0, "match")
+        row = report.row(f"{base}.{role}.divider")
+        assert (row.actual, row.verdict) == (320, "design")
+    row = report.row(f"{base}.parent")
+    assert (row.actual, row.verdict) == (250e6, "rule")
+    row = report.row("rx.jesd.subclass")
+    assert (row.actual, row.verdict) == (1, "design")
+
+
+def test_a_sysref_of_the_fpga_with_another_period_is_a_mismatch():
+    preset = _sysref_of_the_fpga(designed=128)
+    system = boards.build_preset(preset)
+    report = boards.check(system, system.solve())
+    assert {row.path for row in report.mismatches} == {
+        f"outputs.sysref_gen.{role}.{name}"
+        for role in ("rx.sysref", "rx.fpga-sysref")
+        for name in ("rate_hz", "divider")
+    }
+
+
+def test_a_sysref_of_the_fpga_the_design_does_not_state_blocks():
+    (blocker,) = _sysref_of_the_fpga(designed=None).blockers
+    assert "'sysref_gen' (rx.sysref) comes from the FPGA" in blocker
+    assert "sysref_period" in blocker
+
+
+def test_a_subclass_0_link_has_no_sysref_period():
+    (link,) = synthetic.BENCH_FIXED.carriers["zcu102"][0].links
+    with pytest.raises(ValueError, match="'rx' is subclass 0"):
+        dataclasses.replace(link, subclass=0)
+
+
 # --- device clocks the FPGA makes ------------------------------------------
 
 

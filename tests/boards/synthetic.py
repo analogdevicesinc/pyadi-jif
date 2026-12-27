@@ -692,6 +692,7 @@ BENCH_FIXED = BoardSpec(
                         sample_rate_hz=1e9,
                         CS=2,
                         HD=1,
+                        sysref_period=320,
                         **_SUB0_JESD,
                     ),
                 ),
@@ -712,7 +713,7 @@ BENCH_FIXED_REFERENCE = Reference(
     outputs=(
         RefOut("ADC_CLK", None, ("adc.device-clock",), val(1e9)),
         RefOut("FPGA_REFCLK", None, ("rx.fpga-ref",), val(250e6)),
-        # A counter in the fabric, on the link clock: 250 MHz / 320
+        # A counter in the fabric, on the device clock: 250 MHz / 320
         RefOut(
             "sysref_gen",
             None,

@@ -517,7 +517,27 @@ class xilinx_draw:
         # Connect SYSREF to JESD204-Link-IP. A subclass 0 link has none, and
         # what its converter is connected to is something else.
         sysref = None
-        if not system_draw:
+        if config["fpga"].get("sysref_source") == "fabric":
+            # A counter on the device clock, for both ends of the link
+            sysref = Node("SYSREF-Generator", ntype="ip")
+            self.ic_diagram_node.add_child(sysref)
+            self.ic_diagram_node.add_connection(
+                {
+                    "from": device_clock,
+                    "to": sysref,
+                    "rate": device_clock_rate,
+                }
+            )
+            for converter in converters:
+                parent = lo.get_node(converter.name.upper())
+                lo.add_connection(
+                    {
+                        "from": sysref,
+                        "to": parent.get_child(converter_jesd_child),
+                        "rate": config["fpga"]["sysref_rate"],
+                    }
+                )
+        elif not system_draw:
             sysref = Node("SYSREF", ntype="input")
             lo.add_node(sysref)
         else:

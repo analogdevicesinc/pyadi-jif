@@ -46,8 +46,9 @@ semantic clock requirements:
 - `ad9680.fpga-ref`
 - `ad9680.fpga-link`
 
-A link with [sysref_source](#converters-sysref-source) set to `"none"` has no
-`sysref` requirement.
+A link with [sysref_source](#converters-sysref-source) set to `"none"` or
+`"fabric"` has no `sysref` requirement. For `"fabric"` the `fpga_config` of the
+link has `sysref_rate` and `sysref_period`.
 
 Each clock has a solved rate and channel divider, but no `output_index` or `dt_label`.
 Those values depend on the carrier and FPGA design, not the solver. The

@@ -93,16 +93,17 @@ sys.converter.adc.F = 4
 ```
 
 (converters-sysref-source)=
-## Links without SYSREF
+## Where a link gets SYSREF from
 
-A link asks the clock chip for a SYSREF clock named `<link>_sysref`, or the PLL that you added with [add_pll_sysref](clocking/external_sysref.md). A JESD204 subclass 0 link doesn't need one. Set **sysref_source** to say so:
+A link asks the clock chip for a SYSREF clock named `<link>_sysref`, or the PLL that you added with [add_pll_sysref](clocking/external_sysref.md). Some boards make SYSREF in the FPGA, and a JESD204 subclass 0 link doesn't need one. Set **sysref_source** to say so:
 
 | Value | Meaning |
 | --- | --- |
 | `"clock"` | The default. SYSREF comes from the clock chip or the SYSREF PLL, at a rate that divides the LMFC or LEMC of the link |
+| `"fabric"` | A counter in the FPGA makes SYSREF. The clock chip isn't asked for it. See [SYSREF made in the FPGA](#sysref-period) |
 | `"none"` | Subclass 0. The link has no SYSREF clock, and no rule for its rate is in the model |
 
-A part with several links has one setting per link, so one link can go without SYSREF while the other keeps it. The part itself refuses the setting.
+A part with several links has one setting per link, so one link can go without SYSREF of the clock chip while the other keeps it. The part itself refuses the setting.
 
 ```{exec_code}
 :caption_output: SYSREF clocks
