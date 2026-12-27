@@ -93,8 +93,27 @@ for binding examples, validation order, and compatibility rules.
 The producer and consumer both enforce contract version 1.0. Unsupported
 versions, inconsistent JESD transport/lane rates, duplicate IDs, fractional
 hertz, and non-JSON solver objects fail before a device tree can be changed.
-For a SYSREF from the generator of an AD9528, the error names `clock.sysref` and
-`clock.sysref_from`, the two settings that give another rate.
+
+SYSREF is the exception for fractional hertz. It divides the LMFC or LEMC of the
+link, and that often isn't a whole number of hertz: 4882812.5 Hz for an AD9084
+in mode 47 at 1.25 GSPS. If a channel divider makes SYSREF, `rate_hz` is the
+nearest whole number, and the `divider` is exact. The solved rate is then in
+`exact_rate_hz` of the `metadata`, by the ID of the clock:
+
+```json
+{
+  "metadata": {
+    "exact_rate_hz": {
+      "ad9084-rx.sysref": 1085069.4444444445
+    },
+    "solver": "CPLEX"
+  }
+}
+```
+
+The generator of an AD9528 has no channel divider that says the rate. A
+fractional rate from it is still an error, which names `clock.sysref` and
+`clock.sysref_from`, the settings that can give another rate.
 
 An output with SYSREF for the FPGA ([`fpga.request_sysref`](#request-sysref)) has
 the ID `<converter>.fpga-sysref`, the FPGA as its sink, and the role `other`:

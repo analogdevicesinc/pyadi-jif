@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from copy import deepcopy
+from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,8 @@ import pytest
 from adijif import boards
 from adijif.jif_dt import JifDtContract, _check_board_topology
 from adijif.system import system as System
+
+from .common import skip_solver
 
 
 def _fake_system_and_solution():
@@ -99,6 +102,100 @@ def test_export_rejects_fractional_hertz_and_unsupported_topology():
     system.converter = [system.converter]
     with pytest.raises(ValueError, match="one non-nested converter"):
         JifDtContract.from_system_solution(system, solution)
+
+
+def _with_sysref(solution, rate, divider, **more):
+    clocks = solution["clock"]["output_clocks"]
+    clocks["AD9680_sysref"] = {"rate": rate, "divider": divider, **more}
+
+
+def test_a_sysref_that_is_not_whole_is_rounded_and_says_so():
+    # 2.5 GHz / 2304, the LEMC of 9765625 Hz over 9
+    system, solution = _fake_system_and_solution()
+    _with_sysref(solution, 2.5e9 / 2304, 2304)
+    solution["clock"]["output_clocks"]["zc706_sysref"] = {
+        "rate": 2.5e9 / 2304,
+        "divider": 2304,
+    }
+    contract = JifDtContract.from_system_solution(system, solution)
+    clocks = {clock.id: clock for clock in contract.clock_requirements}
+    for name in ("ad9680.sysref", "ad9680.fpga-sysref"):
+        assert (clocks[name].rate_hz, clocks[name].divider) == (1085069, 2304)
+        exact = contract.metadata["exact_rate_hz"][name]
+        assert exact == pytest.approx(9765625 / 9, abs=1e-6)
+    json.loads(contract.to_json())
+
+
+def test_only_a_sysref_with_a_divider_is_rounded():
+    for name, clock in (
+        # Nothing else in the contract says the rate of these
+        ("AD9680_sysref", {"rate": 1085069.4, "divider": None}),
+        ("AD9680_ref_clk", {"rate": 1e9 / 3, "divider": 9}),
+        ("zc706_AD9680_ref_clk", {"rate": 1e9 / 3, "divider": 9}),
+        ("zc706_AD9680_device_clk", {"rate": 1e9 / 3, "divider": 9}),
+    ):
+        system, solution = _fake_system_and_solution()
+        solution["clock"]["output_clocks"][name] = clock
+        with pytest.raises(ValueError, match=f"{name}.* integral Hz"):
+            JifDtContract.from_system_solution(system, solution)
+    # Without a rounded rate there is nothing to add
+    system, solution = _fake_system_and_solution()
+    contract = JifDtContract.from_system_solution(system, solution)
+    assert "exact_rate_hz" not in contract.metadata
+
+
+def test_a_generated_sysref_names_the_settings_that_can_help():
+    for lmfc, says, says_not in (
+        (9765625.0, "Ask for another rate with clock.sysref,", "No divider"),
+        # Not whole, so nothing that divides it is
+        (4882812.5, "No divider of the LMFC of 4882812.5 Hz", "clock.sysref,"),
+    ):
+        system, solution = _fake_system_and_solution()
+        solution["jesd_AD9680"]["multiframe_clock"] = lmfc
+        _with_sysref(solution, lmfc / 3, None, source="sysref_generator")
+        with pytest.raises(ValueError) as error:
+            JifDtContract.from_system_solution(system, solution)
+        assert says in str(error.value) and says_not not in str(error.value)
+        assert "sysref_from = 'channel_divider'" in str(error.value)
+
+
+# LEMC of mode 47: sample rate * 12 bits * 4 / 8 lanes, in blocks of 64 bits
+# and 32 blocks to a multiblock of 256 octets
+@pytest.mark.parametrize(
+    ("sample_clock", "cddc", "lemc"),
+    [(2.5e9, 4, 9765625.0), (1.25e9, 8, 4882812.5)],
+)
+def test_an_ad9084_can_be_exported(sample_clock, cddc, lemc):
+    skip_solver("CPLEX")
+    system = System("ad9084_rx", "hmc7044", "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("vcu118")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    converter = system.converter
+    converter.clocking_option = "direct"
+    converter.datapath.cddc_decimations = [cddc] * 4
+    converter.sample_clock = sample_clock
+    system.add_pll_inline("adf4382", system.vcxo, converter)
+    solution = system.solve()
+    assert solution["jesd_AD9084_RX"]["multiframe_clock"] == lemc
+
+    contract = system.export_config(format="adi.jif-dt", solution=solution)
+    sysref = next(
+        clock
+        for clock in contract.clock_requirements
+        if clock.role == "converter-sysref"
+    )
+    vco = solution["clock"]["vco"]
+    # The divider has the exact rate, and the LEMC is a multiple of it
+    assert abs(sysref.rate_hz - Fraction(vco) / sysref.divider) <= 0.5
+    ratio = Fraction(lemc) * sysref.divider / Fraction(vco)
+    assert ratio.denominator == 1
+    exact = contract.metadata.get("exact_rate_hz", {}).get(sysref.id)
+    if vco % sysref.divider:
+        assert exact == pytest.approx(vco / sysref.divider, abs=1e-6)
+    else:
+        assert exact is None
+    if lemc % 1:
+        assert exact is not None
 
 
 def test_board_slot_with_two_chips_is_not_one_converter():

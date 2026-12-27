@@ -31,6 +31,7 @@ A script written for an earlier version can get other results for the parts on t
 
 - **Framing**: `K`, `N`, and `HD` of a mode are [worked out from `F` and `Np`](#adijif-converters-ad9084). `K` was 4, `N` 12, and `HD` 1 for every mode.
 - **LEMC and SYSREF**: both follow from `K`, so they are lower than before. Mode 47 at 2.5 GSPS has a `K` of 256 and an LEMC of 9.765625 MHz. It was 625 MHz, and the solver could choose a SYSREF that the link can't use.
+- **Export to pyadi-dt**: with the lower LEMC, SYSREF is often not a whole number of hertz. The [`adi.jif-dt` contract](jif_dt.md) then has the nearest whole number as its rate, next to the exact divider, and the solved rate in the `metadata`.
 - **A `K` that doesn't fit `F`**: it raises a `ValueError`.
 - **Changes after a solve**: another sample rate, clocking option, JESD204 mode, `K`, or data path rate builds the model again, and drops clock constraints that aren't persistent.
 - **Device profiles**: [versions 9.1.0 and 10.1.x](converter_profiles.md) are read, and `K`, `N`, `CS`, and `HD` of the profile are applied. A profile for JESD204B raises a `ValueError`.

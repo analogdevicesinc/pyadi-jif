@@ -102,7 +102,11 @@ class JesdLink:
 
 @dataclass(frozen=True)
 class ClockRequirement:
-    """A solved semantic clock requirement, independent of output placement."""
+    """A solved semantic clock requirement, independent of output placement.
+
+    ``rate_hz`` is a whole number. For a SYSREF that isn't one, it is the
+    nearest, and ``divider`` is what makes the clock.
+    """
 
     id: str
     role: Literal[
@@ -232,34 +236,48 @@ class JifDtContract:
             fpga_config=deepcopy(fpga_config),
         )
 
-        clocks = tuple(
+        lmfc_hz = jesd.get("multiframe_clock")
+        found = [
             _clock_requirement(
-                clock_name, clock, name, system.fpga.name, system.clock.name
+                clock_name,
+                clock,
+                name,
+                system.fpga.name,
+                system.clock.name,
+                lmfc_hz,
             )
             for clock_name, clock in solution["clock"]["output_clocks"].items()
-        )
+        ]
         # A clock from outside takes no part to describe, only its rate
         for source in getattr(system, "plls", ()):
             if source.is_a_part:
                 continue
             made = solution[f"clock_ext_pll_{source.name}"]["output_clocks"]
-            clocks += tuple(
+            found += [
                 _clock_requirement(
                     clock_name.removesuffix("_from_ext_pll"),
                     clock,
                     name,
                     system.fpga.name,
                     source.name,
+                    lmfc_hz,
                 )
                 for clock_name, clock in made.items()
-            )
+            ]
+        clocks = tuple(clock for clock, _ in found)
+        rounded = {
+            clock.id: exact for clock, exact in found if exact is not None
+        }
+        metadata = {"solver": system.solver, **_board_metadata(system)}
+        if rounded:
+            metadata["exact_rate_hz"] = rounded
         import adijif
 
         return cls(
             producer=Producer(version=adijif.__version__),
             jesd_links=(link,),
             clock_requirements=clocks,
-            metadata={"solver": system.solver, **_board_metadata(system)},
+            metadata=metadata,
         )
 
 
@@ -344,8 +362,31 @@ def _clock_requirement(
     converter_name: str,
     fpga_name: str,
     source_name: str,
-) -> ClockRequirement:
-    """Translate one semantic requested clock from a solved clock configuration."""
+    lmfc_hz: float | None = None,
+) -> tuple[ClockRequirement, float | None]:
+    """Translate one semantic requested clock from a solved clock configuration.
+
+    The contract has whole rates. A SYSREF divides the LMFC or LEMC, which is
+    often not a whole number of hertz, and then no SYSREF of the link is. If a
+    channel divider makes it, the divider says the rate exactly, so the rate
+    is rounded. Any other clock has to be whole.
+
+    Args:
+        clock_name: Name of the clock in the solution.
+        config: Its rate, its divider and its source.
+        converter_name: Name of the converter.
+        fpga_name: Name of the FPGA.
+        source_name: Name of the chip that makes the clock.
+        lmfc_hz: LMFC or LEMC of the link.
+
+    Returns:
+        tuple[ClockRequirement, float | None]: The requirement, and the
+        solved rate when the one of the requirement is rounded.
+
+    Raises:
+        ValueError: The rate is not a whole number of hertz, and nothing
+            else in the contract says it.
+    """
     lower = clock_name.lower()
     converter_id = _semantic_id(converter_name)
     if lower == f"{fpga_name.lower()}_sysref":
@@ -378,12 +419,25 @@ def _clock_requirement(
     if config.get("source") == "sysref_generator" and rate != int(rate):
         raise ValueError(
             f"{clock_name}.rate_hz must be a positive integral Hz value, and"
-            f" the SYSREF generator of the {source_name} makes {rate} Hz."
-            " Ask for another rate with clock.sysref, or let the channel"
-            " dividers make it with clock.sysref_from = 'channel_divider'"
+            f" the SYSREF generator of the {source_name} makes {rate} Hz. "
+            + (
+                f"No divider of the LMFC of {lmfc_hz} Hz gives a whole rate."
+                " Let"
+                if lmfc_hz is not None and lmfc_hz != int(lmfc_hz)
+                else "Ask for another rate with clock.sysref, or let"
+            )
+            + " the channel dividers make it with clock.sysref_from ="
+            " 'channel_divider'"
         )
     divider = config.get("divider")
-    return ClockRequirement(
+    exact = None
+    if (
+        requirement_id.endswith("sysref")
+        and divider is not None
+        and rate != int(rate)
+    ):
+        exact, rate = float(rate), round(rate)
+    requirement = ClockRequirement(
         id=requirement_id,
         role=role,
         sink=sink,
@@ -391,3 +445,4 @@ def _clock_requirement(
         source=source_name,
         divider=int(divider) if divider is not None else None,
     )
+    return requirement, exact
