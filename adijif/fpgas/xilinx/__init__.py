@@ -556,12 +556,16 @@ class xilinx(xilinx_bf, xilinx_draw):
           TXOUTCLK), which ``out_clk_select`` makes from the reference or
           from the transceiver PLL. XCVR_REFCLK then needs a reference at
           the rate of the link clock, XCVR_REFCLK_DIV2 one of twice that.
+          For a JESD204C link on a GTH transceiver (GTHE3, GTHE4) the
+          output clock is twice the link clock, and so are these rates.
         - "device_clock": the source of the device clock. Nothing runs from
           the output clock of the transceiver, so ``out_clk_select`` says
           nothing about the reference; it is reported and not solved for.
           The two clocks then have one rate, and there can be no gearbox.
           A clock generator in the fabric makes one output for each, so
-          with "fabric" they can differ.
+          with "fabric" they can differ. A JESD204C link on a GTH
+          transceiver cannot have this source: its PCS also needs a clock
+          of twice the rate, which only the output clock is.
         - None (default): "device_clock" for a link whose
           ``device_clock_source`` is "fabric", "out_clk" for the others.
 
@@ -626,6 +630,24 @@ class xilinx(xilinx_bf, xilinx_draw):
             )
             source = "device_clock" if fabric else "out_clk"
         return source
+
+    def _get_out_clk_ratio(self, jesd_class: str) -> int:
+        """Get how often the link clock goes into the XCVR output clock.
+
+        The PCS of a GTH transceiver needs a clock of lane rate / 33 in
+        64B66B. The ADI HDL makes that the output clock and divides it by
+        two for the link clock, on GTHE3 and GTHE4 only
+        (projects/scripts/adi_board.tcl, use_2x_clk). Linux sets PROGDIV of
+        these two to 33 and of the others to 66 (axi_adxcvr.c).
+
+        Args:
+            jesd_class (str): "jesd204b" or "jesd204c".
+
+        Returns:
+            int: 2 for JESD204C on GTHE3 and GTHE4, else 1.
+        """
+        gth = self.transceiver_type in ("GTHE3", "GTHE4")
+        return 2 if gth and jesd_class == "jesd204c" else 1
 
     @property
     def ref_clock_constraint(self) -> str:
@@ -1679,6 +1701,9 @@ class xilinx(xilinx_bf, xilinx_draw):
         leaves the XCVR output unused. There is then nothing to route, and
         of several output clock selects the first is reported.
 
+        In 64B66B the XCVR output of a GTH runs at twice the link layer
+        input, which is that output divided by two in the fabric.
+
         Args:
             converter (conv): Converter object connected to FPGA
             fpga_ref (int or GKVariable): Reference clock generated for FPGA
@@ -1693,6 +1718,9 @@ class xilinx(xilinx_bf, xilinx_draw):
 
         Raises:
             Exception: Link layer output clock select invalid
+            ValueError: No output clock select is left for the constraint
+                on the reference clock, or the link clock of a GTH in
+                64B66B is not to come from the XCVR output.
         """
         if converter.jesd_class == "jesd204b":
             link_layer_div = 40
@@ -1711,18 +1739,48 @@ class xilinx(xilinx_bf, xilinx_draw):
         if "XCVR_PROGDIV_CLK" in out_clk_select:
             out_clk_select_options.append(2)
 
+        ratio = self._get_out_clk_ratio(converter.jesd_class)
         if self._get_link_clock_source(converter) == "device_clock":
+            if ratio != 1:
+                raise ValueError(
+                    f"The link clock of {converter.name} has to come from "
+                    f"the output clock of the transceiver: a "
+                    f"{self.transceiver_type} needs a clock of twice the "
+                    "link clock in 64B66B, which a device clock is not. Set "
+                    "link_clock_source to out_clk"
+                )
             config[converter.name + "_out_clk_select"] = out_clk_select_options[
                 0
             ]
             return config, link_layer_input_rate
 
+        # Do not multiply by one: in a rate search this is an expression
+        out_clk_rate = link_layer_input_rate
+        if ratio != 1:
+            out_clk_rate = link_layer_input_rate * ratio
+            if self.ref_clock_constraint != "Unconstrained":
+                # The reference is the link clock or half of it, and the
+                # output clock is more than that
+                out_clk_select_options = [
+                    option for option in out_clk_select_options if option == 2
+                ]
+            if not out_clk_select_options:
+                raise ValueError(
+                    f"out_clk_select {out_clk_select} for {converter.name} "
+                    "contradicts ref_clock_constraint "
+                    f"{self.ref_clock_constraint}: in 64B66B the output "
+                    f"clock of a {self.transceiver_type} is twice the link "
+                    "clock, so the reference is at least lane rate / 33. "
+                    "Set ref_clock_constraint to Unconstrained, or allow "
+                    "XCVR_PROGDIV_CLK"
+                )
+
         # Quick check for progdiv since it doesn't require the solver
-        if "XCVR_PROGDIV_CLK" in out_clk_select and len(out_clk_select) == 1:
+        if out_clk_select_options == [2]:
             progdiv = self._get_progdiv()
             # Not bit_clock / link_layer_input_rate: in a rate search the
             # lane rate is a solver expression
-            div = link_layer_div
+            div = link_layer_div // ratio
             if div not in progdiv:
                 raise Exception(
                     f"Cannot use PROGDIV since required divider {div},"
@@ -1753,12 +1811,12 @@ class xilinx(xilinx_bf, xilinx_draw):
                 if_then(
                     config[converter.name + "_out_clk_select"]
                     == 0,  # XCVR_REFCLK
-                    fpga_ref == link_layer_input_rate,
+                    fpga_ref == out_clk_rate,
                 ),
                 if_then(
                     config[converter.name + "_out_clk_select"]
                     == 1,  # XCVR_REFCLK_DIV2
-                    fpga_ref == link_layer_input_rate * 2,
+                    fpga_ref == out_clk_rate * 2,
                 ),
             ]
         )
@@ -1770,7 +1828,7 @@ class xilinx(xilinx_bf, xilinx_draw):
                         config[converter.name + "_out_clk_select"]
                         == 2,  # XCVR_PROGDIV_CLK
                         converter.bit_clock * 2
-                        == link_layer_input_rate
+                        == out_clk_rate
                         * config[converter.name + "_progdiv_times2"],
                     ),
                 ]

@@ -406,7 +406,9 @@ def check_fpga_reference_rule(
     link clock, ``CORE_CLOCK_DIV2``: half of it) and the reported
     ``out_clk_select`` (``XCVR_REFCLK``: reference == link clock,
     ``XCVR_REFCLK_DIV2``: reference == 2 * link clock, ``XCVR_PROGDIV_CLK``:
-    no relation). The select only holds for a link whose link clock is the
+    no relation). A JESD204C link on a GTH has an output clock of twice the
+    link clock, so these two then ask for a reference of 2 and 4 times the
+    link clock. The select only holds for a link whose link clock is the
     output clock of the transceiver, not for one with ``link_clock_source``
     ``device_clock``.
 
@@ -451,13 +453,12 @@ def check_fpga_reference_rule(
         select = fpga_cfg.get("out_clk_select")
         if fpga_cfg.get("link_clock_source") == "device_clock":
             select = None
-        if select == "XCVR_REFCLK":
-            rules.setdefault(link_clock, []).append(
-                "out_clk_select XCVR_REFCLK: reference == link clock"
-            )
-        elif select == "XCVR_REFCLK_DIV2":
-            rules.setdefault(link_clock * 2, []).append(
-                "out_clk_select XCVR_REFCLK_DIV2: reference == 2 * link clock"
+        times = {"XCVR_REFCLK": 1, "XCVR_REFCLK_DIV2": 2}.get(select)
+        if times is not None:
+            times *= fpga._get_out_clk_ratio(jesd_cfg.get("jesd_class"))
+            multiple = "link clock" if times == 1 else f"{times} * link clock"
+            rules.setdefault(link_clock * times, []).append(
+                f"out_clk_select {select}: reference == {multiple}"
             )
 
         for expected, why in rules.items():

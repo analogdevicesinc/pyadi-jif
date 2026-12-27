@@ -167,14 +167,14 @@ def check_what_the_hdl_parameters_state_differently():
 
 
 def check_the_profiles_and_the_blockers():
-    for boot_dir, profile, texts in (
-        (_DEFAULT, "ActiveUseCase.profile", ()),
-        (_NLS, "ActiveUseCase_NLS.profile", ()),
-        (_JESD204C, "ActiveUseCase_204C.profile", ("GTH",)),
+    for boot_dir, profile in (
+        (_DEFAULT, "ActiveUseCase.profile"),
+        (_NLS, "ActiveUseCase_NLS.profile"),
+        (_JESD204C, "ActiveUseCase_204C.profile"),
     ):
         preset = boards.from_kuiper(boot_dir)
         assert preset.design.profile.name == profile
-        for text in ("'adrv9025'", *texts):
-            assert any(text in blocker for blocker in preset.blockers), text
-        # What a clock generator of the FPGA makes is in the FPGA model
-        assert not any("clkgen" in blocker for blocker in preset.blockers)
+        # The FPGA model has the clock generator of the nls entry and the
+        # output clock of a GTH in 64B66B, so only the part is missing
+        (blocker,) = preset.blockers
+        assert "'adrv9025'" in blocker

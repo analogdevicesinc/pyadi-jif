@@ -40,7 +40,7 @@ In case (1) the **ref clock** is unlikely to be derived from the **device clock*
 
 To manage the generation of these clocks, APIs are provided in the FPGA specific classes (*adijif.fpga.xilinx*). These are:
 
-- **out_clk_select**: Control {RX/TX}CLKSEL mux. Options are *XCVR_REFCLK*, *XCVR_REFCLK_DIV2*, *XCVR_PROGDIV_CLK*. One name, or a list of names for the solver to choose from
+- **out_clk_select**: Control {RX/TX}CLKSEL mux, which makes the output clock of the transceiver. See [Link Clock Source](#link-clock-source). Options are *XCVR_REFCLK*, *XCVR_REFCLK_DIV2*, *XCVR_PROGDIV_CLK*. One name, or a list of names for the solver to choose from
 - **force_cpll**: Force use of CPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll**: Force use of QPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll1**: Force use of QPLL1 (UltraScale/UltraScale+ only)
@@ -165,6 +165,8 @@ The **link clock** runs the input of the link layer and the user side of the tra
 - *out_clk*: the output clock of the transceiver, {RX/TX}OUTCLK. *XCVR_REFCLK* then needs a **ref clock** at the rate of the **link clock**, and *XCVR_REFCLK_DIV2* one at twice that rate.
 - *device_clock*: the source of the **device clock**. The output clock of the transceiver is unused, so **out_clk_select** is reported and says nothing about the **ref clock**. The solver doesn't choose between several selects, and no `progdiv` is reported. The **link clock** and the **device clock** are then one clock, so a link with the **Gearbox** is refused. A clock generator (*fabric*) is the exception, because it has an output for each.
 - `None`, the default: *device_clock* for a link whose **device clock** comes from the *fabric*, and *out_clk* for the others.
+
+JESD204C on a GTH transceiver (GTHE3 and GTHE4, such as on the ZCU102) is different: its PCS needs a clock of *lane rate / 33*, so the output clock runs at twice the **link clock**, and the HDL divides it by two for the link layer. *XCVR_REFCLK* then needs a **ref clock** at *lane rate / 33*, *XCVR_REFCLK_DIV2* one at twice that rate, and `progdiv` is *33* instead of *66*. With **ref_clock_constraint** at *CORE_CLOCK* or *CORE_CLOCK_DIV2* only *XCVR_PROGDIV_CLK* is left. The **link clock** can't come from the *device_clock* there. JESD204B links, GTY transceivers and the Versal transceivers don't have this.
 
 In an ADI HDL design, look at the `ad_xcvrcon` call of the link. If it's given a link clock, the source is *device_clock*. If the link clock is left empty, it's *out_clk*, also when a clock generator makes the device clock:
 

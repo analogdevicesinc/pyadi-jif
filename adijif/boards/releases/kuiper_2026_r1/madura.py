@@ -22,10 +22,10 @@ No source states the clock of the data converters, so no reference has one.
 
 Derived from source, not observed on hardware.
 
-``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. adijif has no model of the ADRV9025, so they
-were seen in a solve with the ADRV9042 model in its place. When the model
-changes, test them again and remove what no longer holds.
+Every entry is ``blocked`` because adijif has no model of the ADRV9025, which
+the registry finds by itself. With the ADRV9042 model in its place and the
+filters left out, the receive and transmit links of all three solve to the
+clocks, rates and framing below. The observation link was not tried.
 """
 
 from typing import NamedTuple
@@ -605,15 +605,6 @@ _JESD204C = _reference(
     c_class=True,
 )
 
-_GAPS: dict[str, str] = {
-    "fpga-gth-204c-2x-outclk": (
-        "In 64B66B the output clock of a GTH transceiver is twice the link"
-        " clock. adijif expects it to equal the link clock, lane rate / 66,"
-        " and finds no solution for a reference of 491.52 MHz with the"
-        " reference as output clock"
-    ),
-}
-
 
 def _entry(
     arch: str,
@@ -622,7 +613,7 @@ def _entry(
     boot_dir: str,
     board: str,
     variant: str = "default",
-    *gaps: str,
+    *,
     kuiper_carrier: str = "",
     reference: Reference | None = None,
 ) -> KuiperEntry:
@@ -635,7 +626,6 @@ def _entry(
         boot_dir: Boot directory.
         board: Board name.
         variant: Variant name.
-        gaps: Keys of ``_GAPS`` that block the entry.
         kuiper_carrier: Kuiper carrier name, when it differs.
         reference: Expected values, when entered.
 
@@ -652,7 +642,6 @@ def _entry(
         carrier,
         variant,
         reference,
-        tuple(_GAPS[gap] for gap in gaps),
     )
 
 
@@ -673,7 +662,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9025/jesd204c",
         "adrv9025",
         "jesd204c",
-        "fpga-gth-204c-2x-outclk",
         reference=_JESD204C,
     ),
     _entry(

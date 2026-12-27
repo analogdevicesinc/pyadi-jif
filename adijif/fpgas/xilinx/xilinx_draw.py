@@ -411,13 +411,28 @@ class xilinx_draw:
             from_clock_chip = from_node[0]["from"]
             lo.remove_node(device_clock_name)
 
+        link_clock = out_c
+        if converters_first is not None:
+            ratio = self._get_out_clk_ratio(converters_first.jesd_class)
+            if ratio != 1:
+                link_clock = Node("OUTCLK-Divider", ntype="divider")
+                link_clock.value = ratio
+                self.ic_diagram_node.add_child(link_clock)
+                self.ic_diagram_node.add_connection(
+                    {
+                        "from": out_c,
+                        "to": link_clock,
+                        "rate": ratio * self._link_clock_rate(converters_first),
+                    }
+                )
+
         if device_clock_source == "external":
             device_clock = from_clock_chip
             if not system_draw:
                 device_clock = Node("Device Clock", ntype="input")
                 lo.add_node(device_clock)
         elif device_clock_source == "link_clock":
-            device_clock = out_c
+            device_clock = link_clock
         elif device_clock_source == "ref_clock":
             device_clock = ref_in
         elif device_clock_source == "fabric":
@@ -437,7 +452,7 @@ class xilinx_draw:
         )
         self.ic_diagram_node.add_connection(
             {
-                "from": device_clock if from_device_clock else out_c,
+                "from": device_clock if from_device_clock else link_clock,
                 "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
                 "rate": self._link_clock_rate(converters_first)
                 or device_clock_rate,
