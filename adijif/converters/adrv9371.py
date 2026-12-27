@@ -75,7 +75,10 @@ class adrv9371_core(converter, metaclass=ABCMeta):
     input_clock_dividers_available = [1 / 2, 1, 2, 4, 8, 16]
     input_clock_dividers_times2_available = [1, 2, 4, 8, 16, 32]
 
-    _lmfc_divisor_sysref_available = [*range(1, 20)]
+    # SYSREF is LMFC / n for any whole n. The clock chip drivers halve the
+    # LMFC until it is within the limit of the part (78.125 kHz, UG-992),
+    # which takes 7.68 MHz to 60 kHz with n = 128.
+    _lmfc_divisor_sysref_available = [*range(1, 20), 32, 64, 128, 256]
 
     # Unused
     max_rx_sample_clock = 320e6
