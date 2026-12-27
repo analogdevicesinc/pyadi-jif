@@ -1665,6 +1665,56 @@ class xilinx(xilinx_bf, xilinx_draw):
                 "makes both"
             )
 
+    def _drop_selects_beyond_the_reference(
+        self, converter: conv, options: List[int], out_clk_rate: Any
+    ) -> List[int]:
+        """Leave out the selects whose reference the transceiver cannot take.
+
+        XCVR_REFCLK and XCVR_REFCLK_DIV2 fix the reference to a multiple of
+        the lane rate. Next to a limit it does not meet that is a
+        contradiction on one clock, which CP Optimizer can return a
+        solution for.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            options (List[int]): Indices of the output clock selects.
+            out_clk_rate (Any): Rate the output clock needs. In a rate
+                search it is a solver expression, and nothing is left out:
+                the check after the solve has the limits as well.
+
+        Returns:
+            List[int]: The selects with a reference within the limits.
+
+        Raises:
+            ValueError: None is left.
+        """
+        if not isinstance(out_clk_rate, (int, float)):
+            return options
+        references = {0: out_clk_rate, 1: 2 * out_clk_rate}
+        beyond = {
+            option: references[option]
+            for option in options
+            if option in references
+            and not self.ref_clock_min
+            <= references[option]
+            <= self.ref_clock_max
+        }
+        left = [option for option in options if option not in beyond]
+        if left:
+            return left
+        needs = " and ".join(
+            f"{self._out_clk_selections[option]} needs a reference of "
+            f"{rate / 1e6:g} MHz"
+            for option, rate in beyond.items()
+        )
+        raise ValueError(
+            f"No out_clk_select is left for {converter.name} at "
+            f"{converter.bit_clock / 1e9:g} Gbps: {needs}, and the "
+            f"{self.transceiver_type} takes {self.ref_clock_min / 1e6:g} to "
+            f"{self.ref_clock_max / 1e6:g} MHz. Allow another one, such as "
+            "XCVR_PROGDIV_CLK where the transceiver has it"
+        )
+
     def _set_link_layer_requirements(
         self,
         converter: conv,
@@ -1719,8 +1769,9 @@ class xilinx(xilinx_bf, xilinx_draw):
         Raises:
             Exception: Link layer output clock select invalid
             ValueError: No output clock select is left for the constraint
-                on the reference clock, or the link clock of a GTH in
-                64B66B is not to come from the XCVR output.
+                on the reference clock or for its limits, or the link
+                clock of a GTH in 64B66B is not to come from the XCVR
+                output.
         """
         if converter.jesd_class == "jesd204b":
             link_layer_div = 40
@@ -1774,6 +1825,10 @@ class xilinx(xilinx_bf, xilinx_draw):
                     "Set ref_clock_constraint to Unconstrained, or allow "
                     "XCVR_PROGDIV_CLK"
                 )
+
+        out_clk_select_options = self._drop_selects_beyond_the_reference(
+            converter, out_clk_select_options, out_clk_rate
+        )
 
         # Quick check for progdiv since it doesn't require the solver
         if out_clk_select_options == [2]:

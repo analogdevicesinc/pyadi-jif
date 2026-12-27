@@ -410,7 +410,8 @@ def check_fpga_reference_rule(
     link clock, so these two then ask for a reference of 2 and 4 times the
     link clock. The select only holds for a link whose link clock is the
     output clock of the transceiver, not for one with ``link_clock_source``
-    ``device_clock``.
+    ``device_clock``. Whatever the rule, the reference has to be within
+    ``ref_clock_min`` and ``ref_clock_max`` of the FPGA.
 
     Args:
         system: Solved system.
@@ -418,7 +419,7 @@ def check_fpga_reference_rule(
 
     Returns:
         List[Violation]: One entry per reference clock and rate it should
-        have had.
+        have had, and per limit it is beyond.
     """
     fpga = system.fpga
     if not hasattr(fpga, "ref_clock_constraint"):
@@ -436,7 +437,27 @@ def check_fpga_reference_rule(
         if not isinstance(fpga_cfg, dict) or not isinstance(jesd_cfg, dict):
             continue
         link_clock = _link_clock(jesd_cfg)
-        if not _is_number(ref) or link_clock is None:
+        if not _is_number(ref):
+            continue
+        for relation, limit, met in (
+            (
+                ">=",
+                fpga.ref_clock_min,
+                ref >= fpga.ref_clock_min - TOLERANCE_HZ,
+            ),
+            (
+                "<=",
+                fpga.ref_clock_max,
+                ref <= fpga.ref_clock_max + TOLERANCE_HZ,
+            ),
+        ):
+            if not met:
+                setting = (
+                    "ref_clock_min" if relation == ">=" else "ref_clock_max"
+                )
+                why = f"{setting} of the {fpga.transceiver_type}"
+                violations.append(Violation(clock, limit, ref, why, relation))
+        if link_clock is None:
             continue
 
         rules: Dict[float, List[str]] = {}

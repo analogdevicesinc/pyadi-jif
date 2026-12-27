@@ -100,8 +100,49 @@ def test_the_reference_is_twice_the_link_clock():
     ],
 )
 def test_another_reference_is_no_output_clock(select, reference):
-    with pytest.raises(Exception, match="No solution|breaks"):
+    # 4 * LINK for XCVR_REFCLK_DIV2 is more than the transceiver takes
+    refused = "No solution|breaks|No out_clk_select is left"
+    with pytest.raises(Exception, match=refused):
         solve(ad9081_rx(select=select), reference)
+
+
+def test_twice_the_output_clock_is_beyond_the_reference_input():
+    # 2 * 16220.16 MHz / 33 = 983.04 MHz, and a GTHE4 takes up to 820 MHz
+    system = ad9081_rx(select="XCVR_REFCLK_DIV2")
+    with pytest.raises(ValueError, match="983.04 MHz, and the GTHE4 takes"):
+        system.solve()
+    # With another select allowed that one is taken
+    system.fpga.out_clk_select = ["XCVR_REFCLK_DIV2", "XCVR_REFCLK"]
+    fpga, rate, _ = solve(system)
+    assert (fpga["out_clk_select"], rate) == ("XCVR_REFCLK", 2 * LINK)
+    system.fpga.out_clk_select = ["XCVR_REFCLK_DIV2", "XCVR_PROGDIV_CLK"]
+    fpga, rate, _ = solve(system)
+    assert (fpga["out_clk_select"], fpga["progdiv"]) == ("XCVR_PROGDIV_CLK", 33)
+    assert 60e6 <= rate <= 820e6
+
+
+def test_twice_the_output_clock_up_to_the_limit():
+    # 409.6 MSPS: 13516.8 Mbps, and 819.2 MHz is 2 / 33 of it
+    system = ad9081_rx(select="XCVR_REFCLK_DIV2")
+    system.converter.sample_clock = 409.6e6
+    system.vcxo = 102.4e6
+    fpga, rate, _ = solve(system)
+    assert (fpga["out_clk_select"], rate) == ("XCVR_REFCLK_DIV2", 819.2e6)
+
+
+def test_the_check_after_a_solve_knows_the_limits_of_the_reference():
+    system = ad9081_rx(select="XCVR_PROGDIV_CLK")
+    _, _, config = solve(system)
+    assert check_fpga_reference_rule(system, config) == []
+    output = config["clock"]["output_clocks"]["zcu102_AD9081_RX_ref_clk"]
+    for rate, limit, relation in (
+        (983.04e6, 820e6, "<="),
+        (30.72e6, 60e6, ">="),
+    ):
+        output["rate"] = rate
+        (violation,) = check_fpga_reference_rule(system, config)
+        found = (violation.expected, violation.actual, violation.relation)
+        assert found == (limit, rate, relation)
 
 
 @pytest.mark.parametrize("reference", [LINK, 2 * LINK])
