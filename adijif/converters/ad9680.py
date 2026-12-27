@@ -96,6 +96,12 @@ class ad9680(ad9680_draw, ad9680_bf):
     _decimation = 1
     _sysref_ratios = tuple(n * n for n in range(1, 11))
 
+    _model_settings = (
+        "decimation",
+        "sample_clock",
+        *("M", "L", "S", "K", "Np"),
+    )
+
     # What a new object starts with
     _default_mode = str(0x88)
     _default_sample_clock = 1e9

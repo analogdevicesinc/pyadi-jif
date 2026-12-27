@@ -124,6 +124,13 @@ class ad9144(ad9144_draw, ad9144_bf):
     interpolation_available = [1, 2, 4, 8]
     _interpolation = 1
 
+    _model_settings = (
+        "clocking_option",
+        "interpolation",
+        "sample_clock",
+        *("M", "L", "S", "K", "Np"),
+    )
+
     quick_configuration_modes = {"jesd204b": quick_configuration_modes}
 
     # Input clock requirements

@@ -120,9 +120,11 @@ add an expression to `sys.model` using the solver's native API.
   keeps its model and the constraints in it. For the AD9084, AD9088, and
   ADRV9042 a new sample rate, JESD204 mode, or `K` counts as a changed
   profile.
-- **A changed FPGA setting keeps it.** When a setting of `sys.fpga` changes
+- **A changed setting keeps it.** When a setting of `sys.fpga` changes
   (a development kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin),
-  or one of `sys.clock` when the clock chip is an AD9528, the next
+  or one of `sys.clock` when the clock chip is an AD9516 or an AD9528, or the
+  sample rate, data path rate, JESD204 mode, or `K` of an AD9680, AD9695,
+  AD9144, AD9152, AD9154, or AD9172, the next
   `sys.solve()` or `sys.initialize()` also builds the model again, but that
   is no reset you asked for: every clock constraint is added to the new
   model, also when an error in the new setting has to be corrected first.
@@ -137,7 +139,7 @@ add an expression to `sys.model` using the solver's native API.
 - **An objective goes with its model as well.** An objective that
   `sys.add_objective(...)` takes after `sys.initialize()` (Steps 4 and 5) is
   made of variables of that model, so every rebuild drops it, the one
-  after a changed FPGA or clock chip setting included: call `sys.initialize()` and
+  after a changed setting included: call `sys.initialize()` and
   `sys.add_objective(...)` again. A rebuild you did not ask for names each
   dropped objective in a `UserWarning`; `sys._model_reset()` drops them
   without one. An objective added before the first `sys.initialize()` or

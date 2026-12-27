@@ -30,12 +30,15 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 - **Decimated links**: the ADC clock has a lowest rate of 300 MSPS and a highest of 1250 MSPS, and the sample rate of the link has both over the decimation. The 300 MSPS were applied to the sample rate itself, so that a link at 250 MSPS with a decimation of 4 was refused as `sample clock too slow for device`.
 - **Rate searches**: with a decimation of more than 1, a search for the lowest rate returns a lower sample rate than before. A search for the highest sample rate stays at an ADC clock the part has: 312.5 MSPS with a decimation of 4, where it returned up to 625 MSPS. A script that sets `sample_clock_min` itself can leave that out.
 - **A part with another `name`**: `get_required_clock_names` returns `<name>_ref_clk` and `<name>_sysref`, the names that the clocks already had in a system. It returned `AD9680_ref_clk` and `AD9680_sysref` for any name.
+- **Changes after a solve**: another sample rate, decimation, JESD204 mode, or `K` builds the model again and keeps your clock constraints. The next `solve()` kept the old model, so that the clocks were those of the old rate, or it raised an error about the lane rate. After `initialize()`, `do_solve()` raises a `RuntimeError` for such a change.
 
 ## AD9144 and AD9152
 
 - **DAC clock**: a sample rate times an interpolation above the limit of the part, 2.8 GHz for the AD9144 and 2.25 GHz for the AD9152, raises an `Exception` that says `DAC Clock too fast`. With the direct clock it was solved before.
 - **On-chip PLL of the AD9144**: for a DAC clock from 720 MHz up to 750 MHz, `lo_div_mode` is 3 instead of 2, as the data sheet has it. With 2, the VCO ran below its 6 GHz.
 - **On-chip PLL at a limit**: a DAC clock that float arithmetic puts a step past a limit is at the limit. It was refused.
+- **An AD9144 with another `name`**: `get_required_clock_names` returns `<name>_ref_clk` and `<name>_sysref` in lower case. It returned `ad9144_ref_clk` and `ad9144_sysref` for any name.
+- **Changes after a solve**: another sample rate, interpolation, clocking option, JESD204 mode, or `K` builds the model again and keeps your clock constraints, as for the AD9680.
 
 ## AD9081 and AD9082
 
