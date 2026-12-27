@@ -31,7 +31,8 @@ A `Variant` holds one `LinkSetup` per link, and the settings that the release us
 - **Transceiver**: `xcvr_pll` and `out_clk` of each link, in device tree spelling.
 - **Pins**: `clock_attrs`, `pll_attrs` and `fpga_attrs`. They are fixed under `pin="reference"`. The values of a reference are compared and not fixed, except for clock rates. A clock tree that has to come out as shipped needs its dividers here.
 - **Shared outputs**: `shared` groups the clocks that one physical output drives.
-- **SYSREF**: `sysref` names the rule of the clock driver and its inputs. See [Reference values](#board-sysref-rules).
+- **SYSREF**: `sysref` names the rule of the clock driver and its inputs. State it if a clock chip or a PLL of the board makes SYSREF, also when every link is subclass 0. See [Reference values](#board-sysref-rules).
+- **Subclass**: `subclass=0` on a link turns its SYSREF request off. The model then has no clock for `<link>.sysref`.
 - **Deviations**: a `Deviation` changes a rule of a model that the board doesn't follow, with the reason and the source. If the transceiver reference isn't the link clock, set `fpga.ref_clock_constraint` to `"Unconstrained"` this way. Without it the pinned solve fails, either with an error that names `ref_clock_constraint` or with `PinnedSolveFailed`, which lists the pins and not this rule. A solve with `pin="topology"` can still succeed, with another reference rate.
 - **High density bit**: some releases set `HD` to another value than the mode table of the part has for the framing. Leave `HD` out of the `LinkSetup` and add a `Deviation` with the key `<link>.jesd.HD`. No rate follows from this bit, so it's the one JESD204 parameter that can deviate. The report gives it the verdict `design`.
 
@@ -78,7 +79,7 @@ Rules for the values:
 - Rate and divider of a `RefOut` come from the same source, and `parent` says what the divider divides. It's a key of the values of the chip, or a `Val` with the rate.
 - SYSREF on a board with an HMC7044, AD9528, or ADF4030 has the source `runtime`. The value of the device tree goes in `alt`.
 - When two sources disagree, put the other value in `alt` and add a `Conflict` for the same path.
-- An output that the model has no clock for goes in `board_only`. A clock that the model wants and the board doesn't have goes in `model_only`.
+- An output that the model has no clock for goes in `board_only`. This includes the SYSREF of a subclass 0 link. If the output is switched on, state its role as well. If the release switches it off, set `enabled=False` and give it no role. A clock that the model wants and the board doesn't have goes in `model_only`.
 
 If **pyadi-jif** can't reproduce something, say so in the data:
 

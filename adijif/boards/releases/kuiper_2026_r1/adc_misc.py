@@ -23,14 +23,14 @@ Which source wins:
 Derived from source, not observed on hardware.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. The one about SYSREF follows from what
-:func:`adijif.boards.reference.gaps` does with the entry. The others were seen in a solve with a stand-in for the converter that adijif
-lacks, a model of the AD9680 with the framing of the board. When the model
-changes, test them again and remove what no longer holds.
+registry cannot find by itself. They were seen in a solve with a stand-in
+for the converter that adijif lacks, a model of the AD9680 with the framing
+of the board. When the model changes, test them again and remove what no
+longer holds.
 
 With a stand-in for what is missing, the clocks and links of ad9083_evb,
 ad9695_fmc and ad6676evb came out as their references state them, but for
-the SYSREF outputs of ad9083_evb and ad6676evb. The stand-in for the
+the SYSREF output of ad6676evb. The stand-in for the
 oscillator of ad6676evb gave its 200 MHz, undivided, to everything but
 SYSREF. That has a solution only with the device clock taken from the
 transceivers, as the design says. The same was seen for the transmit link of
@@ -48,15 +48,6 @@ from adijif.boards.types import (
 )
 
 _GAPS: dict[str, str] = {
-    # An output with a SYSREF role is compared with the rate and the K the
-    # solver finds for the generator of the AD9528. These two have no role.
-    "data-ad9083-sysref-not-compared": (
-        "Nothing compares the four SYSREF values of this board, the rate and"
-        " the K divider of DEV_SYSREF and of FMC_SYSREF. Its link is subclass"
-        " 0, and a design with such links only states no rule for the rate and"
-        " its reference no SYSREF role, although the clock chip makes both and"
-        " the FPGA takes FMC_SYSREF"
-    ),
     "bug-jesd204b-12g5-ceiling": (
         "The link runs at 13 Gbps, and adijif refuses a JESD204B link above"
         " 12.5 Gbps whatever the converter allows"
@@ -152,19 +143,21 @@ def _ad9083_out(
     )
 
 
-def _ad9083_sysref(label: str, channel: int, line: int) -> RefOut:
+def _ad9083_sysref(label: str, channel: int, role: str, line: int) -> RefOut:
     """Output of the SYSREF generator of the AD9528.
 
     Args:
         label: Name in the device tree.
         channel: Channel number.
+        role: What it is wired to. The FPGA takes FMC_SYSREF
+            (projects/ad9083_evb/zcu102/system_top.v:138-141,167 at HDL
+            4840c81f2).
         line: Line of the signal source of the channel.
 
     Returns:
-        RefOut: The output. It has no role, as the link is subclass 0,
-        although the FPGA takes FMC_SYSREF (projects/ad9083_evb/zcu102/
-        system_top.v:138-141,167 at HDL 4840c81f2). The channel divider of
-        the device tree (5) does not divide it.
+        RefOut: The output. The link is subclass 0, so the model asks for
+        neither. The channel divider of the device tree (5) does not
+        divide it.
     """
     cite = f"{_AD9083_K}; {_AD9083_DTSI}:{line} selects the generator"
     values = {
@@ -174,7 +167,7 @@ def _ad9083_sysref(label: str, channel: int, line: int) -> RefOut:
     return RefOut(
         label,
         channel,
-        (),
+        (role,),
         values["rate_hz"],
         values["divider"],
         parent=Val(50_000_000, "derived"),
@@ -237,8 +230,8 @@ _AD9083_ZCU102 = Reference(
         ),
         _ad9083_out("FPGA_REF_CLK", 3, "rx.fpga-ref", 500e6, 2, 84),
         _ad9083_out("ADC_REF_CLK", 13, "adc.device-clock", 250e6, 4, 93),
-        _ad9083_sysref("DEV_SYSREF", 12, 103),
-        _ad9083_sysref("FMC_SYSREF", 0, 112),
+        _ad9083_sysref("DEV_SYSREF", 12, "rx.sysref", 103),
+        _ad9083_sysref("FMC_SYSREF", 0, "rx.fpga-sysref", 112),
     ),
     board_only=("DEV_SYSREF", "FMC_SYSREF"),
     conflicts=(
@@ -660,8 +653,6 @@ ENTRIES = (
         "zcu102",
         "zynqmp-zcu102-rev10-ad9083-fmc-ebz",
         "ad9083_evb",
-        "default",
-        "data-ad9083-sysref-not-compared",
         reference=_AD9083_ZCU102,
     ),
     # A model of the AD9695 has to allow SYSREF at LMFC / 8. That of the

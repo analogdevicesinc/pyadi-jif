@@ -7,6 +7,7 @@ in from the decompiled trees.
 
 from adijif import boards
 from adijif.boards.reference import gaps
+from adijif.boards.sysref_policy import evaluate, source_hz
 
 SPOT_CHECKS = {}
 
@@ -62,21 +63,18 @@ def check_the_adc_misc_subclasses():
         for link in preset.design.links:
             assert (link.subclass == 0) == subclass0, boot_dir
         # A link can go without SYSREF, so none is blocked by that
-        assert not any("SYSREF request" in text for text in preset.blockers), (
-            boot_dir
-        )
+        assert not any("SYSREF" in text for text in preset.blockers), boot_dir
 
 
-def check_the_ad9083_sysref_is_compared_with_nothing():
+def check_the_ad9083_sysref_is_compared_with_the_driver_rule():
     preset = boards.from_kuiper(_AD9083)
-    # What the blocker says. When a rule or a role is added, both go.
-    assert {path for path in gaps(preset) if "SYSREF" in path} == {
-        "outputs.DEV_SYSREF.rate_hz",
-        "outputs.DEV_SYSREF.divider",
-        "outputs.FMC_SYSREF.rate_hz",
-        "outputs.FMC_SYSREF.divider",
-    }
-    assert any("Nothing compares" in text for text in preset.blockers)
+    assert gaps(preset) == {}
+    # LMFC 125 MHz / 32 = 3.90625 MHz. It has 781.25 kHz in common with the
+    # 100 MHz / 2 of the generator, and half of that is within the 400 kHz
+    # of the device tree: 50 MHz / 128
+    policy, links = preset.design.sysref, preset.design.links
+    assert evaluate(policy, links) == 390625
+    assert source_hz(policy) / evaluate(policy, links) == 128
 
 
 def check_what_makes_the_device_clocks():
@@ -168,8 +166,8 @@ def check_the_ad9083_clock_tree():
         "FPGA_REF_CLK": ("", 3, 500e6, 2, ("rx.fpga-ref",)),
         "ADC_REF_CLK": ("", 13, 250e6, 4, ("adc.device-clock",)),
         # The generator: 50 MHz over the K the driver sets
-        "DEV_SYSREF": ("", 12, 390625.0, 128, ()),
-        "FMC_SYSREF": ("", 0, 390625.0, 128, ()),
+        "DEV_SYSREF": ("", 12, 390625.0, 128, ("rx.sysref",)),
+        "FMC_SYSREF": ("", 0, 390625.0, 128, ("rx.fpga-sysref",)),
     }
     clock = {k: v.value for k, v in _reference(_AD9083).clock.items()}
     assert clock == {

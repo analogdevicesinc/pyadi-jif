@@ -21,7 +21,10 @@ one, and the row says ``rule`` instead of ``match``:
   product of the two: half the rate with twice the divider agrees as well.
   An output of the SYSREF generator of the clock chip (AD9528) has the
   solved rate and the solved K of the generator, which every output of it
-  shares.
+  shares. With links of subclass 0 only nothing asks the solver for the
+  generator: the rate is then that of the driver rule
+  (:attr:`~adijif.boards.types.Variant.sysref`), and K follows from it and
+  the solved reference of the chip.
 
 The K divider of a SYSREF output the model has is compared with the K the
 solver found, like any other divider.
@@ -60,6 +63,7 @@ something else.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from fractions import Fraction
 from typing import Any, Iterable, Iterator, Mapping
@@ -67,6 +71,7 @@ from typing import Any, Iterable, Iterator, Mapping
 from adijif.boards import roles, sysref_policy
 from adijif.boards.types import (
     FPGA_CHIP,
+    LinkSetup,
     Preset,
     Reference,
     ReferenceReport,
@@ -1017,8 +1022,71 @@ def _pll_section(system: Any, config: Mapping[str, Any], name: str) -> Any:
     return section
 
 
+def _links_in_effect(system: Any) -> list[LinkSetup]:
+    """Links of the design as the system runs them.
+
+    Args:
+        system: Solved system.
+
+    Returns:
+        list[LinkSetup]: The links, with the framing and the sample rate an
+        override replaced. A rate that was not replaced stays exact.
+    """
+    found = []
+    for link in system.board.preset.design.links:
+        obj = system.board.links[link.name].link
+        changed = {
+            key: getattr(obj, key)
+            for key in ("M", "L", "F", "S", "K", "Np", "jesd_class")
+            if getattr(obj, key) != getattr(link, key)
+        }
+        if obj.sample_clock != float(link.sample_rate_hz):
+            changed["sample_rate_hz"] = obj.sample_clock
+        found.append(dataclasses.replace(link, **changed))
+    return found
+
+
+def _generated_by_rule(
+    system: Any, section: Mapping[str, Any]
+) -> tuple[Fraction, int | Fraction] | None:
+    """Rate of the SYSREF generator that no link of the model asks for.
+
+    With links of subclass 0 only the model leaves the generator alone, and
+    the solution has neither its rate nor K. The driver sets it up all the
+    same, from the rates of those links.
+
+    Args:
+        system: Solved system.
+        section: Solved configuration of the clock chip.
+
+    Returns:
+        tuple[Fraction, int | Fraction] | None: Rate in hertz as the rule of the
+        design gives it, and the K it takes to make that from the solved
+        reference and R1. ``None`` when a link does ask for SYSREF, or the
+        driver rejects the links.
+    """
+    board = system.board
+    if any(
+        binding.link.sysref_source != "none" for binding in board.links.values()
+    ):
+        return None
+    try:
+        rate = sysref_policy.evaluate(
+            board.preset.design.sysref, _links_in_effect(system)
+        )
+    except ValueError:
+        return None
+    clock = system.clock
+    source = Fraction(section["vcxo"]) * (2 if clock.use_vcxo_double else 1) / 2
+    if not clock.sysref_external:
+        source /= section["r1"]
+    k = source / rate
+    return rate, int(k) if k.denominator == 1 else k
+
+
 def _rule_rows(
     rows: _Rows,
+    system: Any,
     output: RefOut,
     section: Mapping[str, Any],
     served: bool,
@@ -1027,6 +1095,7 @@ def _rule_rows(
 
     Args:
         rows: Row collector.
+        system: Solved system.
         output: The output.
         section: Solved configuration of the chip that makes it.
         served: The model has a clock for the output: its rate and its
@@ -1037,6 +1106,8 @@ def _rule_rows(
     if _is_generated(rows.preset, output):
         # The solved generator. Every output of it has its rate and its K
         rate, divider = section.get("sysref"), section.get("k")
+        if rate is None and divider is None and section:
+            rate, divider = _generated_by_rule(system, section) or (None, None)
         if rate is not None and divider is not None:
             source = rate * divider
     elif not isinstance(output.parent, Val) and (
@@ -1179,7 +1250,7 @@ def _output_rows(
                 value_path=f"{base}.divider",
                 rate=False,
             )
-        _rule_rows(rows, output, section, served)
+        _rule_rows(rows, system, output, section, served)
 
     extra = sorted(
         role for role in roles.model_roles(system) if role not in covered

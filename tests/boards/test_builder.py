@@ -11,7 +11,7 @@ import pytest
 import adijif
 from adijif import boards
 from adijif.boards import registry, roles
-from adijif.boards.reference import chip_kind, iter_values, stale
+from adijif.boards.reference import chip_kind, gaps, iter_values, stale
 from adijif.boards.types import (
     ClockNode,
     ConverterSlot,
@@ -1610,6 +1610,83 @@ def test_an_override_can_ask_for_a_sysref_rate(rate, k):
     )
     clock = system.solve()["clock"]
     assert (clock["k"], clock["sysref"]) == (k, rate)
+
+
+# --- subclass 0: the clock chip can make a SYSREF nobody asked the model for
+
+
+_BOARD_SYSREF = [
+    f"outputs.{label}.{name}"
+    for label in ("DEV_SYSREF", "FMC_SYSREF")
+    for name in ("rate_hz", "divider")
+]
+
+
+def test_sysref_of_a_subclass_0_board_is_compared_with_the_driver_rule():
+    # LMFC 7.68 MHz, halved to 0.96 MHz by the limit; 61.44 MHz / 64
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    assert (preset.status, gaps(preset)) == ("ready", {})
+    solution = boards.solve_preset(preset, pin="reference")
+    clock = solution.config["clock"]
+    assert "k" not in clock and "sysref" not in clock
+    assert not any("sysref" in name for name in clock["output_clocks"])
+    for path, value in zip(_BOARD_SYSREF, [960e3, 64] * 2, strict=True):
+        row = solution.report.row(path)
+        assert (row.actual, row.verdict) == (value, "rule"), path
+
+
+@pytest.mark.parametrize(
+    "sysref, wrong", [((960e3, 128), "divider"), ((480e3, 64), "rate_hz")]
+)
+def test_a_wrong_sysref_of_a_subclass_0_board_is_a_mismatch(sysref, wrong):
+    preset = synthetic.bench_trx_subclass0(sysref)
+    system = boards.build_preset(preset, pin="reference")
+    report = boards.check(system, system.solve())
+    assert {row.path for row in report.mismatches} == {
+        path for path in _BOARD_SYSREF if path.endswith(wrong)
+    }
+
+
+def test_k_of_a_subclass_0_board_follows_the_solved_reference():
+    # With R1 at 2 the generator divides 30.72 MHz, and K halves
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    solution = boards.solve_preset(preset, pin="reference")
+    solution.config["clock"]["r1"] = 2
+    report = boards.check(solution.system, solution.config)
+    row = report.row("outputs.FMC_SYSREF.divider")
+    assert (row.actual, row.verdict) == (32, "mismatch")
+
+
+def test_the_driver_rule_follows_an_override_of_the_sample_rate():
+    # LMFC 204.8 MHz / 32 = 6.4 MHz has 1.28 MHz in common with 61.44 MHz,
+    # which is halved once
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    solution = boards.solve_preset(
+        preset,
+        pin="topology",
+        overrides={"rx.sample_rate": 204.8e6, "tx.sample_rate": 204.8e6},
+    )
+    row = solution.report.row("outputs.FMC_SYSREF.rate_hz")
+    assert (row.actual, row.verdict) == (640e3, "differs")
+
+
+def test_without_a_rule_the_sysref_of_a_subclass_0_board_is_a_gap():
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    design = dataclasses.replace(preset.design, sysref=None)
+    assert set(_BOARD_SYSREF) <= set(
+        gaps(dataclasses.replace(preset, design=design))
+    )
+
+
+def test_what_the_model_asks_for_depends_on_the_subclass():
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    for role in ("rx.sysref", "tx.sysref", "trx.sysref", "rx.fpga-sysref"):
+        assert not roles.is_modelled(role, preset), role
+    for role in ("trx.device-clock", "rx.fpga-ref"):
+        assert roles.is_modelled(role, preset), role
+    preset = synthetic.PRESETS["bench_trx"]
+    assert roles.is_modelled("rx.sysref", preset)
+    assert not roles.is_modelled("rx.fpga-sysref", preset)
 
 
 # --- rates: a device tree states a rate in whole hertz ----------------------

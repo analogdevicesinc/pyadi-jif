@@ -870,6 +870,51 @@ def bench_trx_channels(**reference):
     return bench_trx_60khz({"sysref_from": "channel_divider"}, **reference)
 
 
+def bench_trx_subclass0(sysref=(960e3, 64), **reference):
+    """The AD9528 bench with links of subclass 0 only.
+
+    The links ask for no SYSREF. The driver sets the generator up all the
+    same, the board has both outputs, and the model has none of them. The
+    LMFC is 245.76 MHz / 32 = 7.68 MHz. It divides the 61.44 MHz of the
+    generator, and halved three times it is within the limit of 1 MHz.
+
+    Args:
+        sysref: Rate and K the reference states.
+        reference: Other fields of the reference.
+    """
+    (variant,) = BENCH_TRX.carriers["zc706"]
+    params = {**variant.sysref.params, "max_sysref_hz": 1_000_000}
+    variant = dataclasses.replace(
+        variant,
+        links=tuple(
+            dataclasses.replace(link, subclass=0) for link in variant.links
+        ),
+        sysref=dataclasses.replace(variant.sysref, params=params),
+    )
+    spec = dataclasses.replace(
+        BENCH_TRX, name="bench_trx_subclass0", carriers={"zc706": (variant,)}
+    )
+    rate, k = sysref
+    expected = dataclasses.replace(
+        BENCH_TRX_REFERENCE,
+        links=tuple(
+            dataclasses.replace(link, jesd=jesd(subclass=0, **_TRX_JESD))
+            for link in BENCH_TRX_REFERENCE.links
+        ),
+        outputs=tuple(
+            dataclasses.replace(
+                output, rate_hz=val(rate, "runtime"), divider=val(k, "runtime")
+            )
+            if output.label in ("DEV_SYSREF", "FMC_SYSREF")
+            else output
+            for output in BENCH_TRX_REFERENCE.outputs
+        ),
+        board_only=("DEV_SYSREF", "FMC_SYSREF"),
+        **reference,
+    )
+    return preset(spec, "zc706", reference=expected)
+
+
 SYSREF_OF_A_CHANNEL = {
     "waived": {
         "outputs.DEV_SYSREF.rate_hz": (
@@ -888,6 +933,7 @@ PRESETS = {
     "bench_trx": preset(BENCH_TRX, "zc706", reference=BENCH_TRX_REFERENCE),
     "bench_trx_60khz": bench_trx_60khz(),
     "bench_trx_channels": bench_trx_channels(**SYSREF_OF_A_CHANNEL),
+    "bench_trx_subclass0": bench_trx_subclass0(),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
@@ -932,6 +978,12 @@ SPOT_CHECKS = {
         "jesd_adc.bit_clock": 4915.2e6,
         "jesd_dac.bit_clock": 4915.2e6,
     },
+}
+# The links ask for no SYSREF, so the model has none
+SPOT_CHECKS["bench_trx_subclass0"] = {
+    path: value
+    for path, value in SPOT_CHECKS["bench_trx"].items()
+    if "sysref" not in path
 }
 SPOT_CHECKS["bench_subclass0"] = {
     "clock.vco": 3e9,

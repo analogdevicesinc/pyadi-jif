@@ -317,7 +317,8 @@ class LinkSetup:
     HD: int | None = None
 
     subclass: int = 1
-    """JESD204 subclass. 0 turns the SYSREF request off."""
+    """JESD204 subclass. 0 turns the SYSREF request of the link off. The
+    board can have a SYSREF all the same, see :attr:`Variant.sysref`."""
 
     datapath: Mapping[str, Any] = field(default_factory=dict)
     """Attributes set before the rate, on the link's ``datapath`` object when
@@ -468,7 +469,9 @@ class Variant:
     holds at both pin levels."""
 
     sysref: SysrefPolicy | None = None
-    """How the SYSREF rate is decided at run time."""
+    """How the SYSREF rate is decided at run time. Stated when a clock chip
+    or a PLL of the board makes SYSREF, whatever the subclass of the links,
+    and left out when the FPGA makes it or nothing does."""
 
     configure: Callable[[Any, Any], None] | None = None
     """``configure(system, preset)``: called after the links are set, at both
@@ -586,7 +589,13 @@ class RefOut:
 
     roles: tuple[str, ...]
     """Role ids the output serves. Ex: ``("adc.device-clock",)``. Empty for
-    an output the model does not request (listed in ``board_only``).
+    an output with no use on the board, or one that is switched off
+    (listed in ``board_only``).
+
+    ``<link>.fpga-sysref``, and ``<link>.sysref`` of a subclass 0 link, are
+    clocks the model does not request. An output that is wired to one still
+    states the role, so that its rate is held to :attr:`Variant.sysref`, and
+    is listed in ``board_only``.
 
     A role is on one output, unless its slot has several instances: then
     each chip has its own output for it (``DEV_REFCLK_A`` and
@@ -619,8 +628,10 @@ class RefOut:
     :class:`Val` when the chip reports no such value (the AD9528 SYSREF
     generator divides ``VCXO / 2``:
     ``Val(61_440_000, "derived")``). The divider of a SYSREF output is
-    then compared with the K divider the solver found for the generator;
-    the divider of any other output has nothing to be compared with."""
+    then compared with the K divider the solver found for the generator,
+    or, when every link is subclass 0 and none asks for it, with the K the
+    driver rule leads to; the divider of any other output has nothing to be
+    compared with."""
 
     chip: str = ""
     """The chip the output belongs to. ``""`` is the clock chip
@@ -631,7 +642,7 @@ class RefOut:
 
     enabled: bool = True
     """False for a channel the release programs and leaves switched off
-    (the SYSREF outputs of a subclass 0 design). It keeps its rate and
+    (the SYSREF outputs of some subclass 0 designs). It keeps its rate and
     divider, serves no role and is listed in ``board_only``."""
 
     __hash__ = None  # type: ignore[assignment]
@@ -979,8 +990,8 @@ class ReportRow:
 
     - ``match``: equal to the value of the model;
     - ``rule``: equal to what a rule gives where the model has no value
-      (K of the AD9528, E of a 204C link, the rate of an output the model
-      has no clock for);
+      (E of a 204C link, the rate and divider of an output the model has no
+      clock for);
     - ``design``: equal to what the design sets and the model only
       repeats (the subclass, and a JESD parameter the mode table of the
       part has no column for, often K, N and CS);

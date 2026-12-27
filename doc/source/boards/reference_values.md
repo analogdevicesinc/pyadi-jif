@@ -98,4 +98,11 @@ The rule isn't what the solver is compared with. The model of the AD9528 has the
 
 The AD9528 driver leaves a subclass 0 link out if it can't find a common rate with it.
 
+### Subclass 0 links
+
+A subclass 0 link doesn't ask for SYSREF, and the model has no SYSREF clock for it. What the board does decides what the reference states:
+
+- **The release switches the SYSREF outputs off.** They keep their rate and divider, have no role, and are listed in `board_only`. There is no SYSREF rule.
+- **The clock chip makes SYSREF all the same.** `ad9083_evb` is an example. Each output states what it's wired to, `<link>.sysref` or `<link>.fpga-sysref`, and is listed in `board_only`. The design names the SYSREF rule. If no link of the board asks for SYSREF, the solution of an AD9528 has no K. The report then compares the rate with the rule, and K with the solved input of the generator divided by that rate. These rows have the verdict `rule`.
+
 These rules were read from the drivers in Linux commit `4b2e305bc496`. A test works the rule out for every entry that has a reference and compares it with the stored rate.

@@ -381,13 +381,20 @@ def test_sysref_policy_reproduces_the_stored_sysref(preset):
     made = [o for o in sysrefs if chip_kind(preset, o.chip) != "fpga"]
     subclass1 = [link for link in design.links if link.subclass == 1]
     if not subclass1:
-        # Subclass 0: no SYSREF, so no rule and no output that serves one
-        assert design.sysref is None
-        assert not sysrefs
-        pytest.skip("every link is subclass 0")
+        # A clock chip can make SYSREF all the same. The output then says
+        # what it is wired to, so that the rule below holds for it as well
+        silent = [
+            output.label
+            for output in reference.outputs
+            if output.enabled
+            and not output.roles
+            and "sysref" in output.label.lower()
+        ]
+        assert not silent, f"{silent} are switched on and have no role"
     if design.sysref is None:
         # No rule is right only when no clock chip makes SYSREF: the FPGA
-        # does, or the board has none and the model's request is declared
+        # does, or the board has none and the model's request is declared,
+        # or the links are subclass 0 and the outputs are switched off
         assert not made, (
             f"{made[0].label} is a SYSREF of a clock chip and the design"
             " has no SysrefPolicy"
@@ -398,7 +405,7 @@ def test_sysref_policy_reproduces_the_stored_sysref(preset):
             assert role in served or role in reference.model_only, role
         pytest.skip("no clock chip makes SYSREF")
     rate = sysref_policy.evaluate(design.sysref, design.links)
-    assert sysrefs
+    assert made
     for output in sysrefs:
         assert Fraction(output.rate_hz.value) == rate, output.label
     for link in subclass1:

@@ -89,6 +89,20 @@ _AD9083 = Variant(
         ),
     ),
     clock_attrs={"m1": 4, "n2": 10, "r1": 1},
+    # The link asks for no SYSREF. The driver of the AD9528 sets its
+    # generator up all the same and takes the rate of the link into account
+    # (drivers/iio/frequency/ad9528.c:1311-1330), and the FPGA takes the
+    # result. The limit: adi-ad9083-fmc-ebz.dtsi:45
+    sysref=SysrefPolicy(
+        "ad9528",
+        {
+            "vcxo_hz": 100_000_000,
+            "m1": 4,
+            "n2": 10,
+            "r1": 1,
+            "max_sysref_hz": 400_000,
+        },
+    ),
     deviations=(
         _reference_apart(
             "the link clock is the transceiver output clock"
