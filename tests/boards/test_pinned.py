@@ -57,7 +57,7 @@ def test_spot_checks_cover_the_clocks_every_board_has(name):
         (missing, *_) = pinned.missing_spot_checks(preset, system, less)
         assert paths[0] in missing
     links = [link.name for link in preset.design.links]
-    waived = name == "bench_trx_60khz"
+    waived = name == "bench_trx_channels"
     kinds = ["fpga-ref"] if waived else ["fpga-ref", "sysref"]
     for link in links:
         for kind in kinds:

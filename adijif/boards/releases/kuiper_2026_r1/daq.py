@@ -1091,8 +1091,9 @@ _AD9680_MIN = (
     " rate ('sample clock too slow for device')"
 )
 # The SYSREF rate is in the reference of both daq3 trees. Each of the first
-# three sentences names one part that has no solution for it on its own:
-# with two of them out of the way the third still has none.
+# two sentences names one converter model that has no solution for it on its
+# own. With both out of the way the SYSREF generator of the AD9528 solves to
+# the rate and to K 16.
 _AD9680_SYSREF = (
     "the AD9680 model allows a SYSREF only at LMFC / n^2, and the SYSREF of"
     " this board is at LMFC / 37 (1041666.67 Hz)"
@@ -1100,12 +1101,6 @@ _AD9680_SYSREF = (
 _AD9152_SYSREF = (
     "the AD9152 model allows a SYSREF only at LMFC / n with n up to 20, and"
     " the SYSREF of this board is at LMFC / 37 (1041666.67 Hz)"
-)
-_AD9528_SYSREF = (
-    "the SYSREF of this board comes from the AD9528 SYSREF generator (K"
-    " divider, adi-daq3.dtsi:49-50), which a system does not use: it"
-    " requests SYSREF as a channel divider output, and the divider would be"
-    " 1184"
 )
 # xilinx_transceiver.c:397-417,535-564 against the solver, which has no
 # objective for M. Both sets give the same PLL and lane rate.
@@ -1117,7 +1112,6 @@ _DAQ3_XCVR_M = (
 _DAQ3_BLOCKERS = (
     _AD9680_SYSREF,
     _AD9152_SYSREF,
-    _AD9528_SYSREF,
     _DAQ3_XCVR_M,
 )
 

@@ -1,6 +1,8 @@
 """AD9528 clock chip model."""
 
-from typing import Dict, List, Union
+from math import isfinite
+from numbers import Real
+from typing import Any, Dict, List, Optional, Union
 
 from adijif.clocks.ad9528_bf import ad9528_bf
 from adijif.solvers import CpoExpr, CpoSolveResult, GK_Intermediate
@@ -9,7 +11,13 @@ from adijif.solvers import CpoExpr, CpoSolveResult, GK_Intermediate
 class ad9528(ad9528_bf):
     """AD9528 clock chip model.
 
-    This model currently supports VCXO+PLL2 configurations
+    This model currently supports VCXO+PLL2 configurations.
+
+    The channel dividers divide the M1 output. SYSREF has a generator of its
+    own, which divides the VCXO behind the doubler and R1 by ``2 * K``. There
+    is one K, so every output that carries the SYSREF of the generator has
+    the same rate. An output can carry that SYSREF or its channel divider,
+    and :attr:`sysref_from` says which one a system uses.
     """
 
     name = "AD9528"
@@ -19,8 +27,8 @@ class ad9528(ad9528_bf):
     m1_available = [3, 4, 5]
     """ Output dividers """
     d_available = [*range(1, 1024)]
-    """ sysref dividers """
-    k_available = [*range(0, 65536)]
+    """ K divider of the SYSREF generator, 16 bits """
+    k_available = [*range(1, 65536)]
     """ VCXO multiplier """
     n2_available = [*range(1, 256)]
     """ VCO calibration dividers """
@@ -65,6 +73,7 @@ class ad9528(ad9528_bf):
         "pfd_max",
         "use_vcxo_double",
         "sysref_external",
+        "_sysref_from",
         "_sysref",
     )
     """Every setting that is read while the solver model is built. A system
@@ -75,7 +84,24 @@ class ad9528(ad9528_bf):
 
     # sysref parameters
     sysref_external = False
-    _sysref = None
+    """The SYSREF generator divides the VCXO itself instead of VCXO / R1."""
+
+    _sysref_sources = ("generator", "channel_divider")
+    _sysref_from = "generator"
+    _sysref: Optional[Union[int, float]] = None
+    _sysref_solved: Optional[float] = None
+    _sysref_names: List[str] = []
+    """Outputs of the current model that carry SYSREF of the generator."""
+
+    _generator_in_use = False
+    """The current model ties the K divider to something."""
+
+    _sysref_match = 1e-11
+    """Relative difference between the SYSREF of the generator and a
+    fraction of the multiframe clock that still counts as equal. Both are
+    floats made of different divisions: for 100 MHz / 3 / 32 and the LMFC of
+    the same link over 37 they are equal to the last bits, not always to the
+    last one, and the solver takes an equality literally."""
 
     @property
     def m1(self) -> Union[int, List[int]]:
@@ -127,9 +153,10 @@ class ad9528(ad9528_bf):
 
     @property
     def k(self) -> Union[int, List[int]]:
-        """Sysref dividers.
+        """K divider of the SYSREF generator.
 
-        Valid dividers are 0->65535
+        The generator divides VCXO / R1 by 2 * K. Valid dividers are
+        1->65535
 
         Returns:
             int: Current allowable dividers
@@ -138,9 +165,10 @@ class ad9528(ad9528_bf):
 
     @k.setter
     def k(self, value: Union[int, List[int]]) -> None:
-        """Sysref dividers.
+        """K divider of the SYSREF generator.
 
-        Valid dividers are 0->65535
+        The generator divides VCXO / R1 by 2 * K. Valid dividers are
+        1->65535
 
         Args:
             value (int, list[int]): Allowable values for divider
@@ -259,30 +287,82 @@ class ad9528(ad9528_bf):
         return self.vcxo / r1 * m1 * n2
 
     @property
-    def sysref(self) -> int:
-        """SYSREF Frequency in Hz.
+    def sysref_from(self) -> str:
+        """What a system makes the SYSREF of the converters with.
+
+        ``generator`` is the SYSREF generator with its K divider, 1 to
+        65535. Every SYSREF then has the same rate. This is how the Linux
+        driver sets the part up, and the default. ``channel_divider`` is
+        the channel divider of each SYSREF output, 1 to 256, which can have
+        rates of their own.
+
+        A clock requested by name in ``set_requested_clocks`` is always a
+        channel divider output.
 
         Returns:
-            int: computed sysref frequency
+            str: ``generator`` or ``channel_divider``
         """
-        r1 = self._get_val(self.config["r1"])
-        k = self._get_val(self.config["k"])
+        return self._sysref_from
 
-        if self.sysref_external:
-            sysref_src = self.vcxo
-        else:
-            sysref_src = self.vcxo / r1
+    @sysref_from.setter
+    def sysref_from(self, value: str) -> None:
+        """Choose what makes SYSREF in a system.
 
-        return sysref_src / (2 * k)
+        Args:
+            value (str): ``generator`` or ``channel_divider``
+
+        Raises:
+            ValueError: Any other value
+        """
+        if value not in self._sysref_sources:
+            raise ValueError(
+                f"{value!r} invalid for sysref_from. Only"
+                f" {', '.join(map(repr, self._sysref_sources))} possible"
+            )
+        self._sysref_from = value
+
+    @property
+    def sysref(self) -> Optional[Union[int, float]]:
+        """SYSREF Frequency in Hz.
+
+        Setting it asks for that rate: of the SYSREF generator, or of each
+        SYSREF a system requests when ``sysref_from`` is
+        ``channel_divider``. A rate that is no whole number of hertz can be
+        given rounded: CPLEX takes the SYSREF within 1 Hz and one part in a
+        million of it. ``None`` leaves the rate to the solver.
+
+        Returns:
+            int, float: SYSREF of the generator in the last solution, the
+            rate asked for when there is none, None when neither is known
+        """
+        if self._sysref_solved is not None:
+            return self._sysref_solved
+        return self._sysref
 
     @sysref.setter
-    def sysref(self, value: Union[int, float]) -> None:
+    def sysref(self, value: Optional[Union[int, float]]) -> None:
         """Set sysref frequency.
 
         Args:
-            value (int, float): Frequency
+            value (int, float): Frequency, None to leave it to the solver
+
+        Raises:
+            ValueError: The value is not a rate
         """
-        self._sysref = int(value)
+        if value is not None:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, Real)
+                or not isfinite(value)
+                or value <= 0
+            ):
+                raise ValueError(
+                    f"sysref takes a rate in hertz above 0, not {value!r}"
+                )
+            whole = int(value)
+            value = whole if whole == value else float(value)
+        self._sysref = value
+        self._sysref_solved = None
 
     def get_config(self, solution: CpoSolveResult = None) -> Dict:
         """Extract configurations from solver results.
@@ -297,11 +377,19 @@ class ad9528(ad9528_bf):
             Dict: Dictionary of clocking rates and dividers for configuration.
                 ``vco`` is the PLL2 VCO rate and ``m1_out`` the rate after
                 the M1 VCO divider, which the channel dividers divide down.
+                ``out_dividers`` lists the channel dividers in use.
+                When the SYSREF generator is in use ``k`` is its divider and
+                ``sysref`` its rate. ``output_clocks`` has one entry per
+                output with its ``rate`` and ``divider``, the channel
+                divider. An output that carries the SYSREF of the generator
+                has no channel divider: its ``divider`` is None, it is not
+                in ``out_dividers``, its ``k_divider`` is ``k`` and its
+                ``source`` is ``sysref_generator``.
 
         Raises:
             Exception: If solver is not called first
         """
-        if not self._clk_names:
+        if not self._clk_names and not self._sysref_names:
             raise Exception(
                 "set_requested_clocks must be called before get_config"
             )
@@ -335,10 +423,6 @@ class ad9528(ad9528_bf):
             "output_clocks": [],
         }
 
-        if self._sysref:
-            config["k"] = self._get_val(self.config["k"])
-            config["sysref"] = self.sysref
-
         clk = self.vcxo * config["n2"] / config["r1"]
 
         output_cfg = {}
@@ -348,6 +432,21 @@ class ad9528(ad9528_bf):
                 "rate": rate,
                 "divider": div,
             }
+
+        if self._generator_in_use:
+            k = self._get_val(self.config["k"])
+            # One division, so rounded once
+            r1 = 1 if self.sysref_external else config["r1"]
+            self._sysref_solved = self.vcxo / (2 * r1 * k)
+            config["k"] = k
+            config["sysref"] = self._sysref_solved
+            for name in self._sysref_names:
+                output_cfg[name] = {
+                    "rate": self._sysref_solved,
+                    "divider": None,
+                    "k_divider": k,
+                    "source": "sysref_generator",
+                }
 
         config["output_clocks"] = output_cfg
         config["m1_out"] = clk
@@ -422,6 +521,111 @@ class ad9528(ad9528_bf):
         # Add requested clocks to output constraints
         self.config["out_dividers"] = []
         self._clk_names = []  # Reset clock names
+        self._sysref_names = []
+        self._sysref_solved = None
+        self._generator_in_use = False
+        if self._sysref is not None and self._sysref_from == "generator":
+            self._pin_sysref(self._sysref_of_the_generator())
+
+    def _sysref_of_the_generator(self) -> Any:
+        """Use the SYSREF generator in the current model.
+
+        Returns:
+            Any: Rate of the generator, an expression of R1 and the one K.
+        """
+        self._generator_in_use = True
+        source = self.vcxo
+        if not self.sysref_external:
+            source = source / self.config["r1"]
+        return source / (2 * self.config["k"])
+
+    @staticmethod
+    def _sysref_tolerance(rate: Union[int, float]) -> float:
+        """How far SYSREF can be from a rate that asks for it.
+
+        A rate is often written in whole hertz. Two settings of the K
+        divider are at least one part in 65535 apart, so no other K fits.
+
+        Args:
+            rate (int, float): Rate asked for in hertz
+
+        Returns:
+            float: Largest difference in hertz
+        """
+        return min(1.0, rate * 1e-6)
+
+    def _pin_sysref(self, output: Any) -> None:
+        """Hold a SYSREF to the rate set as :attr:`sysref`.
+
+        Args:
+            output (Any): SYSREF of the generator or of a channel divider
+
+        Raises:
+            ValueError: The dividers are fixed to another rate
+        """
+        rate = self._sysref
+        margin = self._sysref_tolerance(rate)
+        if isinstance(output, Real):
+            # Every divider is a fixed number, nothing is left to solve
+            if abs(output - rate) > margin:
+                raise ValueError(
+                    f"The dividers of the {self.name} are fixed to a SYSREF"
+                    f" of {output} Hz, and sysref asks for {rate} Hz"
+                )
+        elif self.solver == "gekko":
+            self._add_equation([output == rate])
+        else:
+            self._add_equation(
+                [rate - margin <= output, output <= rate + margin]
+            )
+
+    def request_sysref_constraint(
+        self, clk_name: str
+    ) -> Union[int, float, CpoExpr, GK_Intermediate]:
+        """Get the abstract SYSREF of a converter.
+
+        See :attr:`sysref_from` for what makes it.
+
+        Args:
+            clk_name (str):  String of clock name
+
+        Returns:
+            (int or float or CpoExpr or GK_Intermediate): Abstract
+                or concrete clock reference
+        """
+        if self._sysref_from == "generator":
+            self._sysref_names.append(clk_name)
+            return self._sysref_of_the_generator()
+        output = self.request_clock_constraint(clk_name)
+        if self._sysref is not None:
+            self._pin_sysref(output)
+        return output
+
+    def _require_sysref(
+        self,
+        output: Union[int, float, CpoExpr, GK_Intermediate],
+        required: Union[int, float, CpoExpr, GK_Intermediate],
+    ) -> None:
+        """Tie a SYSREF of this chip to the one a converter link needs.
+
+        The generator has a K for whole ratios only, and one K for all
+        links, so the comparison allows for the last bits of the floats
+        (see ``_sysref_match``). That also keeps CP Optimizer away from two
+        equalities on the one rate of the generator, which it can get wrong.
+
+        Args:
+            output (int, float, CpoExpr, GK_Intermediate): SYSREF as
+                :meth:`request_sysref_constraint` returned it.
+            required (int, float, CpoExpr, GK_Intermediate): SYSREF the
+                converter model asks for.
+        """
+        if self._sysref_from != "generator" or self.solver == "gekko":
+            super()._require_sysref(output, required)
+            return
+        above = 1 + self._sysref_match
+        self._add_equation(
+            [output <= required * above, required <= output * above]
+        )
 
     def request_clock_constraint(
         self, clk_name: str
@@ -455,24 +659,22 @@ class ad9528(ad9528_bf):
 
         Raises:
             Exception: If len(out_freqs) != len(clk_names)
+            ValueError: ``sysref`` is set and ``sysref_from`` is
+                ``channel_divider``
         """
         self._last_config = None
         if len(clk_names) != len(out_freqs):
             raise Exception("clk_names is not the same size as out_freqs")
+        if self._sysref is not None and self._sysref_from != "generator":
+            raise ValueError(
+                "sysref is the rate of the SYSREF generator, and sysref_from"
+                " is 'channel_divider'. Request SYSREF from a channel divider"
+                " as one of the output clocks"
+            )
 
         # Setup clock chip internal constraints
         self.setup_constraints(vcxo)
         self._clk_names = list(clk_names)
-
-        if self._sysref:
-            if self.sysref_external:
-                sysref_src = self.vcxo
-            else:
-                sysref_src = self.vcxo / self.config["r1"]
-
-            self._add_equation(
-                [sysref_src / (2 * self.config["k"]) == self._sysref]
-            )
 
         # Add requested clocks to output constraints
         for out_freq, name in zip(out_freqs, clk_names):  # noqa: B905

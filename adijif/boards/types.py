@@ -619,8 +619,8 @@ class RefOut:
     :class:`Val` when the chip reports no such value (the AD9528 SYSREF
     generator divides ``VCXO / 2``:
     ``Val(61_440_000, "derived")``). The divider of a SYSREF output is
-    then compared with the SYSREF rule of the design; the divider of any
-    other output has nothing to be compared with."""
+    then compared with the K divider the solver found for the generator;
+    the divider of any other output has nothing to be compared with."""
 
     chip: str = ""
     """The chip the output belongs to. ``""`` is the clock chip

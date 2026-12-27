@@ -40,9 +40,8 @@ build of an entry today: one ADRV9009 with its main receiver and its
 transmitter, ``adrv9009_rx`` and ``adrv9009_tx`` in place of the ADRV9008,
 ``adrv9009_rx`` in place of the observation receiver, and zcu102 in place of
 the carrier of the module. With the output clock select of the transceiver
-left open, a longer channel divider of the AD9528 on zc706 and the filters
-left out, these solve to the clocks, rates and framing below, the other
-HMC7044 of the module included. The observation link of the zc706 trees is
+left open and the filters left out, these solve to the clocks, rates and
+framing below, the other HMC7044 of the module included. The observation link of the zc706 trees is
 the exception: the receive model refuses its lane rate. Nothing stands in
 for the Arria 10, so a solve has not shown what its model has to do. When
 the model changes, test the reasons again and remove what no longer holds.
@@ -1469,14 +1468,6 @@ _GAPS: dict[str, str] = {
         " as their reference and get the link clock on another path, so the"
         " model finds no solution for them"
     ),
-    "sysref-generator": (
-        "The SYSREF of this board, 3.84 MHz, comes from the SYSREF generator"
-        " of the AD9528 (K divider 16). The model of the chip has the"
-        " generator, but a system never asks it for SYSREF: it requests"
-        " SYSREF as a channel divider output. That would take a divider of"
-        " 320 from the 1228.8 MHz the channels divide, and a channel divider"
-        " ends at 256 on the part"
-    ),
     "observation-lane-rate": (
         "The receive model of the ADRV9009, the closest adijif has to the"
         " observation receiver, refuses lane rates below 3686.4 Mbps. The"
@@ -1589,7 +1580,6 @@ ENTRIES = (
         "adrv9009",
         "default",
         "reference-is-not-the-link-clock",
-        "sysref-generator",
         "observation-lane-rate",
         "filters-not-in-the-solution",
         reference=_adrv9009_zc706(),
@@ -1611,7 +1601,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-adrv9008-1-2/zynq-zc706-adv7511-adrv9008-1",
         "adrv9008_1",
         "default",
-        "sysref-generator",
         "filters-not-in-the-solution",
         reference=_adrv9008_1("zc706"),
     ),
@@ -1634,7 +1623,6 @@ ENTRIES = (
         "adrv9008_2",
         "default",
         "reference-is-not-the-link-clock",
-        "sysref-generator",
         "observation-lane-rate",
         "filters-not-in-the-solution",
         reference=_adrv9008_2("zc706"),

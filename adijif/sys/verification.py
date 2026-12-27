@@ -201,6 +201,97 @@ def _divider_source_rate(clock: Any, cfg: Dict) -> Optional[float]:
     return None
 
 
+def _link_names(system: "systemc") -> List[str]:
+    """Name every link has in a configuration, as in ``jesd_<name>``.
+
+    Args:
+        system: Solved system.
+
+    Returns:
+        List[str]: The name of the converter, or of each part of one that
+        holds several links.
+    """
+    names: List[str] = []
+    converters = system.converter
+    for conv in converters if isinstance(converters, list) else [converters]:
+        names.extend(conv._nested if conv._nested else [conv.name])
+    return names
+
+
+def _sysref_generator_violations(
+    system: "systemc", config: Dict, cfg: Dict
+) -> List[Violation]:
+    """Check the outputs that carry SYSREF of the AD9528 generator.
+
+    There is one generator with one K divider: its rate is the VCXO behind
+    the doubler and R1 over ``2 * K``, every output has that rate, and it
+    divides the multiframe clock of the link the output belongs to.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+        cfg: Its clock chip section.
+
+    Returns:
+        List[Violation]: One entry per output and rule that is not met. An
+        output with a wrong K is listed whatever the difference in rate.
+    """
+    clock = system.clock
+    made = {
+        name: output
+        for name, output in cfg["output_clocks"].items()
+        if output.get("source") == "sysref_generator"
+    }
+    if not made and "k" not in cfg:
+        return []
+    source = cfg["vcxo"] * (2 if clock.use_vcxo_double else 1) / 2
+    if not clock.sysref_external:
+        source /= cfg["r1"]
+    lowest, highest = min(clock.k_available), max(clock.k_available)
+
+    def nearest(k: Any) -> int:
+        """Find the K divider the chip can hold that is closest to a value."""
+        whole = round(k) if _is_number(k) else lowest
+        return min(max(whole, lowest), highest)
+
+    shared = cfg.get("k")
+    found = [("sysref", cfg.get("sysref"), shared)]
+    found += [
+        (name, output.get("rate"), output.get("k_divider"))
+        for name, output in made.items()
+    ]
+    violations: List[Violation] = []
+    for name, rate, k in found:
+        expected = source / nearest(k)
+        actual = rate if _is_number(rate) else float("nan")
+        why = f"SYSREF generator: {source} Hz / K divider {k}"
+        if k != nearest(k):
+            why += f", which is no whole number of {lowest} to {highest}"
+        elif abs(actual - expected) <= min(TOLERANCE_HZ, expected * 1e-6):
+            if k == shared:
+                continue
+            why += f", and the one K divider of the chip is {shared}"
+            expected = source / nearest(shared)
+        violations.append(Violation(name, expected, actual, why))
+    for link in _link_names(system):
+        name = f"{link}_sysref"
+        lmfc = config.get(f"jesd_{link}", {}).get("multiframe_clock")
+        rate = made.get(name, {}).get("rate")
+        if not _is_number(lmfc) or not _is_number(rate) or rate <= 0:
+            continue
+        fraction = lmfc / max(1, round(lmfc / rate))
+        if abs(rate - fraction) > fraction * 1e-9:
+            violations.append(
+                Violation(
+                    name,
+                    fraction,
+                    rate,
+                    f"SYSREF divides the multiframe clock of {lmfc} Hz",
+                )
+            )
+    return violations
+
+
 def check_clock_chip_outputs(
     system: "systemc", config: Dict
 ) -> List[Violation]:
@@ -208,7 +299,10 @@ def check_clock_chip_outputs(
 
     An output at ``rate`` behind ``divider`` needs ``rate * divider`` to be
     the rate that feeds the output dividers, which follows from the
-    reference and the PLL dividers in the same configuration.
+    reference and the PLL dividers in the same configuration. An output
+    with the SYSREF of a generator (AD9528) has no channel divider and is
+    held against the K divider of the generator and the link it serves. A
+    SYSREF rate set on the clock chip has to be there as well.
 
     Args:
         system: Solved system.
@@ -242,7 +336,47 @@ def check_clock_chip_outputs(
                     f"clock chip arithmetic: {source} Hz / divider {divider}",
                 )
             )
+    if any(cls.__name__ == "ad9528" for cls in type(system.clock).__mro__):
+        violations += _sysref_generator_violations(system, config, cfg)
+        violations += _requested_sysref_violations(system, cfg)
     return violations
+
+
+def _requested_sysref_violations(
+    system: "systemc", cfg: Dict
+) -> List[Violation]:
+    """Check SYSREF of an AD9528 against the rate set as ``clock.sysref``.
+
+    Args:
+        system: Solved system.
+        cfg: Clock chip section of the configuration.
+
+    Returns:
+        List[Violation]: One entry per SYSREF with another rate.
+    """
+    clock = system.clock
+    wanted = clock._sysref
+    if wanted is None:
+        return []
+    if clock.sysref_from == "generator":
+        rates = {"sysref": cfg.get("sysref")}
+    else:
+        rates = {
+            f"{link}_sysref": cfg["output_clocks"][f"{link}_sysref"]["rate"]
+            for link in _link_names(system)
+            if f"{link}_sysref" in cfg["output_clocks"]
+        }
+    return [
+        Violation(
+            name,
+            wanted,
+            rate if _is_number(rate) else float("nan"),
+            "clock.sysref asks for this rate",
+        )
+        for name, rate in rates.items()
+        if not _is_number(rate)
+        or abs(rate - wanted) > clock._sysref_tolerance(wanted)
+    ]
 
 
 def check_fpga_reference_rule(
@@ -273,13 +407,8 @@ def check_fpga_reference_rule(
     if not isinstance(outputs, dict):
         return []
 
-    names: List[str] = []
-    converters = system.converter
-    for conv in converters if isinstance(converters, list) else [converters]:
-        names.extend(conv._nested if conv._nested else [conv.name])
-
     violations: List[Violation] = []
-    for name in names:
+    for name in _link_names(system):
         fpga_cfg = config.get(f"fpga_{name}")
         jesd_cfg = config.get(f"jesd_{name}")
         clock = f"{fpga.name}_{name}_ref_clk"

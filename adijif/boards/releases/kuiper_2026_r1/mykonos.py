@@ -569,20 +569,14 @@ _GAPS: dict[str, str] = {
         " and CS = 0. The AD9371 model has only N = 14 and CS = 2 for them,"
         " so the entry holds those until the model has both"
     ),
-    "clk-ad9528-sysref-kdiv": (
-        "The board runs SYSREF at 60 kHz, which the AD9528 makes with the K"
-        " divider of its SYSREF generator. In a system adijif makes SYSREF"
-        " with a channel divider instead. This rate would need a divider of"
-        " 20480; the model goes up to 1023, and the part to 256"
-    ),
     "conv-ad9371-rate-factors": (
         "The AD9371 model does not report its decimation and interpolation,"
         " so they cannot be compared with those of the device tree"
     ),
     "conv-ad9371-max-sysref": (
         "The AD9371 model reports the SYSREF limit of 78125 Hz but does not"
-        " apply it: without the pins of the reference the solver picks"
-        " 768 kHz"
+        " apply it: without the pins of the reference the solver may pick a"
+        " higher rate, up to the 3.84 MHz the links have in common"
     ),
 }
 
@@ -636,7 +630,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv937x/zynqmp-zcu102-rev10-adrv9371",
         "adrv9371x",
         "adrv9371",
-        "clk-ad9528-sysref-kdiv",
         "conv-ad9371-rate-factors",
         "conv-ad9371-max-sysref",
         "conv-ad9371-rx-framing",
@@ -649,7 +642,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv937x/zynqmp-zcu102-rev10-adrv9375",
         "adrv9371x",
         "adrv9375",
-        "clk-ad9528-sysref-kdiv",
         reference=_reference(
             _ZCU102,
             "ad9375",
@@ -669,7 +661,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-adrv937x/zynq-zc706-adv7511-adrv9371",
         "adrv9371x",
         "adrv9371",
-        "clk-ad9528-sysref-kdiv",
         "conv-ad9371-rate-factors",
         "conv-ad9371-max-sysref",
         "conv-ad9371-rx-framing",
@@ -682,7 +673,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-adrv937x/zynq-zc706-adv7511-adrv9375",
         "adrv9371x",
         "adrv9375",
-        "clk-ad9528-sysref-kdiv",
         reference=_reference(
             _ZC706,
             "ad9375",

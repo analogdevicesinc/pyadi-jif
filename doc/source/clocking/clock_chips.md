@@ -87,3 +87,59 @@ sys.clock.d = [2, 4, 8, 16, 32, 64, 128]
 sys.clock.vco_min = 2.4e9
 sys.clock.vco_max = 3.0e9
 ```
+
+A setting changed after a solve is applied on the next `sys.solve()` when the
+clock chip is an AD9528: the system builds its model again and keeps the clock
+constraints.
+
+(clock-chip-ad9528-sysref)=
+## SYSREF of the AD9528
+
+The AD9528 has a generator for SYSREF. It divides the VCXO rate, doubled if the
+doubler is on, by R1 and by 2 × K:
+
+```text
+SYSREF = VCXO × (2 with the doubler) / R1 / (2 × K),  K = 1 to 65535
+```
+
+There is one K, so every output that carries this SYSREF has the same rate. A
+system uses the generator, as the Linux driver does. The solver picks K so that
+SYSREF divides the multiframe clock of every link. To ask for a rate, set it on
+the clock chip:
+
+```python
+import adijif
+
+sys = adijif.system("adrv9009", "ad9528", "xilinx", 122.88e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.clock.sysref = 1.92e6
+
+clock = sys.solve()["clock"]
+print(clock["k"], clock["sysref"])  # 32 1920000.0
+print(clock["output_clocks"]["adc_sysref"])
+```
+
+```text
+{'rate': 1920000.0, 'divider': None, 'k_divider': 32, 'source': 'sysref_generator'}
+```
+
+K is no channel divider. The output has `None` as its `divider`, and
+`out_dividers` doesn't list it.
+
+A rate that isn't a whole number of hertz can be rounded. The solver takes the
+rate that lies within 1 Hz and within one part in a million.
+
+The channel dividers of the part can make SYSREF as well. They divide the M1
+output by up to 256, and each output can have its own rate:
+
+```python
+sys.clock.sysref_from = "channel_divider"
+```
+
+Use this if no K fits. An example is a VCXO that has no useful rate in common
+with the multiframe clock. The solution then has no `k` and `sysref`, and SYSREF
+has a `divider` like any other output.
+
+Without a system, every clock you name in `set_requested_clocks` comes from a
+channel divider. Set `clk.sysref` to run the generator next to them.

@@ -16,11 +16,15 @@ What the solver has no value for is held against a rule where there is
 one, and the row says ``rule`` instead of ``match``:
 
 - E of a 204C link: ``F * K = 256 * E``, unless the converter model has E;
-- the divider of a SYSREF output that divides a stated rate, on a chip
-  whose driver sets it (K of the AD9528): the SYSREF rule of the design;
 - rate and divider of an output the model has no clock for
   (``board_only``): the solved parent over the divider. This holds the
   product of the two: half the rate with twice the divider agrees as well.
+  An output of the SYSREF generator of the clock chip (AD9528) has the
+  solved rate and the solved K of the generator, which every output of it
+  shares.
+
+The K divider of a SYSREF output the model has is compared with the K the
+solver found, like any other divider.
 
 A JESD parameter the mode table of the part has no column for (often K, N
 and CS) and the subclass are set from the design and come back as they
@@ -292,7 +296,10 @@ def iter_values(reference: Reference) -> Iterator[tuple[str, Val]]:
 
 
 def _is_generated(preset: Preset, output: RefOut) -> bool:
-    """Whether a SYSREF generator of the clock chip makes an output.
+    """Whether the SYSREF generator of the clock chip makes an output.
+
+    The model has to use the generator as well: with ``sysref_from`` set to
+    ``channel_divider`` it has no K the output can be compared with.
 
     Args:
         preset: Preset with a design.
@@ -304,8 +311,14 @@ def _is_generated(preset: Preset, output: RefOut) -> bool:
         :data:`adijif.boards.sysref_policy.GENERATOR_RULES`.
     """
     policy = preset.design.sysref if preset.design else None
+    node = preset.board.clock
+    attrs = {
+        **(node.attrs if node else {}),
+        **(preset.design.clock_attrs if preset.design else {}),
+    }
     return (
         policy is not None
+        and attrs.get("sysref_from", "generator") == "generator"
         and policy.rule in sysref_policy.GENERATOR_RULES
         and isinstance(output.parent, Val)
         and any(role.endswith("sysref") for role in output.roles)
@@ -1004,49 +1017,31 @@ def _pll_section(system: Any, config: Mapping[str, Any], name: str) -> Any:
     return section
 
 
-def _generator(preset: Preset) -> tuple[Fraction, Fraction, Any]:
-    """SYSREF of the generator of the clock chip, as its driver sets it.
-
-    Args:
-        preset: Preset whose SYSREF rule is one of a generator.
-
-    Returns:
-        tuple[Fraction, Fraction, Any]: Rate into the divider, SYSREF rate
-        and divider.
-
-    Raises:
-        ValueError: The preset has no such rule.
-    """
-    design = preset.design
-    policy = design.sysref if design else None
-    source = sysref_policy.source_hz(policy) if policy else None
-    if design is None or policy is None or source is None:
-        raise ValueError(f"{preset.name} has no SYSREF generator rule")
-    rate = sysref_policy.evaluate(policy, design.links)
-    return source, rate, _whole(source / rate)
-
-
 def _rule_rows(
     rows: _Rows,
     output: RefOut,
     section: Mapping[str, Any],
     served: bool,
 ) -> None:
-    """Add the rows of an output's values that a rule gives.
+    """Add the rows of an output's values that follow from other values.
 
     Args:
         rows: Row collector.
         output: The output.
         section: Solved configuration of the chip that makes it.
-        served: The model has a clock for the output: its rate has a row
-            already, and its divider too unless a SYSREF generator makes
-            it.
+        served: The model has a clock for the output: its rate and its
+            divider have a row already.
     """
     base = f"outputs.{output.label}"
     source = rate = divider = None
     if _is_generated(rows.preset, output):
-        source, rate, divider = _generator(rows.preset)
-    elif f"{base}.rate_hz" not in rows.incomparable:
+        # The solved generator. Every output of it has its rate and its K
+        rate, divider = section.get("sysref"), section.get("k")
+        if rate is not None and divider is not None:
+            source = rate * divider
+    elif not isinstance(output.parent, Val) and (
+        f"{base}.rate_hz" not in rows.incomparable
+    ):
         # The solved parent over the divider, and the other way round
         parent = section.get(output.parent)
         if parent is not None and output.divider is not None:
@@ -1075,7 +1070,7 @@ def _rule_rows(
         rows.add(
             f"{base}.parent",
             output.parent,
-            None if source is None else _whole(source),
+            source,
             tree=True,
             agrees="rule",
             rate=True,
@@ -1169,11 +1164,11 @@ def _output_rows(
             )
             if output.divider is None:
                 continue
-            divider, agrees = found.get("divider"), "match"
+            divider = found.get("divider")
             if generated:
-                # K of the AD9528: the channel divider the model has for
-                # this clock is another divider of another rate
-                divider, agrees = _generator(preset)[2], "rule"
+                # K of the AD9528, which is no channel divider. None, and
+                # so a mismatch, when the solve made SYSREF another way
+                divider = found.get("k_divider")
             elif isinstance(output.parent, Val):
                 divider = None
             rows.add(
@@ -1181,7 +1176,6 @@ def _output_rows(
                 output.divider,
                 divider,
                 tree=True,
-                agrees=agrees,
                 value_path=f"{base}.divider",
                 rate=False,
             )

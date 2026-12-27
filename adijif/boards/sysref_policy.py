@@ -822,9 +822,10 @@ def evaluate(policy: SysrefPolicy, links: Sequence[LinkSetup]) -> Fraction:
 
 
 GENERATOR_RULES = ("ad9528",)
-"""Rules of a clock chip that makes SYSREF with a divider of its own, which
-the model of the chip does not have. The divider of such an output (K) is
-compared with the rule and not with a channel divider of the model."""
+"""Rules of a clock chip that makes SYSREF with a generator and a divider of
+its own, and whose model does so as well. The divider of such an output (K)
+is compared with the one the solver found, which is no channel divider: the
+solution has it as ``k_divider`` of the output and as ``k`` of the chip."""
 
 
 def source_hz(policy: SysrefPolicy) -> Fraction | None:

@@ -1538,12 +1538,67 @@ def test_an_ad9528_board_states_its_dividers():
     assert (row.actual, row.verdict) == (737.28e6, "match")
     row = report.row("outputs.DEV_CLK.trx.device-clock.divider")
     assert (row.actual, row.verdict) == (3, "match")
-    # K divides a rate the model has no value for. It is compared with the
-    # rule of the driver, not with the channel divider of the model.
+    # K is the one the solver found, and SYSREF has no channel divider
     row = report.row("outputs.DEV_SYSREF.rx.sysref.rate_hz")
     assert (row.actual, row.verdict) == (7.68e6, "match")
     row = report.row("outputs.DEV_SYSREF.rx.sysref.divider")
+    assert (row.expected, row.actual, row.verdict) == (8, 8, "match")
+    # An output the model has no clock for shares the generator
+    row = report.row("outputs.FMC_SYSREF.divider")
     assert (row.expected, row.actual, row.verdict) == (8, 8, "rule")
+
+
+def test_the_generator_reaches_the_sysref_of_the_adrv9371_trees():
+    # 122.88 MHz / 2 / 1024, which no channel divider gives
+    preset = synthetic.PRESETS["bench_trx_60khz"]
+    assert preset.status == "ready"
+    assert not preset.reference.waived and not preset.reference.not_modelled
+    solution = boards.solve_preset(preset, pin="reference")
+    clock = solution.config["clock"]
+    assert (clock["k"], clock["sysref"]) == (1024, 60e3)
+    for role in ("rx.sysref", "tx.sysref"):
+        for name in ("rate_hz", "divider"):
+            row = solution.report.row(f"outputs.DEV_SYSREF.{role}.{name}")
+            assert row.verdict == "match"
+
+
+@pytest.mark.parametrize("key", ["k", "k_divider"])
+def test_a_wrong_k_in_the_solution_is_a_mismatch(key):
+    # The reference is compared with what the solver returned, not with the
+    # rule it was typed from
+    preset = synthetic.PRESETS["bench_trx"]
+    solution = boards.solve_preset(preset, pin="reference")
+    clock = solution.config["clock"]
+    where = clock if key == "k" else clock["output_clocks"]["adc_sysref"]
+    where[key] = 16
+    report = boards.check(solution.system, solution.config)
+    wrong = {row.path for row in report.mismatches}
+    if key == "k":
+        assert "outputs.FMC_SYSREF.divider" in wrong
+    else:
+        assert wrong == {"outputs.DEV_SYSREF.rx.sysref.divider"}
+
+
+def test_a_solve_without_the_generator_is_a_mismatch():
+    # The rate is there, K is not: 737.28 MHz / 96
+    preset = synthetic.PRESETS["bench_trx"]
+    system = boards.build_preset(preset, pin="reference")
+    system.clock.sysref_from = "channel_divider"
+    report = boards.check(system, system.solve())
+    row = report.row("outputs.DEV_SYSREF.rx.sysref.rate_hz")
+    assert (row.actual, row.verdict) == (7.68e6, "match")
+    row = report.row("outputs.DEV_SYSREF.rx.sysref.divider")
+    assert (row.actual, row.verdict) == (None, "mismatch")
+
+
+@pytest.mark.parametrize("rate, k", [(60e3, 1024), (7.68e6, 8)])
+def test_an_override_can_ask_for_a_sysref_rate(rate, k):
+    preset = synthetic.PRESETS["bench_trx"]
+    system = boards.build_preset(
+        preset, pin="topology", overrides={"clock.sysref": rate}
+    )
+    clock = system.solve()["clock"]
+    assert (clock["k"], clock["sysref"]) == (k, rate)
 
 
 # --- rates: a device tree states a rate in whole hertz ----------------------
@@ -1610,7 +1665,7 @@ def test_a_pinned_solve_without_a_solution_names_the_pins():
 def test_a_waived_rate_is_not_pinned():
     # A waiver says that the model makes another rate. Pinned to the rate
     # of the board the solve would have no solution.
-    preset = synthetic.PRESETS["bench_trx_60khz"]
+    preset = synthetic.PRESETS["bench_trx_channels"]
     assert preset.status == "partial"
     solution = boards.solve_preset(preset, pin="reference")
     for role in ("rx.sysref", "tx.sysref"):
@@ -1622,7 +1677,7 @@ def test_a_waived_rate_is_not_pinned():
     assert not any("SYSREF" in pin for pin in pins)
     assert any("DEV_CLK: trx.device-clock" in pin for pin in pins)
     with pytest.raises(boards.PinnedSolveFailed):
-        boards.solve_preset(synthetic.bench_trx_60khz())
+        boards.solve_preset(synthetic.bench_trx_channels())
 
 
 @pytest.mark.parametrize(

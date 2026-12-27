@@ -197,16 +197,17 @@ def check_daq2_m4_l4_states_the_shipped_numbers():
     }
 
 
-def check_daq3_waits_for_the_sysref_generator():
+def check_daq3_waits_for_the_sysref_of_its_converters():
     for carrier in ("zcu102", "zc706"):
         preset = boards.get_preset("daq3", carrier)
         assert preset.status == "blocked"
         assert preset.design is not None and preset.reference is not None
         text = " ".join(preset.blockers)
-        # Each converter model and the clock chip refuse the SYSREF rate
+        # Each converter model refuses the SYSREF rate. The clock chip has
+        # it: 100 MHz / 3 / 2 / 16.
         for part in ("the AD9680 model", "the AD9152 model"):
             assert f"{part} allows a SYSREF only at LMFC" in text
-        assert "AD9528 SYSREF generator" in text
+        assert "AD9528" not in text
         assert "reference divider M" in text and "M 2" in text
         # The -3 part of the zc706 project reaches the lane rate
         assert "speed grade" not in text

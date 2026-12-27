@@ -414,18 +414,19 @@ def test_outputs_the_model_has_no_clock_for_follow_from_their_parent():
     }
 
 
-def test_k_of_the_ad9528_follows_from_the_driver_rule():
+def test_k_of_the_ad9528_is_the_one_the_solver_found():
     skip_solver(SOLVER)
     preset = synthetic.PRESETS["bench_trx"]
     solution = boards.solve_preset(preset, solver=SOLVER)
     report = solution.report
-    for path in (
-        "outputs.DEV_SYSREF.rx.sysref.divider",
-        "outputs.DEV_SYSREF.tx.sysref.divider",
-        "outputs.FMC_SYSREF.divider",
+    for path, verdict in (
+        ("outputs.DEV_SYSREF.rx.sysref.divider", "match"),
+        ("outputs.DEV_SYSREF.tx.sysref.divider", "match"),
+        # The model has no clock for this one. It shares the generator.
+        ("outputs.FMC_SYSREF.divider", "rule"),
     ):
         row = report.row(path)
-        assert (row.expected, row.actual, row.verdict) == (8, 8, "rule")
+        assert (row.expected, row.actual, row.verdict) == (8, 8, verdict)
     assert report.row("outputs.FMC_SYSREF.rate_hz").verdict == "rule"
     row = report.row("outputs.DEV_SYSREF.parent")
     assert (row.actual, row.verdict) == (61_440_000, "reported")

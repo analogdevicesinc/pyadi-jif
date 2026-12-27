@@ -284,7 +284,9 @@ def test_clock_chip_arithmetic_is_checked(clock_chip):
     bad = copy.deepcopy(cfg)
     out = bad["clock"]["output_clocks"]["AD9680_sysref"]
     good_rate = out["rate"]
-    out["divider"] = out["divider"] * 2
+    # SYSREF of the AD9528 comes from its generator, which has a K divider
+    key = "k_divider" if clock_chip == "ad9528" else "divider"
+    out[key] = out[key] * 2
     with pytest.raises(adijif.SolutionVerificationError) as excinfo:
         sys.verify_solution(bad)
 

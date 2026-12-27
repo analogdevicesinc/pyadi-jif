@@ -58,7 +58,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | --- | --- |
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
-| `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. Examples are the K divider of an AD9528 SYSREF output, and an output listed in `board_only` |
+| `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
 | `design` | The model only repeats this value from the design of the preset, such as the subclass, or a high density bit that differs from the mode table. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
@@ -93,6 +93,8 @@ The HMC7044 and AD9528 drivers find the common rate in the same steps:
 3. Otherwise halve the result until it's within the limit in the device tree.
 
 Use exact rates when you follow these steps by hand. The drivers calculate with rounded rates and allow for the rounding. On `daq3`, for example, the generator input is 100 MHz / (2 × 3) = 16.67 MHz and the LMFC of both links is 38.54 MHz. Their greatest common divisor is 1.0417 MHz, so K is 16.
+
+The rule isn't what the solver is compared with. The model of the AD9528 has the SYSREF generator, so the solver finds K, and the report holds that K against the one the board runs with.
 
 The AD9528 driver leaves a subclass 0 link out if it can't find a common rate with it.
 

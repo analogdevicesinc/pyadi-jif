@@ -155,7 +155,8 @@ def check_the_part_and_the_blockers():
         preset = boards.from_kuiper(boot_dir)
         assert preset.status == "blocked"
         assert [slot.part for slot in preset.converters] == [part]
-        assert any("60 kHz" in text for text in preset.blockers)
+        # The AD9528 makes the 60 kHz with its generator, and so does adijif
+        assert not any("60 kHz" in text for text in preset.blockers)
         missing = f"adijif has no converter model '{part}'"
         assert (missing in preset.blockers) == (part == "ad9375")
         # What the AD9371 model lacks is no reason on a board without one

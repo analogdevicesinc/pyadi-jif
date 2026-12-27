@@ -174,5 +174,5 @@ def check_the_profiles_and_the_blockers():
     ):
         preset = boards.from_kuiper(boot_dir)
         assert preset.design.profile.name == profile
-        for text in ("'adrv9025'", "1.92 MHz", *texts):
+        for text in ("'adrv9025'", *texts):
             assert any(text in blocker for blocker in preset.blockers), text

@@ -606,12 +606,6 @@ _JESD204C = _reference(
 )
 
 _GAPS: dict[str, str] = {
-    "clk-ad9528-sysref-kdiv": (
-        "The AD9528 makes SYSREF, 1.92 MHz, with the K divider of its SYSREF"
-        " generator. In a system adijif makes it with a channel divider"
-        " instead. That needs a divider of 512, which the model accepts and"
-        " the part does not have: its channel dividers stop at 256"
-    ),
     "fpga-gth-204c-2x-outclk": (
         "In 64B66B the output clock of a GTH transceiver is twice the link"
         " clock. adijif expects it to equal the link clock, lane rate / 66,"
@@ -670,7 +664,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9025",
         "adrv9025",
         "default",
-        "clk-ad9528-sysref-kdiv",
         reference=_DEFAULT,
     ),
     _entry(
@@ -680,7 +673,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9025/jesd204c",
         "adrv9025",
         "jesd204c",
-        "clk-ad9528-sysref-kdiv",
         "fpga-gth-204c-2x-outclk",
         reference=_JESD204C,
     ),
@@ -691,7 +683,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-adrv9025/nls",
         "adrv9025",
         "nls",
-        "clk-ad9528-sysref-kdiv",
         reference=_NLS,
     ),
 )

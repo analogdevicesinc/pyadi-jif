@@ -46,8 +46,10 @@ semantic clock requirements:
 - `ad9680.fpga-ref`
 - `ad9680.fpga-link`
 
-Each clock has a solved rate and divider, but no `output_index` or `dt_label`.
-Those values depend on the carrier and FPGA design, not the solver.
+Each clock has a solved rate and channel divider, but no `output_index` or `dt_label`.
+Those values depend on the carrier and FPGA design, not the solver. The
+divider of a SYSREF from the generator of an AD9528 is `null`: the generator has
+a K divider of its own, and the output has no channel divider.
 
 The output begins with:
 

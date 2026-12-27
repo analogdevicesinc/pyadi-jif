@@ -774,8 +774,8 @@ def _trx_out(label, channel, roles, rate, divider):
 
 
 def _trx_sysref(label, channel, roles):
-    # K is no channel divider: it divides VCXO / 2, which the model has no
-    # value for. The parent is therefore stated as a rate.
+    # K is no channel divider: it divides VCXO / 2, which the configuration
+    # has no key for. The parent is therefore stated as a rate.
     return RefOut(
         label,
         channel,
@@ -817,17 +817,18 @@ BENCH_TRX_REFERENCE = Reference(
 )
 
 
-def bench_trx_60khz(**reference):
+def bench_trx_60khz(clock_attrs=None, **reference):
     """The AD9528 bench at the SYSREF rate of the ADRV9371 trees.
 
     ``adi,jesd204-max-sysref-frequency-hz = <78125>`` makes the driver
-    halve the 7.68 MHz of the links down to 60 kHz, K = 1024. The model
-    makes SYSREF with a channel divider of at most 256 and cannot go there.
+    halve the 7.68 MHz of the links down to 60 kHz, K = 1024.
     """
     (variant,) = BENCH_TRX.carriers["zc706"]
     params = {**variant.sysref.params, "max_sysref_hz": 78125}
     variant = dataclasses.replace(
-        variant, sysref=dataclasses.replace(variant.sysref, params=params)
+        variant,
+        sysref=dataclasses.replace(variant.sysref, params=params),
+        clock_attrs={**variant.clock_attrs, **(clock_attrs or {})},
     )
     spec = dataclasses.replace(BENCH_TRX, carriers={"zc706": (variant,)})
     outputs = tuple(
@@ -844,18 +845,33 @@ def bench_trx_60khz(**reference):
     return preset(spec, "zc706", reference=expected)
 
 
-SYSREF_60KHZ = {
-    "outputs.DEV_SYSREF.rate_hz": (
-        "a system does not use the SYSREF generator, and the channel dividers"
-        " end at 256"
-    )
+def bench_trx_channels(**reference):
+    """The 60 kHz bench with SYSREF from channel dividers in the model.
+
+    The board still uses the generator. A channel divider of at most 256
+    cannot go from 737.28 MHz to 60 kHz, and the model has no K.
+    """
+    return bench_trx_60khz({"sysref_from": "channel_divider"}, **reference)
+
+
+SYSREF_OF_A_CHANNEL = {
+    "waived": {
+        "outputs.DEV_SYSREF.rate_hz": (
+            "the design sets SYSREF to channel dividers, which end at 256"
+        )
+    },
+    "not_modelled": {
+        "outputs.DEV_SYSREF.divider": "a channel divider is no K divider",
+        "outputs.FMC_SYSREF": "the generator is not in use",
+    },
 }
 
 PRESETS = {
     "bench_mxfe": bench_mxfe(reference=True),
     "bench_pll": bench_pll(),
     "bench_trx": preset(BENCH_TRX, "zc706", reference=BENCH_TRX_REFERENCE),
-    "bench_trx_60khz": bench_trx_60khz(waived=SYSREF_60KHZ),
+    "bench_trx_60khz": bench_trx_60khz(),
+    "bench_trx_channels": bench_trx_channels(**SYSREF_OF_A_CHANNEL),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
@@ -901,9 +917,16 @@ SPOT_CHECKS = {
         "jesd_dac.bit_clock": 4915.2e6,
     },
 }
-# The rate of SYSREF is waived: the model makes another one
+SPOT_CHECKS["bench_trx"]["clock.k"] = 8
 SPOT_CHECKS["bench_trx_60khz"] = {
+    **SPOT_CHECKS["bench_trx"],
+    "clock.k": 1024,
+    "clock.output_clocks.adc_sysref.rate": 60e3,
+    "clock.output_clocks.dac_sysref.rate": 60e3,
+}
+# The rate of SYSREF is waived: the model makes another one
+SPOT_CHECKS["bench_trx_channels"] = {
     path: value
     for path, value in SPOT_CHECKS["bench_trx"].items()
-    if "sysref" not in path
+    if "sysref" not in path and path != "clock.k"
 }
