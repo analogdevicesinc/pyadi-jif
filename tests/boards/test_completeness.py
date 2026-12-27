@@ -58,6 +58,13 @@ def links(reference, **changes):
 
 REF = boards.from_kuiper(DAQ2).reference
 TRX = synthetic.BENCH_TRX_REFERENCE
+MXFE = synthetic.BENCH_MXFE_REFERENCE
+
+
+def without(link, key):
+    """A link of a reference that does not state one JESD parameter."""
+    jesd = {name: value for name, value in link.jesd.items() if name != key}
+    return dataclasses.replace(link, jesd=jesd)
 
 
 def derived(value):
@@ -112,6 +119,8 @@ KINDS = ("sysref", "fpga-ref", "fpga-link")
 HOLLOW = {
     "clock.vco",
     "clock.vcxo",
+    "clock.n2",
+    "clock.r2",
     "roles.adc.device-clock",
     "roles.dac.device-clock",
     *(f"roles.{n}.{k}" for n in ("rx", "tx") for k in KINDS[:2]),
@@ -178,6 +187,24 @@ CASES = {
                 for value in ("rate_hz", "divider")
             ),
         },
+    ),
+    "HD left out in silence": (
+        lambda: daq2(links=(REF.links[0], without(REF.links[1], "HD"))),
+        {"tx.jesd.HD"},
+    ),
+    "a CS the mode table has": (
+        lambda: daq2(links=(REF.links[0], without(REF.links[1], "CS"))),
+        {"tx.jesd.CS"},
+    ),
+    "PLL settings that make the same VCO rate": (
+        lambda: synthetic.preset(
+            synthetic.BENCH_MXFE,
+            "zcu102",
+            reference=dataclasses.replace(
+                MXFE, clock={key: MXFE.clock[key] for key in ("vcxo", "vco")}
+            ),
+        ),
+        {"clock.vcxo_doubler", "clock.n2", "clock.r2"},
     ),
     "a transceiver choice the design pins and the reference lacks": (
         lambda: daq2(links=links(REF, xcvr_pll=None), conflicts=()),
@@ -267,6 +294,21 @@ def test_a_clock_of_a_chip_without_a_model_is_no_match(label, chip, role):
     (blocker,) = preset.blockers
     assert f"output {label!r} ({role})" in blocker
     assert "not_modelled" in blocker
+
+    # No way out for a converter that runs on the clock itself: without it
+    # the clock chip is asked for a rate it cannot make
+    slots = tuple(
+        dataclasses.replace(slot, attrs={"clocking_option": "direct"})
+        for slot in preset.converters
+    )
+    direct = registry.make_preset(
+        dataclasses.replace(preset.board, converters=slots),
+        "zcu102",
+        "default",
+        preset.entry,
+    )
+    (blocker,) = direct.blockers
+    assert ("not_modelled" in blocker) == (label == "ADC_SYSREF")
 
     path = f"outputs.{label}"
     preset = daq2(outputs=changed, not_modelled={path: REASON})

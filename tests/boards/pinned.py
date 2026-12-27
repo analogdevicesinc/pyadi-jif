@@ -79,6 +79,28 @@ def missing_spot_checks(preset, system, spots):
     ]
 
 
+def same_value(expected, actual):
+    """Compare a spot check with the solved value.
+
+    Args:
+        expected: Value typed in: a float is a rate, within a hertz.
+            Anything else is a count, a name or a list of them, exact.
+        actual: Value of the solved configuration.
+
+    Returns:
+        bool: True when they agree.
+    """
+    if isinstance(expected, (list, tuple)):
+        return (
+            isinstance(actual, (list, tuple))
+            and len(expected) == len(actual)
+            and all(map(same_value, expected, actual))
+        )
+    if isinstance(expected, float) and not isinstance(actual, (str, list)):
+        return actual == pytest.approx(expected, abs=1.0)
+    return bool(actual == expected)
+
+
 def check_pinned(preset, spots, solver="CPLEX"):
     """Solve a preset with every pin and hold it to its reference.
 
@@ -114,10 +136,5 @@ def check_pinned(preset, spots, solver="CPLEX"):
     assert not missing, "SPOT_CHECKS lacks " + "; ".join(missing)
     for path, expected in spots.items():
         actual = manifest.lookup(solution.config, path)
-        if isinstance(expected, str):
-            assert actual == expected, f"{path}: {actual!r}"
-        else:
-            assert actual == pytest.approx(expected, abs=1.0), (
-                f"{path}: {actual!r}"
-            )
+        assert same_value(expected, actual), f"{path}: {actual!r}"
     return solution

@@ -704,6 +704,84 @@ def test_configure_hook_and_deviations():
         boards.build_preset(bad, pin="topology")
 
 
+def _mxfe_with_hd(value, reference=None, **link):
+    """The AD9081 bench with another HD on the RX link than its mode has."""
+    spec = synthetic.BENCH_MXFE
+    (variant,) = spec.carriers["zcu102"]
+    rx, tx = variant.links
+    variant = dataclasses.replace(
+        variant,
+        links=(dataclasses.replace(rx, **{"HD": None, **link}), tx),
+        deviations=(Deviation("rx.jesd.HD", value, "test"),),
+    )
+    spec = dataclasses.replace(spec, carriers={"zcu102": (variant,)})
+    if reference is None:
+        rx, tx = synthetic.BENCH_MXFE_REFERENCE.links
+        hd = Val(value, "dt", cite="synthetic.dts:1")
+        rx = dataclasses.replace(rx, jesd={**rx.jesd, "HD": hd})
+        reference = dataclasses.replace(
+            synthetic.BENCH_MXFE_REFERENCE, links=(rx, tx)
+        )
+    return synthetic.preset(spec, "zcu102", reference=reference)
+
+
+def test_a_release_can_set_another_hd_than_the_mode_table():
+    preset = _mxfe_with_hd(1)
+    assert preset.status == "ready"
+    solution = boards.solve_preset(preset)
+    assert solution.config["jesd_adc"]["HD"] == 1
+    assert solution.config["jesd_adc"]["jesd_mode"] == "10.0"
+    # The mode table does not confirm it, and the report does not say so
+    row = solution.report.row("rx.jesd.HD")
+    assert (row.expected, row.actual, row.verdict) == (1, 1, "design")
+    assert solution.report.row("tx.jesd.HD").verdict == "match"
+    # A release that sets the other value is not reproduced
+    report = boards.check(
+        solution.system,
+        solution.config,
+        reference=synthetic.BENCH_MXFE_REFERENCE,
+    )
+    assert [row.path for row in report.mismatches] == ["rx.jesd.HD"]
+
+
+def test_an_hd_deviation_belongs_to_the_framing_of_the_design():
+    preset = _mxfe_with_hd(1)
+
+    def hd(pin, value):
+        system = boards.build_preset(
+            preset, pin=pin, overrides={"rx.jesd": value}
+        )
+        return system.board.links["rx"].link.HD
+
+    # It is wiring, so it holds at both levels
+    assert boards.build_preset(preset, pin="topology").converter.adc.HD == 1
+    assert hd("reference", {"HD": 1}) == 1
+    with pytest.raises(ValueError, match="contradicts the pin rx.jesd.HD=1"):
+        hd("reference", {"HD": 0})
+    # Another framing, or HD itself, puts the mode table back in charge
+    assert hd("topology", {"HD": 0}) == 0
+    assert hd("topology", {"HD": None}) == 0
+    assert hd("topology", {"M": 4, "L": 4, "F": 2, "HD": None}) == 0
+    assert hd("topology", {"M": 4, "L": 4, "F": 2}) == 0
+    assert hd("topology", {"M": 8, "L": 4}) == 1
+
+
+@pytest.mark.parametrize(
+    "deviation, link, message",
+    [
+        (Deviation("rx.jesd.HD", 0, "x"), {}, "is what mode 10.0 has"),
+        (Deviation("rx.jesd.HD", 1, "x"), {"HD": 0}, "leave HD out"),
+        (Deviation("rx.jesd.K", 16, "x"), {}, "is not <link>.jesd.HD"),
+        (Deviation("obs.jesd.HD", 1, "x"), {}, "Links: rx, tx"),
+    ],
+)
+def test_an_hd_deviation_that_is_none_is_refused(deviation, link, message):
+    preset = _mxfe_with_hd(1, **link)
+    variant = dataclasses.replace(preset.design, deviations=(deviation,))
+    with pytest.raises(ValueError, match=message):
+        boards.build_preset(dataclasses.replace(preset, design=variant))
+
+
 def test_capability_a_design_requires():
     preset = _daq2_with(
         design={"requires": ("adijif.system:system.no_such_method",)}

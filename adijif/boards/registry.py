@@ -537,7 +537,13 @@ def _pin_blockers(carrier: str, links: Iterable[Any]) -> list[str]:
     try:
         model = get_carrier(carrier).fpga_model
     except ValueError:
-        return []
+        pinned = {link.xcvr_pll for link in links if link.xcvr_pll}
+        if not pinned:
+            return []
+        return [
+            f"the design pins the transceiver PLL ({_choices(sorted(pinned))}),"
+            " which cannot be checked before adijif has the carrier"
+        ]
     fpga = COMPONENT_REGISTRY["fpga"].get(model)
     takes = tuple(getattr(fpga, "sys_clk_selections", ()))
     found = []
@@ -571,6 +577,13 @@ def _output_blockers(preset: Preset) -> list[str]:
     """
     reference = preset.reference
     found = []
+    # The converter runs on this clock itself, at a rate few clock chips
+    # reach, so leaving it out of the comparison does not help
+    direct = {
+        f"{slot.slot}.device-clock"
+        for slot in preset.converters
+        if slot.attrs.get("clocking_option") == "direct"
+    }
     for output in reference.outputs if reference else ():
         served = [role for role in output.roles if roles.is_modelled(role)]
         try:
@@ -586,12 +599,17 @@ def _output_blockers(preset: Preset) -> list[str]:
         ):
             continue
         maker = "the FPGA" if output.chip == FPGA_CHIP else repr(output.chip)
-        found.append(
+        sentence = (
             f"output {output.label!r} ({_choices(served)}) comes from {maker},"
             " which adijif solves no clock of: it would take that clock from"
-            f" the clock chip (declare {path!r} in not_modelled to build the"
-            " preset without it)"
+            " the clock chip"
         )
+        if not any(role in direct for role in served):
+            sentence += (
+                f" (declare {path!r} in not_modelled to build the preset"
+                " without it)"
+            )
+        found.append(sentence)
     return found
 
 

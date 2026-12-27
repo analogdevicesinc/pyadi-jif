@@ -27,12 +27,13 @@ Register a `BoardSpec` with the converters, the clock chip, and one tuple of var
 
 A `Variant` holds one `LinkSetup` per link, and the settings that the release uses:
 
-- **Framing**: state `jesd_class`, `M`, `L`, `F`, `S`, `Np`, `K` and `N` on each link, and `CS` and `HD` where the reference compares them. The builder looks the mode up in the table of the part. If more than one mode fits, add a `mode_hint` with a column that tells them apart.
+- **Framing**: state `jesd_class`, `M`, `L`, `F`, `S`, `Np`, `K` and `N` on each link, and `CS` and `HD` where the reference asserts them. The builder looks the mode up in the table of the part. If more than one mode fits, add a `mode_hint` with a column that tells them apart.
 - **Transceiver**: `xcvr_pll` and `out_clk` of each link, in device tree spelling.
 - **Pins**: `clock_attrs`, `pll_attrs` and `fpga_attrs`. They are fixed under `pin="reference"`. The values of a reference are compared and not fixed, except for clock rates. A clock tree that has to come out as shipped needs its dividers here.
 - **Shared outputs**: `shared` groups the clocks that one physical output drives.
 - **SYSREF**: `sysref` names the rule of the clock driver and its inputs. See [Reference values](#board-sysref-rules).
 - **Deviations**: a `Deviation` changes a rule of a model that the board doesn't follow, with the reason and the source. If the transceiver reference isn't the link clock, set `fpga.ref_clock_constraint` to `"Unconstrained"` this way. Without it the pinned solve fails, either with an error that names `ref_clock_constraint` or with `PinnedSolveFailed`, which lists the pins and not this rule. A solve with `pin="topology"` can still succeed, with another reference rate.
+- **High density bit**: some releases set `HD` to another value than the mode table of the part has for the framing. Leave `HD` out of the `LinkSetup` and add a `Deviation` with the key `<link>.jesd.HD`. No rate follows from this bit, so it's the one JESD204 parameter that can deviate. The report gives it the verdict `design`.
 
 Clocks are named by what they serve and not by their name in the model:
 
@@ -63,6 +64,8 @@ Rules for the values:
 
 - Every compared value is a `Val` with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source `derived`, and isn't compared.
 - Rates are exact. Write `Fraction(3_700_000_000, 3)` and not `1233333333`. The rounded number of a device tree goes in `alt`.
+- State `CS` and `HD` of a link if the mode table of the part has them. If the release doesn't, use the source `derived`.
+- State the settings of the PLL in the clock chip, such as `vcxo_doubler`, `r2` and `n2`. Other settings can make the same VCO rate, so the rate alone doesn't show a difference.
 - Dividers and counts are integers. A float is treated as a rate.
 - Rate and divider of a `RefOut` come from the same source, and `parent` says what the divider divides. It's a key of the values of the chip, or a `Val` with the rate.
 - SYSREF on a board with an HMC7044, AD9528, or ADF4030 has the source `runtime`. The value of the device tree goes in `alt`.

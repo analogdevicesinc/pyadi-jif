@@ -390,11 +390,18 @@ class Deviation:
     levels. Ex: a board whose link clock is the output clock of the
     transceiver sets ``fpga.ref_clock_constraint`` to ``"Unconstrained"``,
     because its transceiver reference need not be the link clock.
+
+    ``<link>.jesd.HD`` is for a release that sets the high density bit of a
+    link other than the mode table of the part has it for the framing. The
+    mode is then looked up without HD, and the ``HD`` of the
+    :class:`LinkSetup` is left out. It is the one JESD parameter that can
+    deviate, since no rate follows from it. The report gives the value the
+    verdict ``design``, because the mode table does not confirm it.
     """
 
     key: str
-    """``clock.<attr>``, ``pll.<name>.<attr>`` or ``fpga.<attr>``.
-    Ex: ``"fpga.speed_grade"``."""
+    """``clock.<attr>``, ``pll.<name>.<attr>``, ``fpga.<attr>`` or
+    ``<link>.jesd.HD``. Ex: ``"fpga.speed_grade"``."""
 
     value: Any
 
@@ -670,7 +677,9 @@ class RefLink:
     with that of the converter model, or with ``F * K / 256`` when the
     model has none. Every key but ``CS``, ``HD`` and ``E`` has to be
     asserted, or the preset is ``partial``: see
-    :func:`adijif.boards.reference.gaps`."""
+    :func:`adijif.boards.reference.gaps`. ``CS`` and ``HD`` have to be
+    stated where the mode table of the part has a column for them, but can
+    be ``derived``."""
 
     sample_rate_hz: Val
     """Sample rate of the link, after decimation or before

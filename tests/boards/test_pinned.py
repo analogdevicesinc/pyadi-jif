@@ -67,6 +67,30 @@ def test_spot_checks_cover_the_clocks_every_board_has(name):
     assert "clock chip" in required
 
 
+@pytest.mark.parametrize(
+    "expected, actual, same",
+    [
+        # A count or a divider is exact, a float is a rate within a hertz
+        (15, 15, True),
+        (15, 14, False),
+        (15, 15.4, False),
+        (1e9, 1e9 + 0.5, True),
+        (1e9, 1000000002, False),
+        (1e9, "1e9", False),
+        ("qpll", "qpll", True),
+        ("qpll", "cpll", False),
+        ([4, 4], [4, 4], True),
+        ([4, 4], [4, 5], False),
+        ([4, 4], [4], False),
+        ([4, 4], 4, False),
+        ([[1], [2], []], [[1], [2], []], True),
+        ([[1], [2], []], [[1], [1], []], False),
+    ],
+)
+def test_a_spot_check_compares_counts_exactly(expected, actual, same):
+    assert pinned.same_value(expected, actual) == same
+
+
 def test_a_reference_of_another_board_fails_its_spot_checks():
     # Half the transceiver reference with twice the divider: consistent
     # with itself, solvable, ready, and not what the release ships

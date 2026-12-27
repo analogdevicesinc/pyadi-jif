@@ -529,16 +529,86 @@ def _make_plan(
     return plan
 
 
-def _configure_link(binding: roles.LinkBinding, link: LinkSetup) -> None:
+def _is_jesd_key(key: str) -> bool:
+    """Tell whether the key of a deviation is one of a JESD parameter.
+
+    Args:
+        key: Key of the deviation.
+
+    Returns:
+        bool: True for ``<link>.jesd.<name>``.
+    """
+    return key.partition(".")[2].startswith("jesd.")
+
+
+def _hd_deviations(
+    preset: Preset, plan: _Plan, overrides: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """HD of the links whose release differs from the mode table.
+
+    A deviation belongs to the framing of the design. An override that
+    changes the framing of the link, or states HD itself, puts the mode
+    table back in charge.
+
+    Args:
+        preset: Preset with a design.
+        plan: The design with the overrides folded in.
+        overrides: Override values by key.
+
+    Returns:
+        dict[str, Any]: HD by link name.
+
+    Raises:
+        ValueError: The deviation is not about HD, names no link, or the
+            design states HD of the link as well.
+    """
+    design = preset.design
+    links = {link.name: link for link in design.links}
+    in_effect = {link.name: link for link in plan.links}
+    found = {}
+    for item in design.deviations:
+        if not _is_jesd_key(item.key):
+            continue
+        name, _, parameter = item.key.partition(".jesd.")
+        if parameter != "HD" or name not in links:
+            raise ValueError(
+                f"Deviation {item.key!r} is not <link>.jesd.HD, the one JESD"
+                " parameter that no rate follows from."
+                f" Links: {', '.join(links)}"
+            )
+        if links[name].HD is not None:
+            raise ValueError(
+                f"Deviation {item.key!r}: leave HD out of the LinkSetup, or"
+                " the mode is looked up with it"
+            )
+        if name in plan.unset and "HD" in plan.unset[name]:
+            # Checked against the value in effect once the link is set
+            found[name] = item.value
+            continue
+        stated = (overrides or {}).get(f"{name}.jesd", {})
+        same = (in_effect[name].jesd, in_effect[name].jesd_class) == (
+            links[name].jesd,
+            links[name].jesd_class,
+        )
+        if same and "HD" not in stated:
+            found[name] = item.value
+    return found
+
+
+def _configure_link(
+    binding: roles.LinkBinding, link: LinkSetup, hd: Any = None
+) -> None:
     """Apply the datapath, rate and framing of a link to its object.
 
     Args:
         binding: Link bound to the system.
         link: Effective settings of the link.
+        hd: HD the release sets other than the mode table, if it does.
 
     Raises:
         BoardNotBuildable: The link is subclass 0 and the model cannot turn
             its SYSREF request off.
+        ValueError: ``hd`` is what the mode table has.
     """
     obj = binding.link
     for attr, value in link.datapath.items():
@@ -553,6 +623,13 @@ def _configure_link(binding: roles.LinkBinding, link: LinkSetup) -> None:
         value = getattr(link, name)
         if value is not None and getattr(obj, name) != value:
             _assign(obj, name, value, f"{link.name}.jesd.{name}")
+    if hd is not None:
+        if obj.HD == hd:
+            raise ValueError(
+                f"Deviation {link.name}.jesd.HD = {hd!r} is what mode {mode}"
+                " has. State HD in the LinkSetup and drop the deviation"
+            )
+        _assign(obj, "HD", hd, f"{link.name}.jesd.HD")
     if link.subclass == 0:
         if not hasattr(obj, "sysref_source"):
             raise BoardNotBuildable(
@@ -790,8 +867,8 @@ def _apply_attr_key(
         _set(plls[name], attr, value, f"pll.{name}")
     else:
         raise ValueError(
-            f"Setting {key!r} is not clock.<attr>, pll.<name>.<attr> or"
-            " fpga.<attr>"
+            f"Setting {key!r} is not clock.<attr>, pll.<name>.<attr>,"
+            " fpga.<attr> or <link>.jesd.HD"
         )
 
 
@@ -965,8 +1042,9 @@ def build_preset(
         for attr, value in slot.attrs.items():
             _set(converter, attr, value, f"slot {slot.slot}")
     bindings = roles.bind_links(system, preset)
+    deviating = _hd_deviations(preset, plan, overrides)
     for link in plan.links:
-        _configure_link(bindings[link.name], link)
+        _configure_link(bindings[link.name], link, deviating.get(link.name))
         for name, value in plan.unset.get(link.name, {}).items():
             in_effect = getattr(bindings[link.name].link, name)
             _contradicts(preset, f"{link.name}.jesd.{name}", value, in_effect)
@@ -976,6 +1054,8 @@ def build_preset(
     if design.configure is not None:
         design.configure(system, preset)
     for deviation in design.deviations:
+        if _is_jesd_key(deviation.key):
+            continue
         _apply_attr_key(system, plls, deviation.key, deviation.value)
 
     xcvr_pll = dict(plan.xcvr_pll)

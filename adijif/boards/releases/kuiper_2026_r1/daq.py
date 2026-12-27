@@ -172,6 +172,8 @@ def _daq2_reference(
                     "HD": mode4(1),
                     "N": mode4(16),
                     "Np": mode4(16),
+                    # The driver leaves it at zero, and the mode has none
+                    "CS": Val(0, "derived"),
                     "K": Val(32, "runtime", cite=f"{_AD9144}:1432"),
                     "subclass": dt(1, 150),
                     "jesd_class": hdl("jesd204b", 46, _BD),

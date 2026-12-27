@@ -478,8 +478,15 @@ def test_a_carrier_adijif_does_not_have_blocks_with_its_name():
     assert preset.status == "blocked"
     assert preset.blockers == (
         "adijif has no carrier 'no_such_carrier' (adijif.fpgas.carriers)",
+        "the design pins the transceiver PLL (XCVR_QPLL, XCVR_QPLL1), which"
+        " cannot be checked before adijif has the carrier",
     )
     assert not preset.provisional
+    (variant,) = variants
+    links = [dataclasses.replace(k, xcvr_pll=None) for k in variant.links]
+    variant = dataclasses.replace(variant, links=tuple(links))
+    preset = _bench(carriers={"no_such_carrier": (variant,)})
+    assert len(preset.blockers) == 1
 
 
 def test_identical_chips_in_one_slot_block_until_a_model_has_instances():

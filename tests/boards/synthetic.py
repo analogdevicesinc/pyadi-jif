@@ -67,11 +67,18 @@ def jesd(jesd_class="jesd204b", subclass=1, **values):
     return found
 
 
+def _pll2(n2):
+    """PLL2 of an HMC7044 whose driver turns the reference doubler on."""
+    return {"vcxo_doubler": val(2), "n2": val(n2), "r2": val(1)}
+
+
 # --- bench_mxfe: a converter that holds its links in parts (AD9081), two
 # --- outputs that each serve both links, and a second clock chip.
 
 _MXFE_JESD = {"M": 8, "L": 4, "F": 4, "S": 1, "Np": 16, "K": 32, "N": 16}
-_MXFE_LINK = {"jesd_class": "jesd204b", "sample_rate_hz": 250e6, **_MXFE_JESD}
+_MXFE_BITS = {"CS": 0, "HD": 0}
+_MXFE_LINK = {"jesd_class": "jesd204b", "sample_rate_hz": 250e6}
+_MXFE_LINK.update(_MXFE_JESD, **_MXFE_BITS)
 
 BENCH_MXFE = BoardSpec(
     name="bench_mxfe",
@@ -124,7 +131,7 @@ BENCH_MXFE = BoardSpec(
                         **_MXFE_LINK,
                     ),
                 ),
-                clock_attrs={"vco_min": 3e9, "vco_max": 3e9},
+                clock_attrs={"vco_min": 3e9, "vco_max": 3e9, "vcxo_doubler": 2},
                 shared=(
                     ("rx.sysref", "tx.sysref"),
                     ("rx.fpga-ref", "tx.fpga-ref"),
@@ -142,7 +149,7 @@ BENCH_MXFE = BoardSpec(
 def _mxfe_link(name, pll, converter):
     return RefLink(
         name,
-        jesd=jesd(**_MXFE_JESD),
+        jesd=jesd(**_MXFE_JESD, **_MXFE_BITS),
         sample_rate_hz=val(250e6),
         lane_rate_hz=val(10e9, "hdl"),
         xcvr_pll=val(pll),
@@ -173,7 +180,7 @@ BENCH_MXFE_REFERENCE = Reference(
         ),
         _mxfe_link("tx", "XCVR_QPLL1", {"converter_clock": val(12e9)}),
     ),
-    clock={"vcxo": val(100e6), "vco": val(3e9)},
+    clock={"vcxo": val(100e6), "vco": val(3e9), **_pll2(15)},
     outputs=(
         _mxfe_out("DEV_REFCLK", 2, ("mxfe.device-clock",), 500e6, 6),
         _mxfe_out("FPGA_REFCLK", 8, ("rx.fpga-ref", "tx.fpga-ref"), 250e6, 12),
@@ -275,7 +282,10 @@ BENCH_NEW_PART_REFERENCE = Reference(
 # --- bench_pll: a PLL between the clock chip and the converter, and a
 # --- second PLL that makes SYSREF from two outputs of the clock chip.
 
-_PLL_JESD = {"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 256, "N": 12}
+_PLL_JESD = {
+    **{"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 256, "N": 12},
+    "HD": 1,
+}
 _PLL_E = 1
 
 BENCH_PLL = BoardSpec(
@@ -318,7 +328,11 @@ BENCH_PLL = BoardSpec(
                         **_PLL_JESD,
                     ),
                 ),
-                clock_attrs={"vco_min": 2.5e9, "vco_max": 2.5e9},
+                clock_attrs={
+                    "vco_min": 2.5e9,
+                    "vco_max": 2.5e9,
+                    "vcxo_doubler": 2,
+                },
                 pll_attrs={
                     "devpll": {"d": 1},
                     "syspll": {"r": 8, "n": 160, "o": 640},
@@ -354,7 +368,7 @@ BENCH_PLL_REFERENCE = Reference(
             converter={"converter_clock": val(8e9)},
         ),
     ),
-    clock={"vcxo": val(125e6), "vco": val(2.5e9)},
+    clock={"vcxo": val(125e6), "vco": val(2.5e9), **_pll2(10)},
     plls={
         "devpll": {"d": val(1), "vco": Val(16e9, "derived")},
         "syspll": {"r": val(8), "n": val(160), "vco": val(2.5e9)},
@@ -459,7 +473,11 @@ BENCH_QUAD = BoardSpec(
                         **_QUAD_TX,
                     ),
                 ),
-                clock_attrs={"vco_min": 2949.12e6, "vco_max": 2949.12e6},
+                clock_attrs={
+                    "vco_min": 2949.12e6,
+                    "vco_max": 2949.12e6,
+                    "vcxo_doubler": 2,
+                },
                 shared=_QUAD_SHARED,
                 sysref=SysrefPolicy(
                     "hmc7044",
@@ -528,7 +546,7 @@ BENCH_QUAD_REFERENCE = Reference(
             fpga_jesd={"M": val(16, "hdl"), "L": val(16, "hdl"), "F": val(2)},
         ),
     ),
-    clock={"vcxo": val(122.88e6), "vco": val(2949.12e6)},
+    clock={"vcxo": val(122.88e6), "vco": val(2949.12e6), **_pll2(12)},
     upstream={
         "fmc": {"vcxo": val(122.88e6), "vco": val(2949.12e6)},
         "carrier": {"vcxo": val(122.88e6), "vco": val(2949.12e6)},
@@ -698,7 +716,10 @@ BENCH_FIXED_REFERENCE = Reference(
 # --- divides VCXO / 2 by K, and the driver sets K when the links start.
 
 _TRX_VCXO = 122_880_000
-_TRX_JESD = {"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16}
+_TRX_JESD = {
+    **{"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16},
+    **{"CS": 0, "HD": 0},
+}
 _TRX_SHARED = (
     ("rx.sysref", "tx.sysref"),
     ("rx.fpga-ref", "tx.fpga-ref"),
@@ -780,6 +801,7 @@ BENCH_TRX_REFERENCE = Reference(
         "vcxo": val(_TRX_VCXO),
         "vco": val(3686.4e6),
         "m1": val(5),
+        "n2": val(6),
         "m1_out": val(737.28e6),
     },
     outputs=(

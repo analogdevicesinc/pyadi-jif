@@ -56,6 +56,7 @@ something else.
 
 from __future__ import annotations
 
+import functools
 from fractions import Fraction
 from typing import Any, Iterator, Mapping
 
@@ -413,6 +414,67 @@ def required_roles(preset: Preset) -> dict[str, tuple[str, ...]]:
     return found
 
 
+def _mode_columns(preset: Preset, link: Any) -> set[str]:
+    """Columns of the mode table a link of the design is looked up in.
+
+    Args:
+        preset: Preset with a design.
+        link: Link of the design.
+
+    Returns:
+        set[str]: Names of the columns. Empty when adijif has no model of
+        the part or no such table.
+    """
+    parts = {slot.slot: slot.part.lower() for slot in preset.converters}
+    return _columns(parts.get(link.slot, ""), link.path, link.jesd_class)
+
+
+@functools.lru_cache(maxsize=None)
+def _columns(part: str, path: str, jesd_class: str) -> frozenset[str]:
+    """Columns of a mode table of a part.
+
+    Args:
+        part: Registry name of the converter.
+        path: Attribute of the converter that holds the link, or ``""``.
+        jesd_class: ``"jesd204b"`` or ``"jesd204c"``.
+
+    Returns:
+        frozenset[str]: Names of the columns, empty without such a table.
+    """
+    model = COMPONENT_REGISTRY["converter"].get(part)
+    # A part with several links holds them on an instance only
+    held: Any = model() if model else None
+    for name in filter(None, path.split(".")):
+        held = getattr(held, name, None)
+    tables = getattr(held, "quick_configuration_modes", None) or {}
+    rows = tables.get(jesd_class, {}).values()
+    return frozenset(name for row in rows for name in row)
+
+
+def _stated_paths(preset: Preset) -> list[str]:
+    """Paths of the values a reference has to state, asserted or derived.
+
+    Args:
+        preset: Preset with a design.
+
+    Returns:
+        list[str]: CS and HD of every link whose mode table has them. Not
+        every release states them, and left out in silence a difference
+        would go unseen.
+    """
+    return [
+        f"{link.name}.jesd.{key}"
+        for link in (preset.design.links if preset.design else ())
+        for key in ("CS", "HD")
+        if key in _mode_columns(preset, link)
+    ]
+
+
+PLL_SETTINGS = ("vcxo_doubler", "r2", "n2")
+"""Settings between the reference and the VCO of a clock chip. Other
+settings make the same VCO rate, so the rate alone does not tell them."""
+
+
 def _required_paths(reference: Reference, preset: Preset) -> list[str]:
     """Paths of the values a reference has to assert.
 
@@ -422,9 +484,9 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
 
     Returns:
         list[str]: Framing and rates of every link; the transceiver PLL and
-        output clock the design pins; the rate into the clock chip and the
-        rate its channel dividers divide; rate and divider of every output
-        with a role.
+        output clock the design pins; the rate into the clock chip, its
+        PLL settings and the rate its channel dividers divide; rate and
+        divider of every output with a role.
     """
     found = []
     design = preset.design
@@ -443,6 +505,10 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
     m1_out = reference.clock.get("m1_out")
     if hasattr(model, "vco_min") and not (m1_out and m1_out.asserted):
         found.append("clock.vco")
+    if hasattr(model, "vco_min"):
+        found += [
+            f"clock.{name}" for name in PLL_SETTINGS if hasattr(model, name)
+        ]
     parts = {node.name: node.part.lower() for node in preset.plls}
     for output in reference.outputs:
         if not any(roles.is_modelled(role) for role in output.roles):
@@ -492,6 +558,9 @@ def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:
             found.setdefault(path, "the reference does not state it")
         elif not values[path].asserted:
             found.setdefault(path, "it is derived and never asserted")
+    for path in _stated_paths(preset):
+        if path not in values:
+            found.setdefault(path, "the reference does not state it")
     for role, others in required_roles(preset).items():
         if not _served(reference, role, *others):
             found[f"roles.{role}"] = "no output of the reference states it"
@@ -767,12 +836,14 @@ def _jesd_value(
         tuple[Any, str]: The value, ``None`` when there is none, and the
         verdict of a value that agrees with it: ``match`` for one of the
         model, ``rule`` for E worked out from F and K, ``design`` for a
-        parameter the mode table of the part does not have.
+        parameter the mode table of the part does not have, or has with
+        another value (a deviation of the design).
     """
     if key in _JESD_OF_THE_DESIGN:
         # N is an attribute of the link and not in the configuration
         value = binding.link.N if key == "N" else jesd.get(key)
-        return value, "match" if key in _mode_row(binding, jesd) else "design"
+        confirmed = _equal(value, _mode_row(binding, jesd).get(key), False)
+        return value, "match" if confirmed else "design"
     if key in _JESD_FROM_CONFIG:
         return jesd.get(key), "match"
     if key == "E" and getattr(binding.link, key, None) is not None:

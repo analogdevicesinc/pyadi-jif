@@ -91,6 +91,7 @@ JESD_SET_BY_THE_DESIGN = ("N", "CS", "HD")
 
 def test_the_reference_states_the_framing_and_the_design_sets_it(preset):
     by_name = {link.name: link for link in preset.design.links}
+    deviating = {item.key for item in preset.design.deviations}
     for ref in preset.reference.links:
         missing = [key for key in JESD_REQUIRED if key not in ref.jesd]
         assert not missing, f"{ref.name}.jesd lacks {', '.join(missing)}"
@@ -100,6 +101,8 @@ def test_the_reference_states_the_framing_and_the_design_sets_it(preset):
         assert link is not None, f"no link {ref.name!r} in the design"
         for key in JESD_SET_BY_THE_DESIGN:
             if key in ref.jesd and ref.jesd[key].asserted:
+                if f"{ref.name}.jesd.{key}" in deviating:
+                    continue
                 assert getattr(link, key) is not None, (
                     f"the reference asserts {ref.name}.jesd.{key} and the"
                     f" LinkSetup leaves {key} to the default of the model"
@@ -357,6 +360,14 @@ def test_each_link_resolves_to_exactly_one_mode(preset):
         assert mode in jesd_modes.matching_modes(
             obj, link.jesd_class, link.jesd, link.mode_hint
         )
+        for item in preset.design.deviations:
+            if item.key == f"{link.name}.jesd.HD":
+                # What the release sets and the mode table does not have
+                row = obj.quick_configuration_modes[link.jesd_class][mode]
+                assert row["HD"] != item.value, f"{item.key} is no deviation"
+                stated = preset.reference.links
+                (ref,) = [ref for ref in stated if ref.name == link.name]
+                assert ref.jesd["HD"].value == item.value
 
 
 def test_sysref_policy_reproduces_the_stored_sysref(preset):
