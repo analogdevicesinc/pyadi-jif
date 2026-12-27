@@ -95,8 +95,9 @@ constraints.
 (clock-chip-ad9528-sysref)=
 ## SYSREF of the AD9528
 
-The AD9528 has a generator for SYSREF. It divides the VCXO rate, doubled if the
-doubler is on, by R1 and by 2 × K:
+The AD9528 has a generator for SYSREF. It divides the input of the PLL2 phase
+detector, which is the VCXO rate, doubled if the doubler is on, over R1. The
+generator divides that by 2 × K:
 
 ```text
 SYSREF = VCXO × (2 with the doubler) / R1 / (2 × K),  K = 1 to 65535
@@ -140,6 +141,12 @@ sys.clock.sysref_from = "channel_divider"
 Use this if no K fits. An example is a VCXO that has no useful rate in common
 with the multiframe clock. The solution then has no `k` and `sysref`, and SYSREF
 has a `divider` like any other output.
+
+With `sysref_external` the generator divides the signal at the VCXO input. The
+doubler and R1 belong to PLL2 and have no part in it: SYSREF = VCXO / (2 × K).
+
+The model leaves out the products of M1 and N2 that the VCO can't be calibrated
+with: everything below 16, and 18, 19, 23 and 27.
 
 Without a system, every clock you name in `set_requested_clocks` comes from a
 channel divider. Set `clk.sysref` to run the generator next to them.

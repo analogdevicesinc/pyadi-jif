@@ -285,6 +285,68 @@ def test_one_k_for_links_of_different_rates():
     assert (config["k"], config["sysref"]) == (24, 2.56e6)
 
 
+# -- the input of the generator and the calibration of the VCO ------------
+
+
+@pytest.mark.parametrize("doubler", [False, True])
+def test_the_vcxo_input_has_no_doubler(doubler):
+    # The doubler is at the PLL2 reference (data sheet, PLL2 Input 2x
+    # Frequency Multiplier); SYSREF generator: "the signal originating at
+    # the VCXO_IN and VCXO_IN pins". 61.44 MHz / 2 / 8 = 3.84 MHz
+    skip_solver("CPLEX")
+    clock = adijif.ad9528(solver="CPLEX")
+    clock.use_vcxo_double, clock.sysref_external = doubler, True
+    clock.sysref = 3.84e6
+    clock.set_requested_clocks(61.44e6, [245.76e6], ["ADC"])
+    clock.solve()
+    config = clock.get_config()
+    assert (config["vcxo"], config["k"]) == (61.44e6, 8)
+    assert config["sysref"] == 3.84e6
+
+
+def test_the_check_knows_the_input_of_the_generator():
+    # R1 has no part in it either: 122.88 MHz / 2 / 16 = 3.84 MHz
+    skip_solver("CPLEX")
+    system = adrv9009(
+        use_vcxo_double=True, sysref_external=True, r1=2, sysref=3.84e6
+    )
+    config = system.solve()
+    assert config["clock"]["k"] == 16
+    config["clock"]["k"] = 32
+    for output in sysrefs(config).values():
+        output["k_divider"] = 32
+    assert len(check_clock_chip_outputs(system, config)) == 3
+
+
+@pytest.mark.parametrize(
+    "m1, n2, works",
+    [
+        (3, 6, False),  # 18: A 2 with B 4
+        (3, 9, False),  # 27: A 3 with B 6
+        (4, 4, True),
+        (4, 5, True),
+        (3, 7, True),
+        (5, 5, True),
+        (3, 85, True),  # 255: A 3 with B 63
+    ],
+)
+def test_the_vco_has_to_be_calibrated(m1, n2, works):
+    # Table 49 of the data sheet; ad9528_pll2_valid_calib_div in ad9528.c
+    # returns false for 18, 19, 23 and 27
+    skip_solver("CPLEX")
+    clock = adijif.ad9528(solver="CPLEX")
+    clock.m1, clock.n2, clock.r1 = m1, n2, 1
+    m1_out = 3.6e9 / m1
+    clock.set_requested_clocks(m1_out / n2, [m1_out / 8], ["ADC"])
+    if works:
+        clock.solve()
+        config = clock.get_config()
+        assert 4 * config["b"] + config["a"] == m1 * n2
+        return
+    with pytest.raises(Exception, match="Solution Not Found"):
+        clock.solve()
+
+
 # -- SYSREF from channel dividers -----------------------------------------
 
 

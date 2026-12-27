@@ -14,10 +14,11 @@ class ad9528(ad9528_bf):
     This model currently supports VCXO+PLL2 configurations.
 
     The channel dividers divide the M1 output. SYSREF has a generator of its
-    own, which divides the VCXO behind the doubler and R1 by ``2 * K``. There
-    is one K, so every output that carries the SYSREF of the generator has
-    the same rate. An output can carry that SYSREF or its channel divider,
-    and :attr:`sysref_from` says which one a system uses.
+    own, which divides the input of the PLL2 phase detector, the VCXO behind
+    the doubler and R1, by ``2 * K``. There is one K, so every output that
+    carries the SYSREF of the generator has the same rate. An output can
+    carry that SYSREF or its channel divider, and :attr:`sysref_from` says
+    which one a system uses.
     """
 
     name = "AD9528"
@@ -36,7 +37,7 @@ class ad9528(ad9528_bf):
     b_availble = [*range(3, 64)]
     b_available = b_availble
     # N = (PxB) + A, P=4, A==[0,1,2,3], B=[3..63]
-    # See table 46 of DS for limits
+    # See table 49 of DS (Rev. G) for limits
     """ VCXO dividers """
     r1_available = [*range(1, 32)]
 
@@ -84,7 +85,9 @@ class ad9528(ad9528_bf):
 
     # sysref parameters
     sysref_external = False
-    """The SYSREF generator divides the VCXO itself instead of VCXO / R1."""
+    """The SYSREF generator divides the signal at the VCXO input (PLL1 out in
+    register 0x0402 bit 4) and not the input of the PLL2 phase detector. The
+    doubler and R1 are part of PLL2, so neither is in front of it."""
 
     _sysref_sources = ("generator", "channel_divider")
     _sysref_from = "generator"
@@ -436,8 +439,10 @@ class ad9528(ad9528_bf):
         if self._generator_in_use:
             k = self._get_val(self.config["k"])
             # One division, so rounded once
-            r1 = 1 if self.sysref_external else config["r1"]
-            self._sysref_solved = self.vcxo / (2 * r1 * k)
+            source, r1 = self.vcxo, config["r1"]
+            if self.sysref_external:
+                source, r1 = config["vcxo"], 1
+            self._sysref_solved = source / (2 * r1 * k)
             config["k"] = k
             config["sysref"] = self._sysref_solved
             for name in self._sysref_names:
@@ -495,6 +500,11 @@ class ad9528(ad9528_bf):
                 == self.config["m1"] * self.config["n2"],
             ]
         )
+        # A can be 1 at most with B 4, 2 with B 5 or 6, and 3 from B 7 on
+        # (table 49 of the data sheet). One line through whole numbers says
+        # it. M1 * N2 is never 18, 19, 23 or 27 then, which the driver
+        # refuses as well (ad9528_pll2_valid_calib_div in ad9528.c).
+        self._add_equation([10 * self.config["a"] + 9 <= 6 * self.config["b"]])
         # Objectives: minimize n2 (VCO feedback divider) for jitter.
         self._add_objective(
             self.config["n2"], sense="min", tier=1, name="ad9528.n2_min"
@@ -537,6 +547,8 @@ class ad9528(ad9528_bf):
         source = self.vcxo
         if not self.sysref_external:
             source = source / self.config["r1"]
+        elif self.use_vcxo_double:
+            source = source / 2
         return source / (2 * self.config["k"])
 
     @staticmethod
