@@ -458,6 +458,11 @@ def _check_strings(arguments: Dict[str, Any]) -> None:
 def _from_boot_dir(name: str) -> Optional[_boards.Preset]:
     """Find the preset of a Kuiper boot directory.
 
+    Some boot directories are below another directory. The name of the
+    inner directory is enough when it names the platform
+    (``versal_apollo/versal-vck190-reva-ad9084``). One that names a
+    variant only (``m8_l4``) is not taken for a board.
+
     Args:
         name: Directory below ``/boot``, with or without the ``/boot/``.
 
@@ -465,26 +470,26 @@ def _from_boot_dir(name: str) -> Optional[_boards.Preset]:
         The preset, or ``None`` when no boot directory has the name.
 
     Raises:
-        ValueError: The name is a directory that holds several boot
-            directories. The message lists them.
+        ValueError: The name fits several boot directories and is the whole
+            path of none. The message lists them.
     """
     path = name.strip().strip("/")
     if path.startswith("boot/"):
         path = path[len("boot/") :]
-    inside = []
+    wanted = [_normalize(part) for part in path.split("/")]
+    found = []
     for entry in _boards.kuiper_entries():
-        if _normalize(entry.boot_dir) == _normalize(path):
-            return _boards.from_kuiper(entry.boot_dir)
         parts = [_normalize(part) for part in entry.boot_dir.split("/")]
-        wanted = [_normalize(part) for part in path.split("/")]
-        if parts[: len(wanted)] == wanted:
-            inside.append(entry.boot_dir)
-    if inside:
+        if parts == wanted:
+            return _boards.from_kuiper(entry.boot_dir)
+        inner = parts[-len(wanted) :] == wanted and entry.arch in wanted[0]
+        if inner or parts[: len(wanted)] == wanted:
+            found.append(entry.boot_dir)
+    if len(found) > 1:
         raise ValueError(
-            f"Boot directory {name!r} is ambiguous: it holds several."
-            f" Choices: {', '.join(inside)}"
+            f"Boot directory {name!r} is ambiguous. Choices: {', '.join(found)}"
         )
-    return None
+    return _boards.from_kuiper(found[0]) if found else None
 
 
 def _find_preset(board: str, carrier: str, variant: str) -> _boards.Preset:

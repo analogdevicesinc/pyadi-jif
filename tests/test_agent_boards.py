@@ -180,6 +180,27 @@ def test_every_boot_directory_is_a_board_name():
             assert preset["kuiper"]["boot_dir"] == entry.boot_dir
 
 
+def test_inner_name_of_a_nested_boot_directory():
+    entries = boards.kuiper_entries()
+    full = {entry.boot_dir for entry in entries}
+    inner = {}
+    for entry in entries:
+        name = entry.boot_dir.split("/")[-1]
+        if name not in full:
+            inner.setdefault((name, entry.arch in name), []).append(entry)
+    assert {names_platform for _, names_platform in inner} == {True, False}
+    for (name, names_platform), found in inner.items():
+        result = agent_api.get_board(name)
+        if not names_platform:
+            assert "Unknown board" in result["error"]
+        elif len(found) == 1:
+            kuiper = result["preset"]["kuiper"]
+            assert kuiper["boot_dir"] == found[0].boot_dir
+        else:
+            assert "ambiguous" in result["error"]
+            assert all(entry.boot_dir in result["error"] for entry in found)
+
+
 def test_boot_directory_takes_its_own_carrier_and_variant():
     result = agent_api.get_board(DAQ2_BOOT_DIR, "zcu102", "default")
 

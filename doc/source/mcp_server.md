@@ -169,6 +169,8 @@ get_board(board: str, carrier: str = "", variant: str = "") -> dict
 | `carrier` | str  | Carrier name. Can be left out when the board has one carrier, and with a boot directory. |
 | `variant` | str  | Variant name. The default variant of the carrier when left out.                 |
 
+For a boot directory that is below another one, give the path or the name of the inner directory.
+A name that fits several boot directories is an error that lists them.
 A boot directory already names the carrier and the variant. If you pass them too, they have to
 agree with it.
 
