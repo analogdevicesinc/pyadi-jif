@@ -381,6 +381,7 @@ def test_transceiver_dividers_are_those_the_driver_finds(preset):
                     ref_khz,
                     lane_khz,
                     VCO1_MAX_KHZ.get(preset.entry.boot_dir),
+                    second=ref.xcvr_pll.value == "XCVR_QPLL1",
                 )
             assert stated == found, ref.name
 

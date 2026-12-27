@@ -48,8 +48,9 @@ So are the reference and feedback dividers of a transceiver PLL (M with N,
 or with N1 and N2) that the design gives
 (``LinkSetup.xcvr_pll_dividers``). Several sets make one VCO rate and the
 equations take each of them, so a solve has nothing to say about which one
-the board has. A reference states the set for every PLL the design names,
-and the preset is ``partial`` without it. Where the design does not give a
+the board has. A reference states the PLL of every link and the set for it,
+and the preset is ``partial`` without them, also where the design names no
+PLL. An Intel transceiver has no PLL to choose. Where the design does not give a
 set that the reference asserts, a solve can come out with another one and be
 a mismatch.
 
@@ -97,6 +98,7 @@ from adijif.boards.types import (
     ReportRow,
     Val,
 )
+from adijif.fpgas.carriers import get_carrier
 from adijif.fpgas.fpga import fpga_link_size
 from adijif.registry import COMPONENT_REGISTRY
 
@@ -547,6 +549,23 @@ not tell them. The doubler of a chip that does not report it follows from
 these and the rates."""
 
 
+def _has_xcvr_pll_choice(carrier: str) -> bool:
+    """Whether the transceivers of a carrier have several PLLs to use.
+
+    Args:
+        carrier: adijif carrier name.
+
+    Returns:
+        bool: False for an Intel carrier and for one adijif does not have.
+    """
+    try:
+        model = get_carrier(carrier).fpga_model
+    except ValueError:
+        return False
+    fpga = COMPONENT_REGISTRY["fpga"].get(model)
+    return bool(getattr(fpga, "sys_clk_selections", ()))
+
+
 def _required_paths(reference: Reference, preset: Preset) -> list[str]:
     """Paths of the values a reference has to assert.
 
@@ -556,26 +575,34 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
 
     Returns:
         list[str]: Framing and rates of every link; M and L of the FPGA
-        link where several chips share it; the transceiver PLL and the
-        output clock the design pins, and the reference and feedback
-        dividers of that PLL, pinned or not; the rate into the clock chip,
-        its PLL settings and the rate its channel dividers divide; rate and
-        divider of every output with a role, and the rate of a device clock
-        that is made in the FPGA.
+        link where several chips share it; the transceiver PLL of every
+        link, except on a carrier that has one only, and its reference and
+        feedback dividers, pinned or not; the output clock select the
+        design pins; the rate into the clock chip, its PLL settings and the
+        rate its channel dividers divide; rate and divider of every output
+        with a role, and the rate of a device clock that is made in the
+        FPGA.
     """
     found = []
     design = preset.design
+    stated = {link.name: link.xcvr_pll for link in reference.links}
+    choice = _has_xcvr_pll_choice(preset.carrier)
     several = {s.slot for s in preset.converters if s.instances > 1}
     for link in design.links if design else ():
         found += [f"{link.name}.jesd.{key}" for key in REQUIRED_JESD]
         if link.slot in several:
             found += [f"{link.name}.fpga_jesd.{key}" for key in ("M", "L")]
         found += [f"{link.name}.sample_rate_hz", f"{link.name}.lane_rate_hz"]
-        if link.xcvr_pll is not None:
+        # Without a PLL in the design the solver chooses one, and the
+        # reference alone says which one the board has
+        pll = link.xcvr_pll
+        if pll is None and stated.get(link.name) is not None:
+            pll = stated[link.name].value
+        if choice or pll is not None:
             found.append(f"{link.name}.xcvr_pll")
         if link.out_clk is not None:
             found.append(f"{link.name}.out_clk")
-        dividers = roles.xcvr_pll_dividers(link.xcvr_pll)
+        dividers = roles.xcvr_pll_dividers(pll)
         dividers += tuple(link.xcvr_pll_dividers or ())
         found += [
             f"{link.name}.fpga.{name}" for name in dict.fromkeys(dividers)

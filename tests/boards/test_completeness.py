@@ -154,6 +154,13 @@ HOLLOW = {
     *(f"tx.fpga.{k}" for k in ("m", "n")),
 }
 
+WITHOUT_PLL = {
+    "links": tuple(
+        dataclasses.replace(link, xcvr_pll=None, xcvr_pll_dividers=None)
+        for link in boards.from_kuiper(DAQ2).design.links
+    )
+}
+
 CASES = {
     "nothing asserted": (hollow, HOLLOW),
     "a device clock listed as board_only": (
@@ -268,6 +275,20 @@ CASES = {
             },
             links=links(REF, fpga={}),
         ),
+        {f"rx.fpga.{k}" for k in ("m", "n1", "n2")}
+        | {f"tx.fpga.{k}" for k in ("m", "n")},
+    ),
+    "no transceiver PLL in the design or the reference": (
+        # The solver chooses both the PLL and its dividers
+        lambda: daq2(
+            design=WITHOUT_PLL,
+            links=links(REF, xcvr_pll=None, fpga={}),
+            conflicts=(),
+        ),
+        {"rx.xcvr_pll", "tx.xcvr_pll"},
+    ),
+    "a transceiver PLL without dividers in the reference alone": (
+        lambda: daq2(design=WITHOUT_PLL, links=links(REF, fpga={})),
         {f"rx.fpga.{k}" for k in ("m", "n1", "n2")}
         | {f"tx.fpga.{k}" for k in ("m", "n")},
     ),

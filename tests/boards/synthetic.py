@@ -68,6 +68,12 @@ def jesd(jesd_class="jesd204b", subclass=1, **values):
     return found
 
 
+def _dividers(pinned):
+    """What a reference states of a transceiver PLL with an output at 1."""
+    stated = {name: val(value) for name, value in pinned.items()}
+    return {**stated, "d": Val(1, "derived")}
+
+
 def _pll2(n2):
     """PLL2 of an HMC7044 whose driver turns the reference doubler on."""
     return {"vcxo_doubler": val(2), "n2": val(n2), "r2": val(1)}
@@ -164,8 +170,7 @@ def _mxfe_link(name, pll, converter):
         converter=converter,
         fpga={
             "vco": val(10e9, "hdl"),
-            "d": Val(1, "derived"),
-            **{key: val(value) for key, value in _MXFE_QPLL.items()},
+            **_dividers(_MXFE_QPLL),
         },
     )
 
@@ -296,6 +301,8 @@ _PLL_JESD = {
     "HD": 1,
 }
 _PLL_E = 1
+# 125 MHz * 66 = 8.25 GHz, below the range of QPLL0
+_PLL_QPLL1 = {"m": 1, "n": 66}
 
 BENCH_PLL = BoardSpec(
     name="bench_pll",
@@ -334,6 +341,8 @@ BENCH_PLL = BoardSpec(
                             "fddc_decimations": [2] * 8,
                             "fddc_enabled": [True] * 8,
                         },
+                        xcvr_pll="XCVR_QPLL1",
+                        xcvr_pll_dividers=_PLL_QPLL1,
                         **_PLL_JESD,
                     ),
                 ),
@@ -375,6 +384,8 @@ BENCH_PLL_REFERENCE = Reference(
             sample_rate_hz=val(1e9),
             lane_rate_hz=val(8.25e9, "hdl"),
             converter={"converter_clock": val(8e9)},
+            xcvr_pll=val("XCVR_QPLL1"),
+            fpga=_dividers(_PLL_QPLL1),
         ),
     ),
     clock={"vcxo": val(125e6), "vco": val(2.5e9), **_pll2(10)},
@@ -612,6 +623,8 @@ BENCH_SUBCLASS0 = BoardSpec(
                         subclass=0,
                         CS=2,
                         HD=1,
+                        xcvr_pll="XCVR_QPLL",
+                        xcvr_pll_dividers={"m": 1, "n": 20},
                         **_SUB0_JESD,
                     ),
                 ),
@@ -636,6 +649,8 @@ BENCH_SUBCLASS0_REFERENCE = Reference(
             jesd=jesd(subclass=0, CS=2, HD=1, **_SUB0_JESD),
             sample_rate_hz=val(1e9),
             lane_rate_hz=val(10e9, "hdl"),
+            xcvr_pll=val("XCVR_QPLL"),
+            fpga=_dividers({"m": 1, "n": 20}),
         ),
     ),
     clock={
@@ -708,6 +723,8 @@ BENCH_FIXED = BoardSpec(
                         CS=2,
                         HD=1,
                         sysref_period=320,
+                        xcvr_pll="XCVR_QPLL",
+                        xcvr_pll_dividers={"m": 1, "n": 40},
                         **_SUB0_JESD,
                     ),
                 ),
@@ -723,6 +740,8 @@ BENCH_FIXED_REFERENCE = Reference(
             jesd=jesd(CS=2, HD=1, **_SUB0_JESD),
             sample_rate_hz=val(1e9),
             lane_rate_hz=val(10e9, "hdl"),
+            xcvr_pll=val("XCVR_QPLL"),
+            fpga=_dividers({"m": 1, "n": 40}),
         ),
     ),
     outputs=(
@@ -755,6 +774,8 @@ _TRX_JESD = {
     **{"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16},
     **{"CS": 0, "HD": 0},
 }
+# 122.88 MHz * 5 * 4 * 2 = 4915.2 Mbps, the first set of the driver on a GTXE2
+_TRX_CPLL = {"m": 1, "n1": 5, "n2": 4}
 _TRX_SHARED = (
     ("rx.sysref", "tx.sysref"),
     ("rx.fpga-ref", "tx.fpga-ref"),
@@ -777,6 +798,8 @@ BENCH_TRX = BoardSpec(
                         jesd_class="jesd204b",
                         sample_rate_hz=245.76e6,
                         datapath={"decimation": 4},
+                        xcvr_pll="XCVR_CPLL",
+                        xcvr_pll_dividers=_TRX_CPLL,
                         **_TRX_JESD,
                     ),
                     LinkSetup(
@@ -786,6 +809,8 @@ BENCH_TRX = BoardSpec(
                         jesd_class="jesd204b",
                         sample_rate_hz=245.76e6,
                         datapath={"interpolation": 4},
+                        xcvr_pll="XCVR_CPLL",
+                        xcvr_pll_dividers=_TRX_CPLL,
                         **_TRX_JESD,
                     ),
                 ),
@@ -825,6 +850,8 @@ def _trx_link(name):
         jesd=jesd(**_TRX_JESD),
         sample_rate_hz=val(245.76e6),
         lane_rate_hz=val(4915.2e6, "hdl"),
+        xcvr_pll=val("XCVR_CPLL"),
+        fpga=_dividers(_TRX_CPLL),
     )
 
 
@@ -982,11 +1009,15 @@ def bench_trx_clkgen(rate=122.88e6, **clocks):
             they are not those of such a board.
     """
     clocks = {"device_clock": "fabric", **clocks}
+    # Half the feedback of the other benches, from twice the reference
+    cpll = {**_TRX_CPLL, "n2": 2}
     (variant,) = BENCH_TRX.carriers["zc706"]
     variant = dataclasses.replace(
         variant,
         links=tuple(
-            dataclasses.replace(link, out_clk="XCVR_REFCLK", **clocks)
+            dataclasses.replace(
+                link, out_clk="XCVR_REFCLK", xcvr_pll_dividers=cpll, **clocks
+            )
             for link in variant.links
         ),
         deviations=(
@@ -1003,7 +1034,11 @@ def bench_trx_clkgen(rate=122.88e6, **clocks):
     reference = dataclasses.replace(
         BENCH_TRX_REFERENCE,
         links=tuple(
-            dataclasses.replace(link, out_clk=val("XCVR_REFCLK"))
+            dataclasses.replace(
+                link,
+                out_clk=val("XCVR_REFCLK"),
+                fpga=_dividers(cpll),
+            )
             for link in BENCH_TRX_REFERENCE.links
         ),
         outputs=(

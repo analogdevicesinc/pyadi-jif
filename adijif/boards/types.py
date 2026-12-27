@@ -371,8 +371,8 @@ class LinkSetup:
     Several sets make the same VCO, and the solver returns any of them.
     The release has the one its Linux driver finds first, or that its HDL
     project sets where no driver does. State it with the reference, which
-    says where it comes from. A preset with a PLL and without the set is
-    ``partial``. Ex: ``{"m": 1, "n1": 5, "n2": 2}``."""
+    says where it comes from. A preset whose reference lacks the PLL or the
+    set is ``partial``. Ex: ``{"m": 1, "n1": 5, "n2": 2}``."""
 
     device_clock: str = "external"
     """Where the device clock of the link comes from: an entry of
@@ -784,7 +784,8 @@ class RefLink:
 
     xcvr_pll: Val | None = None
     """Transceiver PLL, as :attr:`LinkSetup.xcvr_pll`. ``None`` on an
-    Intel carrier."""
+    Intel carrier. On any other the preset is ``partial`` without it, also
+    where the design names none: the solver then chooses one."""
 
     out_clk: Val | None = None
     """Output clock select, as :attr:`LinkSetup.out_clk`."""
@@ -803,8 +804,7 @@ class RefLink:
     Ex: ``{"vco": Val(10e9, "hdl", cite=...), "progdiv": Val(40,
     "derived")}``. Several sets of ``m`` with ``n``, or with ``n1`` and
     ``n2``, make the same VCO. Assert the set the driver works out for the
-    PLL of the design (:attr:`LinkSetup.xcvr_pll`), or the preset is
-    ``partial``, and pin it there (:attr:`LinkSetup.xcvr_pll_dividers`), or
+    PLL of the link (:attr:`xcvr_pll`), or the preset is ``partial``, and pin it there (:attr:`LinkSetup.xcvr_pll_dividers`), or
     a solve may return another. The rates and what follows from them can
     have the source ``derived``."""
 

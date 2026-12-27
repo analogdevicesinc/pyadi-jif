@@ -1104,7 +1104,11 @@ def _bench_on_vck190(xcvr_pll):
                 link,
                 xcvr_pll=Val("XCVR_LCPLL", "hdl", cite="x"),
                 out_clk=None,
-                fpga={},
+                # 250 MHz * 40 / 1 = 10 GHz
+                fpga={
+                    name: Val(value, "hdl", cite="x")
+                    for name, value in (("m", 1), ("n", 40))
+                },
             )
             for link in reference.links
         ),

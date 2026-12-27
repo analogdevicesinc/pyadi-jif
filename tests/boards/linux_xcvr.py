@@ -16,6 +16,8 @@ QPLL_BANDS = {
     "GTXE2": [(5_930_000, 8_000_000), (9_800_000, 10_312_500)],
     "GTHE4": [(9_800_000, 16_375_000)],
 }
+# :447-449, with GTH34_SYSCLK_QPLL1 (:290-304). A GTX has no second QPLL
+QPLL1_BANDS = {"GTHE4": [(8_000_000, 13_000_000)]}
 
 # :497-502
 QPLL_N = {
@@ -41,13 +43,13 @@ def cpll(kind, ref_khz, lane_khz):
     return None
 
 
-def qpll(kind, ref_khz, lane_khz, vco1_max_khz=None):
+def qpll(kind, ref_khz, lane_khz, vco1_max_khz=None, second=False):
     """First QPLL set of the driver, None without one.
 
     ``vco1_max_khz`` is ``adi,vco1-max-khz`` of the device tree, the end of
-    the upper band.
+    the upper band. ``second`` is for QPLL1.
     """
-    bands = list(QPLL_BANDS[kind])
+    bands = list((QPLL1_BANDS if second else QPLL_BANDS)[kind])
     if vco1_max_khz is not None:
         bands[-1] = (bands[-1][0], vco1_max_khz)
     for m in (1, 2, 3, 4):
