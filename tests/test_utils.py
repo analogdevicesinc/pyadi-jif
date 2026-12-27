@@ -130,6 +130,25 @@ def test_get_max_sample_rates_restores_converter_state(limits, error):
     assert after == before
 
 
+@pytest.mark.parametrize(
+    "part, mode, jesd_class",
+    [
+        ("ad9081_rx", "18.0", "jesd204b"),
+        ("ad9082_rx", "18.0", "jesd204b"),
+        ("ad9081_tx", "17", "jesd204b"),
+        ("ad9082_tx", "17", "jesd204b"),
+    ],
+)
+def test_get_max_sample_rates_keeps_hd(part, mode, jesd_class):
+    """HD is restored although the mode check doesn't compare it."""
+    conv = getattr(jif, part)()
+    conv.set_quick_configuration_mode(mode, jesd_class)
+    assert conv.HD == 1
+    assert conv.get_current_jesd_mode_settings()["HD"] == 1
+    assert jif.utils.get_max_sample_rates(conv)
+    assert conv.HD == 1
+
+
 def test_generate_max_rates_with_string_limits():
     """Test get_max_sample_rates with string value limits."""
     conv = jif.ad9680()
