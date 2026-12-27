@@ -96,6 +96,7 @@ These are the outputs. `out` is a helper that makes a `RefOut`:
 Rules for the values:
 
 - Every compared value is a `Val` with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source `derived`, and isn't compared, except on a Versal carrier.
+- For a number that no file of the release states, because the part fixes it and the driver reads it back, use the source `part`. Cite the line of the driver and the table of the data sheet, and add the value to `OF_THE_PART` in `tests/boards/test_reference_static.py`.
 - Rates are exact. Write `Fraction(3_700_000_000, 3)` and not `1233333333`. The rounded number of a device tree goes in `alt`.
 - State `CS` and `HD` of a link if the mode table of the part has them. If the release doesn't, use the source `derived`.
 - On a Versal carrier, state the PLL and the output clock of every link from the HDL project, and derive `vco` and `sdm_data` of its transceiver. No source has the dividers, see [Transceivers of a Versal carrier](#board-versal-transceivers).

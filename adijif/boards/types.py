@@ -24,7 +24,7 @@ from typing import Any, Callable, Mapping, Union
 
 Number = Union[int, float, Fraction]
 
-SOURCES = ("dt", "runtime", "hdl", "profile", "derived")
+SOURCES = ("dt", "runtime", "hdl", "profile", "part", "derived")
 """Where an expected value comes from.
 
 ``dt``
@@ -36,6 +36,11 @@ SOURCES = ("dt", "runtime", "hdl", "profile", "derived")
     a parameter of the HDL project or its ``make_parameters``.
 ``profile``
     a device profile file.
+``part``
+    fixed in the part itself. A driver of the release reads it back from the
+    part, and the number is in the data sheet only: no file of the release
+    states it. It is compared, and a value that agrees says ``design``,
+    because the model has the number from the same data sheet.
 ``derived``
     worked out from the other values. It is reported and not compared,
     except for two values of a Versal transceiver, see
@@ -120,7 +125,7 @@ class Val:
 
     @property
     def asserted(self) -> bool:
-        """Whether a source of the release states the value.
+        """Whether a source of the release or the part itself has the value.
 
         A solved value is compared with it. One that is derived is only
         reported, except as
@@ -1122,7 +1127,8 @@ class ReportRow:
     - ``design``: equal to what the design sets and the model only
       repeats (the subclass, a JESD parameter the mode table of the part
       has no column for, often K, N and CS, the output clock select of
-      a transceiver whose output clock is unused, the reference and
+      a transceiver whose output clock is unused, a value with the source
+      ``part``, the reference and
       feedback dividers of a transceiver PLL, the dividers of a converter
       clock that the converter slot gives, the output of an AD9516 that
       makes a clock and the dividers in front of it, the oscillator of a

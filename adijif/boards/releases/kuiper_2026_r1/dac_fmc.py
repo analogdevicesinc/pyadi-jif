@@ -17,8 +17,9 @@ Which source wins on the AD9172 board:
 - mode number, rates, clock dividers and transceiver selects: the device
   tree;
 - framing of the mode: the HDL project. The Linux driver holds no table, it
-  reads the framing back from the DAC. K is not in the HDL project, so its
-  source is that read, and its number that of the data sheet;
+  reads the framing back from the DAC. K is not in the HDL project, and no
+  other file of the release has its number. The part fixes it (source
+  ``part``), and the number is that of the data sheet;
 - HMC7044 PLL2 dividers, dividers of the on-chip PLL, lane rate and
   transceiver PLL dividers: the drivers;
 - SYSREF: the HMC7044 driver, which sets it from the LMFC when the link
@@ -363,10 +364,11 @@ def _ad9172_reference(
                         0, "runtime", cite=f"{_AD917X}:35,241 (a constant)"
                     ),
                     # The DAC sets K with the mode, and the driver takes what
-                    # it reads there. The number itself is in the data sheet
+                    # it reads there. The number itself is in the data sheet,
+                    # and no file of the release states it
                     "K": Val(
                         32,
-                        "runtime",
+                        "part",
                         cite=f"{_AD917X}:211-243, {_AD9172}:324 (register"
                         " 0x455 of the DAC, 32 in every mode: AD9172 data"
                         " sheet, Rev. C, tables 15 and 25)",

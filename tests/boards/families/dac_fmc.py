@@ -194,6 +194,14 @@ def check_the_ad9172_entries_solve_with_only_the_topology():
         assert others <= {f"{start}m_div", f"{start}n_div"}
 
 
+def check_the_k_of_the_ad9172_is_no_match():
+    # The model and the reference have it from one data sheet
+    for boot_dir in (_AD9172_ZCU102, _AD9172_ZC706):
+        solution = boards.solve_preset(boards.from_kuiper(boot_dir))
+        row = solution.report.row("tx.jesd.K")
+        assert (row.verdict, row.source, row.actual) == ("design", "part", 32)
+
+
 def check_the_ad9516_reports_its_dividers_as_given():
     # The register file has them, so the solver finds the rates only
     stages = {"d0", "d1", "d2", "d3_1", "d3_2", "d4_1", "d4_2"}
@@ -351,8 +359,9 @@ def check_ad9172_mode4_states_the_shipped_numbers():
             "subclass": 1,
             "jesd_class": "jesd204b",
         }
-        # The driver reads K back from the DAC, as it does the framing
-        assert tx.jesd["K"].source == "runtime"
+        # The driver reads K back from the DAC, as it does the framing. No
+        # file of the release has the number
+        assert tx.jesd["K"].source == "part"
         assert "ad917x_jesd_api.c" in tx.jesd["K"].cite
         # 11796480 kHz over 8 * 4; the 2949.12 MSPS of the zcu102 base tree
         # is overridden

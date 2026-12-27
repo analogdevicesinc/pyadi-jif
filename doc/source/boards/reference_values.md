@@ -27,6 +27,7 @@ All values were read from source files. None was measured on a board.
 | `runtime` | A value that a Linux driver works out when it starts or when the links start, read from the driver source |
 | `hdl` | A parameter of the HDL project or its build |
 | `profile` | A device profile file |
+| `part` | A value that the part itself fixes. A driver of the release reads it back from the part, and the number is in the data sheet: no file of the release states it. An example is `K` of the AD9172. It's compared and counts as asserted, but a value that agrees says `design` and not `match`, because the model has it from the same data sheet |
 | `derived` | Worked out from the other values. It's shown and not compared, except for the VCO and the feedback divider of a [Versal transceiver](#board-versal-transceivers) |
 
 When sources disagree, the reference uses the one that decides what the chip is programmed with:
@@ -59,7 +60,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
 | `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
-| `design` | The model only repeats this value from the design of the preset, such as the subclass, the period of a SYSREF made in the FPGA, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, the dividers of a transceiver PLL, of the clock of a converter or of an AD9516 that the design gives, the output of an AD9516 that makes a clock, or the rate of an oscillator or of a clock from outside the board. It agrees with the reference, but the solver didn't work it out |
+| `design` | The model only repeats this value from the design of the preset, such as the subclass, the period of a SYSREF made in the FPGA, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, the dividers of a transceiver PLL, of the clock of a converter or of an AD9516 that the design gives, the output of an AD9516 that makes a clock, the rate of an oscillator or of a clock from outside the board, or a value with the source `part`. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
 | `not_stated` | Shown and not compared: a value of the solver that no source of the release has. This is how the VCO of a [Versal transceiver](#board-versal-transceivers) is split into dividers. If the FPGA image is known to have another ratio of `n` to `m`, the row says so |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |

@@ -82,6 +82,27 @@ def test_sources_and_citations(preset):
             assert source in SOURCES and source != value.source, path
 
 
+# Values of the source "part", by boot directory. No file of the release has
+# the number, so each one needs a reason to be here
+OF_THE_PART = {
+    # The DAC has one K, and the driver reads it back
+    "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": {"tx.jesd.K"},
+    "zynq-zc706-adv7511-ad9172-fmc-ebz": {"tx.jesd.K"},
+}
+
+
+def test_a_value_of_the_part_is_read_back_and_in_the_data_sheet(preset):
+    found = {
+        path: value
+        for path, value in iter_values(preset.reference)
+        if value.source == "part"
+    }
+    assert set(found) == OF_THE_PART.get(preset.entry.boot_dir, set())
+    for path, value in found.items():
+        assert re.search(r"drivers/[\w/]+\.c:\d+", value.cite), path
+        assert re.search(r"data sheet, Rev\. \w, tables? \d+", value.cite), path
+
+
 JESD_REQUIRED = ("M", "L", "F", "S", "K", "Np", "N", "jesd_class", "subclass")
 JESD_OPTIONAL = ("CS", "HD", "E")
 # What the mode table of a part does not fix: the builder sets these from

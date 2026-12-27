@@ -35,7 +35,9 @@ solver found, like any other divider.
 A JESD parameter the mode table of the part has no column for (often K, N
 and CS) and the subclass are set from the design and come back as they
 were set. Such a row says ``design``: the reference agrees with the design
-and the model has not confirmed either. The output clock select of a
+and the model has not confirmed either. A value that a part fixes and that no
+file of the release states (source ``part``) says ``design`` too, whatever the
+mode table has: the table and the reference are from one data sheet. The output clock select of a
 transceiver is another where the link clock comes from the source of the
 device clock: that output clock is then unused, and no rate follows from the
 select.
@@ -1081,7 +1083,8 @@ class _Rows:
         elif paths[1] in self.incomparable:
             verdict = "not_compared"
         elif same:
-            verdict = agrees
+            # The model has a value of the part from the same data sheet
+            verdict = "design" if expected.source == "part" else agrees
         elif path in self.overridden:
             verdict = "overridden"
         elif is_waived(self.reference, *paths):
