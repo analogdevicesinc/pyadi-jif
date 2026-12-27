@@ -1,0 +1,117 @@
+# Adding a board
+
+A board takes four files, and no list has to be updated. The registry finds each module by itself. The files of `daq2` are a complete example.
+
+| File | Content |
+| --- | --- |
+| `adijif/boards/designs/<family>.py` | The design: parts, wiring, and settings that go into the solver |
+| `adijif/boards/releases/<release>/<family>.py` | The entries of a release and their expected values |
+| `tests/boards/kuiper_2026_r1_manifest.txt` | The status each entry of Kuiper Linux 2026_R1 has to have |
+| `tests/boards/families/<family>.py` | Values to check, typed in from the release a second time |
+
+A family is a group of boards that share parts. The module has the same name in all three places.
+
+Before you start, check that **pyadi-jif** has a model for every converter, clock chip, and PLL of the board, and that `adijif/fpgas/carriers.py` has the carrier. You can enter the board without them. The preset is then blocked and says what is missing.
+
+## 1. The design
+
+Register a `BoardSpec` with the converters, the clock chip, and one tuple of variants for each carrier. The first variant is the default. This is `daq2` in the `daq` module, where `_daq2` returns its variant:
+
+```{literalinclude} ../../../adijif/boards/designs/daq.py
+:language: python
+:start-at: "register("
+:end-before: "register("
+```
+
+A `Variant` holds one `LinkSetup` per link, and the settings that the release uses:
+
+- **Framing**: state `jesd_class`, `M`, `L`, `F`, `S`, `Np`, `K` and `N` on each link, and `CS` and `HD` where the reference compares them. The builder looks the mode up in the table of the part. If more than one mode fits, add a `mode_hint` with a column that tells them apart.
+- **Transceiver**: `xcvr_pll` and `out_clk` of each link, in device tree spelling.
+- **Pins**: `clock_attrs`, `pll_attrs` and `fpga_attrs`. They are fixed under `pin="reference"`. The values of a reference are compared and not fixed, except for clock rates. A clock tree that has to come out as shipped needs its dividers here.
+- **Shared outputs**: `shared` groups the clocks that one physical output drives.
+- **SYSREF**: `sysref` names the rule of the clock driver and its inputs. See [Reference values](#board-sysref-rules).
+- **Deviations**: a `Deviation` changes a rule of a model that the board doesn't follow, with the reason and the source. If the transceiver reference isn't the link clock, set `fpga.ref_clock_constraint` to `"Unconstrained"` this way. Without it the solve stops with an error that names the rule.
+
+Clocks are named by what they serve and not by their name in the model:
+
+| Role | Clock |
+| --- | --- |
+| `<slot>.device-clock` | Clock of a converter |
+| `<link>.sysref` | SYSREF of a link, into the converter |
+| `<link>.fpga-ref` | Reference of the transceiver |
+| `<link>.fpga-link` | Link clock, into the FPGA |
+| `<link>.fpga-sysref` | SYSREF of a link, into the FPGA |
+| `<pll>.ref`, `<pll>.bsync` | Inputs of a PLL |
+
+A PLL that the clock chip feeds is a `PllNode` with `"clock"` as its reference.
+
+## 2. The reference
+
+Add a `KuiperEntry` to the `ENTRIES` of the release module, and give it a `Reference`. The clock part of `daq2` looks like this. `dt` and `out` are helpers of the module that wrap a value and its line in a `Val` and a `RefOut`:
+
+```{literalinclude} ../../../adijif/boards/releases/kuiper_2026_r1/daq.py
+:language: python
+:start-at: "clock={"
+:end-before: "# The FPGA takes a SYSREF per link"
+:dedent: 8
+```
+
+Rules for the values:
+
+- Every compared value is a `Val` with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source `derived`, and isn't compared.
+- Rates are exact. Write `Fraction(3_700_000_000, 3)` and not `1233333333`. The rounded number of a device tree goes in `alt`.
+- Dividers and counts are integers. A float is treated as a rate.
+- Rate and divider of a `RefOut` come from the same source, and `parent` says what the divider divides. It's a key of the values of the chip, or a `Val` with the rate.
+- SYSREF on a board with an HMC7044, AD9528, or ADF4030 has the source `runtime`. The value of the device tree goes in `alt`.
+- When two sources disagree, put the other value in `alt` and add a `Conflict` for the same path.
+- An output that the model has no clock for goes in `board_only`. A clock that the model wants and the board doesn't have goes in `model_only`.
+
+If **pyadi-jif** can't reproduce something, say so in the data:
+
+- `waived` maps the path of a value that is known to differ to the reason.
+- `not_modelled` lists the paths that the models have no value for.
+- `blockers` of the entry holds sentences about what stops the whole entry, for a cause that the registry can't work out from the parts. Users read these sentences.
+
+The first two make the preset `partial`, and the last one `blocked`. A test fails when a gap is declared that no longer exists.
+
+## 3. The tests
+
+Set the status of the entry in the manifest to `ready` or `partial`. The status is compared with the one that the registry works out, so an entry can't become blocked again unnoticed.
+
+In `tests/boards/families/<family>.py`, add a few solved values to `SPOT_CHECKS` under the boot directory. Read them from the release again. Values copied from the reference would repeat its mistakes. Functions whose names start with `check_` run as tests, for whatever is particular to your board.
+
+The shared tests cover the rest for every entry: framing and lane rate arithmetic, dividers, SYSREF, citations, and one pinned and one free solve.
+
+```bash
+pytest tests/boards
+nox -s lint ty
+```
+
+A failed pinned solve names the pins. Solve the preset with `pin="topology"` to see what the solver does without them.
+
+## Boards outside a release
+
+You don't need a release entry for a board of your own. Make a preset from a `BoardSpec` and solve it:
+
+```{exec_code}
+:caption_output: "A board with one converter"
+from adijif import boards
+from adijif.boards import registry
+
+link = boards.LinkSetup(
+    "rx", "adc", "", "jesd204b",
+    M=2, L=4, F=1, S=1, Np=16, K=32, N=14, sample_rate_hz=1e9,
+)
+spec = boards.BoardSpec(
+    name="my_board",
+    title="My board",
+    converters=(boards.ConverterSlot("adc", "ad9680"),),
+    clock=boards.ClockNode("clk", "hmc7044", vcxo_hz=125e6),
+    carriers={"zcu102": (boards.Variant("default", (link,)),)},
+)
+preset = registry.make_preset(spec, "zcu102", "default")
+solution = boards.solve_preset(preset)
+print(preset.status, solution.config["jesd_AD9680"]["bit_clock"])
+```
+
+It has no reference, so the report is empty. Call `boards.register(spec)` to make the board available by name.
