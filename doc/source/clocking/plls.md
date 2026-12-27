@@ -29,6 +29,45 @@ sys.add_pll_inline("adf4371", sys.clock, sys.converter)
 The solved configuration contains a `clock_ext_pll_<name>` entry for the PLL and
 the converter configuration identifies the external clock source.
 
+(external-converter-clock)=
+### A converter clock from outside
+
+A converter can also run on a clock that nothing in the system makes: a signal
+generator, or a synthesizer on another board. Add `"external_clock"` with the
+rate of that clock in hertz in place of a reference:
+
+```{exec_code}
+import adijif
+
+sys = adijif.system("ad9081", "hmc7044", "xilinx", 100e6, solver="CPLEX")
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.converter.clocking_option = "direct"
+adc, dac = sys.converter.adc, sys.converter.dac
+adc.set_quick_configuration_mode("10.0", "jesd204c")
+dac.set_quick_configuration_mode("9", "jesd204c")
+adc.sample_clock = dac.sample_clock = 250e6
+# 250 MSPS * 4 * 4 and 250 MSPS * 12 * 4
+adc.datapath.cddc_decimations = [4] * 4
+adc.datapath.fddc_decimations = [4] * 8
+adc.datapath.fddc_enabled = [True] * 8
+dac.datapath.cduc_interpolation = 12
+dac.datapath.fduc_interpolation = 4
+dac.datapath.fduc_enabled = [True] * 8
+
+sys.add_pll_inline("external_clock", 12e9, sys.converter)
+config = sys.solve()
+print(config["clock_ext_pll_external_clock"]["output_clocks"])
+```
+
+The rate is given and not solved for: the clock has no divider, and a system
+that needs another rate fails with an error that names both. The clock chip
+isn't asked for a converter clock. It keeps SYSREF and the clocks of the FPGA.
+Each converter gets a clock of its own if you add one for each. They share the
+`clock_ext_pll_external_clock` entry. `external_clock` can't make SYSREF.
+
+To solve for another rate later, set `rate` of the object in `sys.plls`.
+
 ## SYSREF PLLs
 
 Use `add_pll_sysref` when an external PLL provides SYSREF to a converter, an

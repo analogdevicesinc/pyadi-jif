@@ -113,7 +113,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         # `lo.remove_node` it, breaking the FPGA draw.
         ref_clk_name = None
         for key in clocks.keys():
-            if key.lower() == f"{name.lower()}_ref_clk":
+            if self._is_ref_clk(key):
                 ref_clk_name = key
                 break
         if ref_clk_name is None:
@@ -211,7 +211,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         # Match exactly — see DAC draw above for rationale.
         ref_clk_name = None
         for key in clocks.keys():
-            if key.lower() == f"{name.lower()}_ref_clk":
+            if self._is_ref_clk(key):
                 ref_clk_name = key
                 break
         if ref_clk_name is None:
@@ -622,6 +622,19 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             f"{self.name} has several links and each has its own {setting}: "
             + ", ".join(f"{name}.{setting}" for name in names)
         )
+
+    def _is_ref_clk(self, clock_name: str) -> bool:
+        """Tell whether a clock is the device clock of this converter.
+
+        Args:
+            clock_name (str): Name of a clock in a solution.
+
+        Returns:
+            bool: True for the output of the clock chip, and for that of
+            an inline PLL or a clock from outside.
+        """
+        name = f"{self.name.lower()}_ref_clk"
+        return clock_name.lower() in (name, f"{name}_from_ext_pll")
 
     def _draw_sysref(
         self,

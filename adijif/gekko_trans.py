@@ -1,6 +1,8 @@
 """Translation methods for solvers and module."""
 
-from typing import List, Optional, Union
+import math
+from numbers import Real
+from typing import Any, List, Optional, Union
 
 import numpy as np
 
@@ -16,6 +18,22 @@ from adijif.solvers import (
     binary_var,
     integer_var,
 )
+
+RATE_TOLERANCE = 1e-9
+"""Largest relative difference between two rates that are one rate: what the
+arithmetic on floats leaves, not an offset of a clock."""
+
+
+def _is_known(value: Any) -> bool:
+    """Tell a number from a solver expression.
+
+    Args:
+        value (Any): Rate as a part returns or asks for it.
+
+    Returns:
+        bool: True for a number.
+    """
+    return isinstance(value, Real) and not isinstance(value, bool)
 
 
 class gekko_translation:
@@ -64,17 +82,66 @@ class gekko_translation:
 
         Raises:
             Exception: Unknown solver selected
+            ValueError: GEKKO, which takes no equation without a variable,
+                and one between two numbers is not met.
         """
         if not isinstance(eqs, list):
             eqs = [eqs]
 
         if self.solver == "gekko":
+            # Two numbers compare to a truth value, not to an equation
+            known = [eq for eq in eqs if isinstance(eq, (bool, np.bool_))]
+            if not all(known):
+                raise ValueError(
+                    "No solution: two rates that are given contradict"
+                )
+            eqs = [eq for eq in eqs if not isinstance(eq, (bool, np.bool_))]
             self.model.Equations(eqs)
         elif self.solver == "CPLEX":
             for eq in eqs:
                 self.model.add_constraint(eq)
         else:
             raise Exception(f"Unknown solver {self.solver}")
+
+    def _connect_rates(
+        self,
+        output: Any,  # noqa: ANN401
+        required: Any,  # noqa: ANN401
+        name: str,
+    ) -> None:
+        """Make the rate of an output the one a part asks for.
+
+        Usually one of the two is a solver expression. Where the output has
+        a rate that is given, no solver has to look for it: two numbers are
+        compared here, and a mismatch says so. A given rate and an
+        expression are held together within :data:`RATE_TOLERANCE`, so that
+        a third of a rate need not have the last bit of what the solver
+        works out.
+
+        Args:
+            output (Any): Rate of the output, a number or an expression.
+            required (Any): Rate asked for, a number or an expression.
+            name (str): Name of the output, for the error message.
+
+        Raises:
+            ValueError: Both rates are known and differ.
+        """
+        if not _is_known(output) or (
+            self.solver == "gekko" and not _is_known(required)
+        ):
+            self._add_equation([output == required])
+        elif not _is_known(required):
+            self._add_equation(
+                [
+                    required >= output * (1 - RATE_TOLERANCE),
+                    required <= output * (1 + RATE_TOLERANCE),
+                ]
+            )
+        elif not math.isclose(output, required, rel_tol=RATE_TOLERANCE):
+            raise ValueError(
+                f"{name} has a rate of {output} Hz, and what it clocks"
+                f" needs {required} Hz"
+            )
 
     def _get_val(
         self,

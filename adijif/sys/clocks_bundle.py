@@ -1,8 +1,11 @@
 """Bundle of inter-component clock expressions returned by ``system.initialize()``."""
 
+import math
 from dataclasses import dataclass, field
 from numbers import Real
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+
+from adijif.gekko_trans import RATE_TOLERANCE
 
 
 class _EqualityConflict(ValueError):
@@ -255,9 +258,16 @@ class ClocksBundle(dict):
         Args:
             record: Constraint to add. Its ``applied`` list is replaced by
                 the solver objects that now carry it.
+
+        Raises:
+            ValueError: The rate of the clock is known without a solver and
+                does not meet the constraint.
         """
         expr = self[record.name]
         model = self._owner.model
+        if _is_number(expr) and self._check_known(record, expr):
+            record.applied = []
+            return
         if record.kind == "choices":
             from docplex.cp.modeler import logical_or  # noqa: PLC0415
 
@@ -279,6 +289,42 @@ class ClocksBundle(dict):
             self._owner.clock._add_equation(constraint)
             record.applied = [constraint]
 
+    def _check_known(self, record: ClockConstraint, rate: float) -> bool:
+        """Check a constraint on a clock whose rate is no expression.
+
+        A clock from outside has a rate that is given, and so does an
+        output of a chip whose dividers are all fixed. There is nothing to
+        tell the solver then.
+
+        Args:
+            record: Constraint on the clock.
+            rate: Rate of the clock in hertz.
+
+        Returns:
+            bool: False when the constraint compares the clock with an
+            expression, which only the solver can check.
+
+        Raises:
+            ValueError: The rate does not meet the constraint.
+        """
+        value = self._resolve(record.value)
+        wanted = list(value) if record.kind == "choices" else [value]
+        if not all(_is_number(item) for item in wanted):
+            return False
+        same = any(
+            math.isclose(rate, item, rel_tol=RATE_TOLERANCE) for item in wanted
+        )
+        beyond = (record.kind == "min" and rate > wanted[0]) or (
+            record.kind == "max" and rate < wanted[0]
+        )
+        if not same and not beyond:
+            raise ValueError(
+                f"Clock '{record.name}' has a rate of {rate} Hz that no "
+                f"solver changes, and the constraint {record.kind}="
+                f"{record.value!r} asks for another one"
+            )
+        return True
+
     def _remove_from_model(self, record: ClockConstraint) -> None:
         """Take the constraint of ``record`` out of the current model.
 
@@ -292,7 +338,8 @@ class ClocksBundle(dict):
                 eq for eq in model._equations if id(eq) not in gone
             ]
         else:
-            model.remove(record.applied)
+            if record.applied:
+                model.remove(record.applied)
         record.applied = []
 
     def _restore(self) -> None:

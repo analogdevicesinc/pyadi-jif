@@ -84,12 +84,27 @@ def _registry_for(component_type: str) -> Dict[str, type]:
 
 
 def list_components(component_type: str) -> AgentResult:
-    """List supported component names for one component kind."""
+    """List supported component names for one component kind.
+
+    ``sources`` has the names that are no part and stand in for a clock
+    from outside the board, whose rate is given. Only the clock and PLL
+    kinds have any.
+    """
     try:
         registry = _registry_for(component_type)
     except ValueError as exc:
         return {"error": str(exc)}
-    return {"components": sorted(name.upper() for name in registry)}
+    found: AgentResult = {
+        "components": sorted(
+            name.upper() for name, cls in registry.items() if cls.is_a_part
+        )
+    }
+    sources = sorted(
+        name.upper() for name, cls in registry.items() if not cls.is_a_part
+    )
+    if sources:
+        found["sources"] = sources
+    return found
 
 
 def query_jesd_modes(
@@ -288,7 +303,7 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
                     f"Invalid target_component for inline PLL: {target}"
                 )
             try:
-                get_component_class("pll", pll_name)
+                pll_class = get_component_class("pll", pll_name)
             except (TypeError, ValueError) as exc:
                 raise ValueError(
                     f"PLL '{pll_name}' not found in clock registry."
@@ -298,8 +313,20 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
                     "Per-PLL 'vcxo' is not supported; PLL references are "
                     "wired from the system clock"
                 )
+            # A clock from outside has a rate where a PLL has a reference
+            if pll_class.is_a_part and "rate" in pll_config:
+                raise ValueError(
+                    f"'rate' is for a clock from outside, not for {pll_name}"
+                )
+            if not pll_class.is_a_part and "rate" not in pll_config:
+                raise ValueError(
+                    f"{pll_name} requires a 'rate' in hertz: nothing "
+                    "solves for it"
+                )
             sys_instance.add_pll_inline(
-                pll_name, sys_instance.clock, sys_instance.converter
+                pll_name,
+                pll_config.get("rate", sys_instance.clock),
+                sys_instance.converter,
             )
             _apply_config_recursively(sys_instance.plls[-1], pll_properties)
         elif pll_type == "sysref":

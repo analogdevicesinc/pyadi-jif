@@ -92,6 +92,15 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             for name in self._model_settings
         )
 
+    def _given_rates(self) -> Dict[str, Union[int, float]]:
+        """Rates of the outputs that are given and not solved for.
+
+        Returns:
+            Dict[str, Union[int, float]]: Rate in hertz by output name,
+            empty for a clock chip.
+        """
+        return {}
+
     @property
     def _generates_sysref(self) -> bool:
         """Whether the SYSREF of a system comes from a SYSREF generator.

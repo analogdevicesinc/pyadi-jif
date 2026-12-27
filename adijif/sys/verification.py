@@ -333,6 +333,28 @@ def _multiframe_violations(
     return violations
 
 
+def check_given_rates(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the clocks whose rate is given and not solved for.
+
+    A clock from outside the board (``external_clock``) has no dividers its
+    rate could be worked out from. What is reported has to be the rate it
+    was given.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per output with another rate.
+    """
+    rates = output_clock_rates(config)
+    return [
+        Violation(name, given, rates[name], "the rate is given")
+        for name, given in system._given_rates().items()
+        if name in rates and abs(rates[name] - given) > TOLERANCE_HZ
+    ]
+
+
 def check_clock_chip_outputs(
     system: "systemc", config: Dict
 ) -> List[Violation]:
@@ -649,6 +671,7 @@ def check_fpga_link_size(system: "systemc", config: Dict) -> List[Violation]:
 
 DEFAULT_CHECKS: List[SolutionCheck] = [
     check_user_clock_constraints,
+    check_given_rates,
     check_clock_chip_outputs,
     check_fpga_reference_rule,
     check_fpga_device_clock,

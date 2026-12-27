@@ -173,7 +173,7 @@ sys.converter.clocking_option = "direct"
 sys.add_pll_inline("adf4371", sys.clock, sys.converter)
 ```
 
-The **add_pll_inline** method requires a name of a desired PLL, the object of the clock chip, and the object of the target converter you wish to drive with the PLL.
+The **add_pll_inline** method requires a name of a desired PLL, the object of the clock chip, and the object of the target converter you wish to drive with the PLL. To clock a converter from outside the system, at a rate you know, see [A converter clock from outside](#external-converter-clock).
 
 ## Profile-based Configuration
 

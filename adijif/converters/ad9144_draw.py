@@ -70,7 +70,7 @@ class ad9144_draw:
         ref_clk_key = None
         sysref_key = None
         for key in clocks.keys():
-            if key.lower() == f"{name_lower}_ref_clk":
+            if self._is_ref_clk(key):
                 ref_clk_key = key
             if key.lower() == f"{name_lower}_sysref":
                 sysref_key = key

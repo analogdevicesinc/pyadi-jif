@@ -72,6 +72,8 @@ list_components(component_type: str) -> dict
 | `component_type` | str  | One of `"converter"`, `"clock"`, `"fpga"`, or `"pll"`. |
 
 **Returns** a dict with a `"components"` key containing a list of component name strings.
+The names in `"sources"`, where there are any, are no parts: they stand for a clock from
+outside the board, whose rate is given.
 
 ---
 
@@ -313,7 +315,7 @@ that makes a clock of the converter is not exported. The `error` then says which
 | `converter_properties` | no       | Attributes to set on the converter instance.                                   |
 | `clock_properties`     | no       | Attributes to set on the clock instance.                                       |
 | `fpga_properties`      | no       | Attributes to set on the FPGA instance.                                        |
-| `pll_configurations`   | no       | List of inline or sysref PLL configs. Inline PLLs use `target_component: "converter"`; references come from the system clock. |
+| `pll_configurations`   | no       | List of inline or sysref PLL configs. Inline PLLs use `target_component: "converter"`; references come from the system clock. A clock from outside is an inline entry with the name `"EXTERNAL_CLOCK"` and its `rate` in hertz. |
 | `constraints`          | no       | Output clock constraints dict passed to `sys.solve()`.                        |
 | `export_format`        | no       | Set to `"adi.jif-dt"` to include a versioned `contract` in the response.      |
 

@@ -52,6 +52,7 @@ from adijif.jif_dt import (
 from adijif.plls.adf4030 import adf4030
 from adijif.plls.adf4371 import adf4371
 from adijif.plls.adf4382 import adf4382
+from adijif.plls.external import external_clock
 from adijif.sys.verification import SolutionVerificationError
 from adijif.system import system
 from adijif.types import range
@@ -96,3 +97,4 @@ XILINX_BF = xilinx_bf
 ADF4030 = adf4030
 ADF4371 = adf4371
 ADF4382 = adf4382
+EXTERNAL_CLOCK = external_clock

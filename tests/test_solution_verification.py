@@ -24,6 +24,7 @@ from adijif.sys.verification import (
     check_fpga_device_clock,
     check_fpga_link_size,
     check_fpga_reference_rule,
+    check_given_rates,
     check_user_clock_constraints,
 )
 
@@ -79,6 +80,7 @@ def _assert_no_bogus_solution(sys):
 def test_default_checks_cover_pins_chip_arithmetic_and_fpga_rule():
     assert DEFAULT_CHECKS == [
         check_user_clock_constraints,
+        check_given_rates,
         check_clock_chip_outputs,
         check_fpga_reference_rule,
         check_fpga_device_clock,

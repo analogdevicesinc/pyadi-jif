@@ -137,15 +137,21 @@ class system(SystemPLL, system_draw):
         """
         return collect_objectives(self)
 
-    def add_pll_inline(self, pll_name: str, clk: clockc, cnv: convc) -> None:
+    def add_pll_inline(
+        self, pll_name: str, clk: Union[clockc, int, float], cnv: convc
+    ) -> None:
         """Add External PLL to system between clock chip and converter.
 
         Args:
-            pll_name (str): Name of PLL class
-            clk (clockc): Clock chip reference
+            pll_name (str): Name of PLL class, or ``"external_clock"`` for
+                a clock from outside the board
+            clk (clockc, int, float): Clock chip that makes the reference
+                of the PLL, or the rate of the reference in hertz. For
+                ``"external_clock"`` the rate of the clock itself.
             cnv (convc): Converter reference
         """
         pll_class = get_component_class("pll", pll_name)
+        pll_class._check_reference(clk)
         self._prepare_topology_change()
         pll = pll_class(self.model, solver=self.solver)
         self._plls.append(pll)
@@ -450,7 +456,12 @@ class system(SystemPLL, system_draw):
 
         # Collect PLLs driving converter sampling clock configs
         for pll in self._plls:
-            cfg["clock_ext_pll_" + pll.name] = pll.get_config(self._solution)
+            section = pll.get_config(self._solution)
+            key = "clock_ext_pll_" + pll.name
+            if key in cfg and pll._given_rates():
+                # Clocks from outside have no settings to keep apart
+                section["output_clocks"].update(cfg[key]["output_clocks"])
+            cfg[key] = section
 
         # Collect PLLs driving sysref clocks configurations.
         for pll in self._plls_sysref:
@@ -528,7 +539,35 @@ class system(SystemPLL, system_draw):
         self._solution = self.model.solve(LogVerbosity=ll, WarningLevel=wl)
         # self._solution.print_solution()
         if not self._solution.is_solution():
-            raise Exception("No solution found")
+            raise Exception("No solution found" + self._describe_given_rates())
+
+    def _given_rates(self) -> Dict[str, Union[int, float]]:
+        """Clocks of the system whose rate is given and not solved for.
+
+        Returns:
+            Dict[str, Union[int, float]]: Rate in hertz by the name the
+            clock has in ``output_clocks`` of a solution.
+        """
+        return {
+            name: rate
+            for source in (self.clock, *self._plls, *self._plls_sysref)
+            for name, rate in source._given_rates().items()
+        }
+
+    def _describe_given_rates(self) -> str:
+        """List the clocks whose rate is given, for a failed solve.
+
+        Returns:
+            str: A sentence to append, empty when every clock is solved for.
+        """
+        given = self._given_rates()
+        if not given:
+            return ""
+        return (
+            ". These clocks have a rate that is given, and the solver cannot "
+            "change it: "
+            + ", ".join(f"{name} {rate} Hz" for name, rate in given.items())
+        )
 
     def solve(
         self,
@@ -719,11 +758,11 @@ class system(SystemPLL, system_draw):
 
         Covers converters that track editable profile state, the number
         of chips of every converter, the source of SYSREF of every link,
-        the FPGA settings, and the settings of a clock chip that lists
-        them: they are read while the model is
-        built, so one changed after a solve would otherwise be ignored
-        without notice. An unchanged system keeps its model, and with it
-        the constraints that live with the model.
+        the FPGA settings, and the settings of a clock chip or PLL that
+        lists them: they are read while the model is built, so one changed
+        after a solve would otherwise be ignored without notice. An
+        unchanged system keeps its model, and with it the constraints that
+        live with the model.
 
         After a changed setting the clock constraints move to the new
         model: the caller did not ask for a reset. The settings leave the
@@ -789,6 +828,11 @@ class system(SystemPLL, system_draw):
             ),
             "FPGA": self._fpga_configuration_signature(),
             "Clock chip": clock() if clock is not None else None,
+            "PLL": tuple(
+                (f"{pll.name}.{setting} of {pll._connected_to_output}", value)
+                for pll in (*self._plls, *self._plls_sysref)
+                for setting, value in pll._configuration_signature()
+            ),
         }
 
     def _describe_changes(
@@ -1134,9 +1178,10 @@ class system(SystemPLL, system_draw):
                                 conv.name + "_ref_clk_from_ext_pll"
                             )
                         )
-                        self.clock._add_equation(
-                            config[conv.name + "_ref_clk_from_ext_pll"]
-                            == clks[0]
+                        self.clock._connect_rates(
+                            config[conv.name + "_ref_clk_from_ext_pll"],
+                            clks[0],
+                            conv.name + "_ref_clk_from_ext_pll",
                         )
 
                 if not uses_external_pll_clock_source:
@@ -1145,8 +1190,10 @@ class system(SystemPLL, system_draw):
                     config, clock_names = self._get_ref_clock(
                         conv, config, clock_names
                     )
-                    self.clock._add_equation(
-                        config[conv.name + "_ref_clk"] == clks[0]
+                    self.clock._connect_rates(
+                        config[conv.name + "_ref_clk"],
+                        clks[0],
+                        conv.name + "_ref_clk",
                     )
 
                 # Setup sysref clocks (clock-chip or external sysref PLL).

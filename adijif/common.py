@@ -1,7 +1,11 @@
 """Common class for all JIF components."""
 
 import copy
+import math
+from numbers import Real
 from typing import Any, Dict, List, Optional, Union
+
+import numpy as np
 
 from adijif.optimization import Objective
 from adijif.solvers import GEKKO, CpoModel
@@ -44,6 +48,30 @@ def _freeze_setting(value: Any, selection: bool = False) -> Any:
     return value
 
 
+def _given_rate(value: Any, what: str) -> Union[int, float]:
+    """Check a rate that is given and not solved for.
+
+    Args:
+        value (Any): Rate in hertz.
+        what (str): What has the rate, for the error message.
+
+    Returns:
+        Union[int, float]: The rate, an integer for whole hertz.
+
+    Raises:
+        ValueError: The value is no positive number. A rate for the solver
+            to choose (a range or an arb_source) is none either.
+    """
+    if (
+        isinstance(value, (bool, np.bool_))
+        or not isinstance(value, Real)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"{what} takes one rate in hertz, not {value!r}")
+    return int(value) if value == int(value) else float(value)
+
+
 class core:
     """Common class for all JIF components.
 
@@ -52,6 +80,10 @@ class core:
     """
 
     solver = "CPLEX"
+
+    is_a_part = True
+    """False for a stand-in of a clock from outside the board. Lists of
+    parts leave it out."""
 
     @property
     def diagram_theme(self) -> str:

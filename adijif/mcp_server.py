@@ -34,6 +34,8 @@ def create_mcp_server() -> FastMCP:
 
         Returns:
             A dictionary with a ``components`` list, or an ``error`` string.
+            ``sources`` lists the clock and PLL names that are no part but a
+            clock from outside with a given rate.
         """
         return _list_components(component_type)
 
@@ -80,7 +82,9 @@ def create_mcp_server() -> FastMCP:
         ``clock_properties``, ``fpga_properties``, ``pll_configurations``,
         ``constraints``, and ``export_format``. A VCXO can be fixed, a range,
         or an arbitrary source. Inline PLLs are wired from the system clock to
-        the converter; sysref PLLs drive converter/FPGA SYSREF. Set
+        the converter, except ``EXTERNAL_CLOCK``, a clock from outside whose
+        entry has its ``rate`` in hertz; sysref PLLs drive converter/FPGA
+        SYSREF. Set
         ``export_format`` to ``adi.jif-dt`` to include a versioned contract.
 
         Args:
