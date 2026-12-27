@@ -748,7 +748,8 @@ def _adrv9009_zcu102() -> Reference:
         },
         (
             f"{fsm}:22 the links of the framework; :83 the AD9528 provides"
-            " SYSREF; :85 eight pulses per request",
+            f" SYSREF; :85 in bursts, of four pulses ({_ARM64}/"
+            "adi-adrv9009.dtsi:58)",
             f"{dts}:182,191,200 the clock generators and :211,228,245 the"
             " transceivers take channel 1; :132,148,168 the link cores take"
             " the clock generators",
@@ -1194,8 +1195,8 @@ def _fmcomms8_zcu102() -> Reference:
             " :50,59,68 the transceiver references; :97 the HMC7044 provides"
             " SYSREF",
             f"{dts}:158,174,190 the device clocks of the link cores",
-            f"{base}:385-391,405-411,425-434,455-458,489-492 the second"
-            " transceiver has the same framing and rates",
+            f"{base}:385-391,405-411,425-434,455-458,489-492,520-525 the"
+            " second transceiver has the same framing and rates",
             f"{bd}:79,111,143 only the TX instance has access to the QPLL;"
             " :181-190 the references of the PLLs; :207,219,259 the device"
             " clocks",
@@ -1257,8 +1258,8 @@ def _fmcomms8_a10soc() -> Reference:
             f"{dts}:302-334 channels 6 to 9 are the other way round than in"
             " the file it includes, and :306,314 the device clocks are no"
             " SYSREF channels",
-            f"{base}:387-393,407-413,427-436,457-460,491-494 the second"
-            " transceiver has the same framing and rates",
+            f"{base}:387-393,407-413,427-436,457-460,491-494,522-527 the"
+            " second transceiver has the same framing and rates",
             f"{qsys}:34-36 the lane rate and the reference are rounded up"
             " because the fPLL takes no fractions; :56,78,100 the link clocks"
             " come from outside",
@@ -1395,7 +1396,7 @@ def _module(variant: str, chips: int, evidence: tuple[str, ...]) -> Reference:
         chip="ad9545",
     )
     outputs = (*(out for outs, _ in found for out in outs), q0a)
-    second = "562-569,582-588,602-611,645-648,679-682,710-715"
+    second = "575-581,595-601,615-624,645-648,679-682,710-715"
     return Reference(
         links=links,
         clock=_hmc7044_values(_MODULE, 926, 928),
@@ -1469,9 +1470,12 @@ _GAPS: dict[str, str] = {
         " model finds no solution for them"
     ),
     "sysref-generator": (
-        "The AD9528 model has no SYSREF generator and makes SYSREF with a"
-        " channel divider, which ends at 256 on the part. The 3.84 MHz of"
-        " this board take 320 of the 1228.8 MHz the channels divide"
+        "The SYSREF of this board, 3.84 MHz, comes from the SYSREF generator"
+        " of the AD9528 (K divider 16). The model of the chip has the"
+        " generator, but a system never asks it for SYSREF: it requests"
+        " SYSREF as a channel divider output. That would take a divider of"
+        " 320 from the 1228.8 MHz the channels divide, and a channel divider"
+        " ends at 256 on the part"
     ),
     "observation-lane-rate": (
         "The receive model of the ADRV9009, the closest adijif has to the"

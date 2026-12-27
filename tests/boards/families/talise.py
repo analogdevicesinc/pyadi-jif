@@ -117,6 +117,24 @@ def check_the_ad9528_channels():
         assert tuple(link.name for link in reference.links) == names
 
 
+def check_which_entries_wait_for_the_sysref_generator():
+    # The model has the generator and its K divider. What keeps an entry
+    # blocked is that a system does not use it, and only where the divider
+    # of a channel ends first: 1228.8 MHz / 3.84 MHz is 320 on zc706,
+    # 1228.8 MHz / 7.68 MHz is 160 on zcu102.
+    for boot_dir in (*_AD9528, *_ON_HMC7044):
+        texts = [
+            text
+            for text in boards.from_kuiper(boot_dir).blockers
+            if "SYSREF generator" in text
+        ]
+        assert len(texts) == int(boot_dir.startswith(_ZC706)), boot_dir
+        for text in texts:
+            assert "K divider 16" in text
+            assert "a system never asks it for SYSREF" in text
+            assert "divider of 320" in text
+
+
 def check_the_links_of_the_single_chip_boards():
     # M, L, F, S, decimation and lane rate in Mbps
     zcu102 = {
