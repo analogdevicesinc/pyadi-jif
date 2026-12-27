@@ -418,8 +418,8 @@ def test_a_transceiver_pll_has_a_whole_divider_by_default():
 # -- the setting of the FPGA -----------------------------------------------
 
 
-def _daq2(kit="vck190", reference=256e6):
-    """AD9680 at 10 Gbps, on a board whose clocks are given.
+def _daq2(kit="vck190", reference=256e6, sample_clock=1e9):
+    """AD9680 at 10 times the sample rate, 10 Gbps, on a board whose clocks are given.
 
     The VCO of the LCPLL is 10 GHz, and 10 GHz / 256 MHz = 39.0625. With M
     up to 4 no N / M is that. An RPLL makes 5 GHz, which is 19.53125.
@@ -427,14 +427,14 @@ def _daq2(kit="vck190", reference=256e6):
     sys = jif.system("ad9680", "fixed_clock", "xilinx", None, solver="CPLEX")
     sys.fpga.setup_by_dev_kit_name(kit)
     sys.fpga.ref_clock_constraint = "Unconstrained"
-    sys.converter.sample_clock = 1e9
+    sys.converter.sample_clock = sample_clock
     sys.converter.decimation = 1
     sys.converter.set_quick_configuration_mode("136")
     sys.clock.rates = {
-        "AD9680_ref_clk": 1e9,
-        "AD9680_sysref": 7.8125e6,
+        "AD9680_ref_clk": sample_clock,
+        "AD9680_sysref": sample_clock / 128,
         f"{kit}_AD9680_ref_clk": reference,
-        f"{kit}_AD9680_device_clk": 250e6,
+        f"{kit}_AD9680_device_clk": sample_clock / 4,
     }
     return sys
 
@@ -559,10 +559,50 @@ def test_a_rounded_reference_is_the_reason_and_not_a_setting(
     assert "fpga.force_rpll" not in str(error.value)
 
 
-def test_a_reference_that_is_a_float_makes_the_lane_rate():
-    sys = _daq2(reference=1e10 / 33)
-    assert sys.solve()["fpga_AD9680"]["n"] == 99
-    assert sys.fpga._missing_divider(sys.converter, 1e10 / 33) == ""
+@pytest.mark.parametrize("transceiver_type", ["GTYE5", "GTYP"])
+@pytest.mark.parametrize("pll", ["rpll", "lcpll"])
+@pytest.mark.parametrize(
+    "bit_clock, reference",
+    [
+        (1e10, 1e10 / 33),
+        # One float step above the lane rate over 24, which is the same rate
+        (1e9 / 3 * 10, 1e10 / 72),
+        (3.7e9 / 3 * 10, 3.7e10 / 90),
+        # A reference typed to a millionth of a hertz
+        (1e10, 303030303.030303),
+    ],
+)
+def test_the_last_bit_of_a_reference_does_not_matter(
+    transceiver_type, pll, bit_clock, reference
+):
+    model = versal.Versal(transceiver_type=transceiver_type, solver="CPLEX")
+    setattr(model, f"force_{pll}", True)
+    link = SimpleNamespace(name="link", bit_clock=bit_clock)
+    makes = model.plls[pll.upper()].makes(bit_clock, reference)
+    model.add_constraints({}, reference, link)
+    solution = model.model.solve(LogVerbosity="Quiet")
+    # An RPLL makes some of them only, and the message has to know which
+    assert solution.is_solution() == makes
+    assert makes or pll == "rpll"
+
+
+def test_a_system_with_a_rate_in_thirds_of_a_hertz_solves():
+    sys = _daq2(reference=1e10 / 72, sample_clock=1e9 / 3)
+    link = sys.solve()["fpga_AD9680"]
+    assert link["n"] / link["m"] == 96
+
+
+def test_a_fraction_that_the_message_proposes_solves():
+    # 5 GHz * 2 * 3 / 65.25, typed to a millionth of a hertz
+    for allowed in (False, True):
+        sys = _daq2(reference=459770114.942529, sample_clock=5e8)
+        sys.fpga.xcvr_pll_dividers = {sys.converter: {"m": 3}}
+        sys.fpga.xcvr_pll_fractional_n = allowed
+        if allowed:
+            assert sys.solve()["fpga_AD9680"]["frac"] == 0.25
+        else:
+            with pytest.raises(Exception, match="xcvr_pll_fractional_n"):
+                sys.solve()
 
 
 def test_a_pinned_m_can_need_a_fraction():

@@ -619,6 +619,45 @@ class FractionalN(PLLCommon):
             fractional, tier=-1, name="xilinx.whole_feedback_divider"
         )
 
+    def _hold_lane_rate(
+        self,
+        config: dict,
+        fpga_ref: Any,  # noqa: ANN401
+        converter: conv,
+        divider: Any,  # noqa: ANN401
+    ) -> None:
+        """Make the VCO the one a lane rate needs, if the link uses the PLL.
+
+        An equation of two floats would refuse a rate in thirds of a hertz
+        whose reference is off by the last bit. The bound is the one
+        ``makes`` has, so a failed solve gives the right reason.
+
+        Args:
+            config (dict): Configuration of the link.
+            fpga_ref (Any): Reference in hertz.
+            converter (conv): Converter object of the link.
+            divider (Any): Twice the VCO over the lane rate.
+        """
+        link, pname = converter.name, self._pname
+        used = config[f"{link}_use_{pname}"] == 1
+        needed = converter.bit_clock * divider
+        if not _is_known(converter.bit_clock):
+            # A rate search, in which the rates are expressions
+            vco = config[f"{link}_vco_{pname}"]
+            self._add_equation([if_then(used, needed == vco * 2)])
+            self._hold_fraction(config, converter, needed / 2)
+            return
+        missed = (
+            fpga_ref * config[f"{link}_n_dot_frac_{pname}"]
+            - needed / 2 * config[f"{link}_m_{pname}"]
+        )
+        self._add_equation(
+            [
+                if_then(used, missed <= self._VCO_NOISE),
+                if_then(used, missed >= -self._VCO_NOISE),
+            ]
+        )
+
     def _hold_fraction(
         self,
         config: dict,

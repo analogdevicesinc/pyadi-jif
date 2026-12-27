@@ -355,19 +355,11 @@ class RPLL(FractionalN):
 
         # Add constraints
         # Lane rate constraint: bit_clock × D = pll_out × 2
-        self._add_equation(
-            [
-                if_then(
-                    config[converter.name + f"_use_{pname}"] == 1,
-                    converter.bit_clock * config[converter.name + f"_d_{pname}"]
-                    == config[converter.name + f"_pll_out_{pname}"] * 2,
-                ),
-            ]
-        )
-        self._hold_fraction(
+        self._hold_lane_rate(
             config,
+            fpga_ref,
             converter,
-            converter.bit_clock * config[converter.name + f"_d_{pname}"] / 2,
+            config[converter.name + f"_d_{pname}"],
         )
         # The FPGA model rules the RPLL out for a lane rate it knows
         if not _is_known(converter.bit_clock):
@@ -653,24 +645,12 @@ class LCPLL(FractionalN):
         # Add constraints
         # Lane rate constraint: bit_clock × D × LCPLL_CLKOUTRATE = vco × 2
         # Note: This differs from RPLL which has no CLKOUTRATE divider
-        self._add_equation(
-            [
-                if_then(
-                    config[converter.name + f"_use_{pname}"] == 1,
-                    converter.bit_clock
-                    * config[converter.name + f"_d_{pname}"]
-                    * config[converter.name + f"_clkout_rate_{pname}"]
-                    == config[converter.name + f"_vco_{pname}"] * 2,
-                ),
-            ]
-        )
-        self._hold_fraction(
+        self._hold_lane_rate(
             config,
+            fpga_ref,
             converter,
-            converter.bit_clock
-            * config[converter.name + f"_d_{pname}"]
-            * config[converter.name + f"_clkout_rate_{pname}"]
-            / 2,
+            config[converter.name + f"_d_{pname}"]
+            * config[converter.name + f"_clkout_rate_{pname}"],
         )
 
         # VCO range constraints
