@@ -10,12 +10,14 @@ not on a clock path of the links.
 
 A variant states what one device tree selects: the framing of both links,
 the decimation and interpolation with the crossbars between the two stages,
-the transceiver PLL and the output clock select. The variants on zcu102 and
-zc706 are entered, except the 204C one and the two of Stingray with an
-external converter clock. Those and the versal presets are ``blocked``
-without a design.
+the transceiver PLL and the output clock select.
+
+The JESD204C variants and the two Stingray variants with an external
+converter clock state what the release selects, and are ``blocked``: adijif
+cannot reproduce them yet. The blockers of a preset say why.
 """
 
+import dataclasses
 from fractions import Fraction
 
 from adijif.boards.registry import register
@@ -49,11 +51,18 @@ _LINK_CLOCK = Deviation(
     " transceiver reference need not equal it",
 )
 
-# The channelizers each tree has a node for: four of eight for M = 8, two
-# for M = 4
-_RX_M8 = (0, 1, 4, 5)
-_TX_M8 = (0, 1, 2, 3)
-_M4 = (0, 1)
+# Main data paths and channelizers the trees have a node for, by M. The
+# driver turns on what has a node: drivers/iio/adc/ad9081.c:4643,4690 at
+# Linux 4b2e305bc496
+_RX_PATHS = {
+    8: ((0, 1, 2, 3), (0, 1, 4, 5)),
+    4: ((0, 1), (0, 1)),
+    2: ((0,), (0,)),
+    1: ((0,), (0,)),
+}
+
+# Channelizers of the transmit side. Each has a main data path of its own.
+_TX_PATHS = {8: (0, 1, 2, 3), 4: (0, 1), 2: (0,), 1: (0,)}
 
 # Main data path (from 1) that feeds each receive channelizer. The driver
 # sets this crossbar and takes nothing for it from the device tree:
@@ -75,7 +84,12 @@ def _enabled(used: tuple[int, ...], count: int) -> list[bool]:
 
 
 def _rx(
-    coarse: int, fine: int, xcvr_pll: str, out_clk: str, **framing: object
+    coarse: int,
+    fine: int,
+    xcvr_pll: str,
+    out_clk: str,
+    nodes: int = 0,
+    **framing: object,
 ) -> LinkSetup:
     """Receive link (ADC to FPGA).
 
@@ -84,18 +98,20 @@ def _rx(
         fine: Decimation of the channelizers.
         xcvr_pll: Transceiver PLL.
         out_clk: Output clock select of the transceiver.
+        nodes: M whose data paths the tree has nodes for, when that is not
+            the M of the link.
         framing: JESD parameters and sample rate.
 
     Returns:
         LinkSetup: The link.
     """
-    channels = _RX_M8 if framing["M"] == 8 else _M4
+    main, channels = _RX_PATHS[nodes or framing["M"]]
     return LinkSetup(
         "rx",
         "mxfe",
         "adc",
         datapath={
-            "cddc_enabled": _enabled(tuple(range(len(channels))), 4),
+            "cddc_enabled": _enabled(main, 4),
             "cddc_decimations": [coarse] * 4,
             "fddc_enabled": _enabled(channels, 8),
             "fddc_decimations": [fine] * 8,
@@ -108,7 +124,12 @@ def _rx(
 
 
 def _tx(
-    coarse: int, fine: int, xcvr_pll: str, out_clk: str, **framing: object
+    coarse: int,
+    fine: int,
+    xcvr_pll: str,
+    out_clk: str,
+    nodes: int = 0,
+    **framing: object,
 ) -> LinkSetup:
     """Transmit link (FPGA to DAC).
 
@@ -117,12 +138,14 @@ def _tx(
         fine: Interpolation of the channelizers.
         xcvr_pll: Transceiver PLL.
         out_clk: Output clock select of the transceiver.
+        nodes: M whose data paths the tree has nodes for, when that is not
+            the M of the link.
         framing: JESD parameters and sample rate.
 
     Returns:
         LinkSetup: The link.
     """
-    channels = _TX_M8 if framing["M"] == 8 else _M4
+    channels = _TX_PATHS[nodes or framing["M"]]
     # Channelizer n goes to main data path n, which is DAC n, in every tree
     # (adi,crossbar-select, and drivers/iio/adc/ad9081.c:4378 where the
     # channelizers do not interpolate). The other DACs take nothing.
@@ -145,9 +168,11 @@ def _tx(
 
 
 def _framing(
-    M: int, L: int, F: int, Np: int, sample_rate_hz: object, **more: int | None
+    M: int, L: int, F: int, Np: int, sample_rate_hz: object, **more: object
 ) -> dict[str, object]:
-    """JESD parameters of a link, with those every tree has in common.
+    """JESD parameters of a link, with those the trees have in common.
+
+    The class, S and K are those of the JESD204B trees.
 
     Args:
         M: Converters.
@@ -155,7 +180,7 @@ def _framing(
         F: Octets per frame.
         Np: Bits per sample. The resolution N is the same in every tree.
         sample_rate_hz: Sample rate of the link in hertz.
-        more: Further parameters. Ex: ``HD=0``.
+        more: Further parameters, or another value of one. Ex: ``HD=0``.
 
     Returns:
         dict[str, object]: Keyword arguments of a ``LinkSetup``.
@@ -175,10 +200,37 @@ def _framing(
     }
 
 
+def _framing_c(
+    M: int,
+    L: int,
+    F: int,
+    S: int,
+    K: int,
+    sample_rate_hz: object,
+    **more: object,
+) -> dict[str, object]:
+    """JESD204C parameters of a link. All but one tree have 12-bit samples.
+
+    Args:
+        M: Converters.
+        L: Lanes.
+        F: Octets per frame.
+        S: Samples per converter and frame.
+        K: Frames per multiframe.
+        sample_rate_hz: Sample rate of the link in hertz.
+        more: Further parameters, or another value of one. Ex: ``HD=0``.
+
+    Returns:
+        dict[str, object]: Keyword arguments of a ``LinkSetup``.
+    """
+    settings = {"jesd_class": "jesd204c", "S": S, "K": K, **more}
+    return _framing(M, L, F, settings.pop("Np", 12), sample_rate_hz, **settings)
+
+
 def _variant(
     name: str,
     rx: LinkSetup,
-    tx: LinkSetup,
+    tx: LinkSetup | None,
     pll2_hz: int,
     deviations: tuple[Deviation, ...] = (),
     **more: object,
@@ -188,35 +240,34 @@ def _variant(
     Args:
         name: Variant name.
         rx: Receive link.
-        tx: Transmit link.
+        tx: Transmit link. ``None`` on a board that only receives.
         pll2_hz: Rate of the HMC7044 VCO (``adi,pll2-output-frequency``).
         deviations: Settings the defaults of the model forbid.
-        more: Further fields of the variant.
+        more: Further fields of the variant, or another value of one.
 
     Returns:
         Variant: The variant.
     """
-    return Variant(
-        name,
-        (rx, tx),
+    settings = {
         # The driver turns the reference doubler of PLL2 on, and off only
         # where the rate comes closer without it. With it every rate here
         # is exact: drivers/iio/frequency/hmc7044.c:1043-1062
-        clock_attrs={
+        "clock_attrs": {
             "vco_min": pll2_hz,
             "vco_max": pll2_hz,
             "vcxo_doubler": 2,
         },
-        shared=_SHARED,
+        "shared": _SHARED,
         # The driver replaces the SYSREF dividers of the device tree when
         # the links start (see sysref_policy). Every tree limits SYSREF to
         # 2 MHz (adi,jesd204-max-sysref-frequency-hz).
-        sysref=SysrefPolicy(
+        "sysref": SysrefPolicy(
             "hmc7044", {"pll2_hz": pll2_hz, "max_sysref_hz": 2_000_000}
         ),
-        deviations=deviations,
+        "deviations": deviations,
         **more,
-    )
+    }
+    return Variant(name, (rx, tx) if tx else (rx,), **settings)
 
 
 # util_adxcvr builds both QPLLs of a GTHE4 with CLKOUT_RATE "HALF":
@@ -301,6 +352,40 @@ _204B_TXMODE9_RXMODE4 = _variant(
     **_ZCU102,
 )
 
+# JESD204C on zcu102: one lane each way, 5.98125 Gbps to the FPGA and twice
+# that from it. HD of both links is left out: see the blocker of the entry.
+# The transceivers of a GTH make twice the link clock and divide it by two.
+_204C_TXMODE0_RXMODE1 = _variant(
+    "204c_txmode0_rxmode1",
+    _rx(
+        6,
+        8,
+        "XCVR_QPLL",
+        "XCVR_PROGDIV_CLK",
+        **_framing_c(8, 1, 12, 1, 64, Fraction(181_250_000, 3)),
+    ),
+    _tx(
+        12,
+        4,
+        "XCVR_QPLL",
+        "XCVR_PROGDIV_CLK",
+        **_framing_c(8, 1, 12, 1, 64, Fraction(362_500_000, 3)),
+    ),
+    2_900_000_000,
+    fpga_attrs={"qpll_clkout_rate": 2},
+    deviations=(
+        Deviation(
+            "fpga.ref_clock_constraint",
+            "Unconstrained",
+            "the link clock of both links comes from the transceiver"
+            " (projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_bd.tcl:404,408"
+            " and projects/scripts/adi_board.tcl:395-401,563 at HDL"
+            " 4840c81f2), and the links share one reference and have"
+            " different link clocks",
+        ),
+    ),
+)
+
 # zc706 (GTXE2): one QPLL serves both directions, and the transceiver
 # reference is the link clock, 250 MHz.
 _ZC706_M8_L4 = _variant(
@@ -330,6 +415,74 @@ _ZC706_NP12 = _variant(
     ),
     3_000_000_000,
 )
+
+# The Versal transceivers. The HDL project builds both links on the LCPLL,
+# with the programmable divider as output clock, and no driver changes it:
+# library/xilinx/scripts/versal_xcvr_subsystem.tcl:78-81,95-97 at HDL
+# 4840c81f2. The transceiver reference is the link clock (lane rate / 66)
+# unless a variant says otherwise.
+_VERSAL = ("XCVR_LCPLL", "XCVR_PROGDIV_CLK")
+
+
+def _versal_default(name: str = "default") -> Variant:
+    """M = 8, L = 8 at 2 GSPS: mode 26 for receive and 24 for transmit.
+
+    Args:
+        name: Variant name.
+
+    Returns:
+        Variant: The variant.
+    """
+    framing = _framing_c(8, 8, 3, 2, 256, 2e9, HD=0)
+    return _variant(
+        name,
+        _rx(1, 1, *_VERSAL, **framing),
+        _tx(2, 1, *_VERSAL, **framing),
+        3_000_000_000,
+    )
+
+
+# M = 2, L = 2 at 960 MSPS, subclass 0: the tree turns the SYSREF outputs of
+# the HMC7044 off
+_204C_TXMODE22_RXMODE23 = _variant(
+    "204c_txmode22_rxmode23",
+    _rx(
+        4,
+        1,
+        *_VERSAL,
+        **_framing_c(2, 2, 6, 4, 128, 960e6, HD=0, subclass=0),
+    ),
+    _tx(
+        12,
+        1,
+        *_VERSAL,
+        **_framing_c(2, 2, 3, 2, 256, 960e6, HD=0, subclass=0),
+    ),
+    2_880_000_000,
+    shared=(("rx.fpga-ref", "tx.fpga-ref"),),
+    sysref=None,
+    deviations=(
+        Deviation(
+            "fpga.ref_clock_constraint",
+            "Unconstrained",
+            "the link clock of both links is the output clock of the"
+            " transceiver (projects/ad9081_fmca_ebz/common/"
+            "ad9081_fmca_ebz_bd.tcl:412,417,430,435 at HDL 4840c81f2), and"
+            " the device tree sets the reference to twice that",
+        ),
+    ),
+)
+
+# M = 4, L = 4 at 2 GSPS
+_204C_TXMODE23_RXMODE25 = _variant(
+    "204c_txmode23_rxmode25",
+    _rx(2, 1, *_VERSAL, **_framing_c(4, 4, 3, 2, 256, 2e9, HD=0)),
+    _tx(6, 1, *_VERSAL, **_framing_c(4, 4, 3, 2, 256, 2e9, HD=0)),
+    3_000_000_000,
+)
+
+# M = 4, L = 8 at 4 GSPS: mode 27 for receive and 35 for transmit
+_M4_L8_4GSPS = _framing_c(4, 8, 3, 4, 256, 4e9, HD=0)
 
 register(
     BoardSpec(
@@ -362,8 +515,15 @@ register(
                 ),
                 _m4_l8("m4_l8", (2, 1), tx_hd=0),
                 _204B_TXMODE9_RXMODE4,
+                _204C_TXMODE0_RXMODE1,
             ),
             "zc706": (_ZC706_M8_L4, _ZC706_NP12),
+            "vck190": (
+                _versal_default(),
+                _204C_TXMODE22_RXMODE23,
+                _204C_TXMODE23_RXMODE25,
+            ),
+            "vpk180": (_versal_default(),),
         },
     )
 )
@@ -379,6 +539,39 @@ register(
         carriers={
             "zcu102": (_m4_l8("m4_l8", (4, 1), rx_hd=1),),
             "zc706": (_ZC706_M8_L4,),
+            "vck190": (
+                # The tree changes the one of the AD9081 and leaves the
+                # nodes of the data paths M = 4 does not use
+                _variant(
+                    "default",
+                    _rx(1, 1, *_VERSAL, nodes=8, **_M4_L8_4GSPS),
+                    _tx(1, 1, *_VERSAL, nodes=8, **_M4_L8_4GSPS),
+                    3_000_000_000,
+                ),
+                _204C_TXMODE22_RXMODE23,
+            ),
+            "vpk180": (
+                # The tree changes the part only: this is the AD9081 variant
+                _versal_default(),
+                # One real converter each way. HD of the transmit link is
+                # left out: see the blocker of the entry.
+                _variant(
+                    "m1_l8",
+                    _rx(
+                        1,
+                        1,
+                        *_VERSAL,
+                        **_framing_c(1, 8, 1, 4, 256, 5.76e9, Np=16, HD=1),
+                    ),
+                    _tx(
+                        1,
+                        1,
+                        *_VERSAL,
+                        **_framing_c(1, 8, 1, 4, 256, 5.76e9, Np=16),
+                    ),
+                    2_880_000_000,
+                ),
+            ),
         },
     )
 )
@@ -389,9 +582,29 @@ register(
         title="AD9209-FMCA-EBZ",
         aliases=("ad9209", "ad9209-fmca-ebz"),
         hdl_project="ad9209_fmca_ebz",
-        converters=(ConverterSlot("mxfe", "ad9209"),),
-        clock=ClockNode("hmc7044", "hmc7044"),
+        converters=(ConverterSlot("mxfe", "ad9209", attrs=_ON_CHIP_PLL),),
+        clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
+        carriers={
+            "vck190": (
+                _variant(
+                    "default",
+                    # The part only receives, so it is the link itself
+                    dataclasses.replace(
+                        _rx(1, 1, *_VERSAL, **_M4_L8_4GSPS), path=""
+                    ),
+                    None,
+                    3_000_000_000,
+                    shared=(),
+                ),
+            ),
+        },
     )
+)
+
+# A converter clock from outside at the DAC rate, 12 GHz: the on-chip PLL is
+# off
+_DIRECT_CLOCK = (
+    ConverterSlot("mxfe", "ad9081", attrs={"clocking_option": "direct"}),
 )
 
 register(
@@ -403,8 +616,20 @@ register(
         converters=(ConverterSlot("mxfe", "ad9081", attrs=_ON_CHIP_PLL),),
         # The two trees differ in the VCXO only
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=122.88e6),
+        # The clock two of the trees run the converter on. They state its
+        # rate and nothing about its source.
+        upstream=(ClockNode("direct_clk", "fixed-clock"),),
         carriers={
-            "zcu102": (_m8_l4("default"), _m8_l4("vcxo100", vcxo_hz=100e6)),
+            "zcu102": (
+                _m8_l4("default"),
+                _m8_l4("vcxo100", vcxo_hz=100e6),
+                _m8_l4("direct_clk", converters=_DIRECT_CLOCK),
+                _m8_l4(
+                    "vcxo100_direct_clk",
+                    vcxo_hz=100e6,
+                    converters=_DIRECT_CLOCK,
+                ),
+            ),
         },
     )
 )

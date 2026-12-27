@@ -17,7 +17,11 @@ Which source wins:
 - the device clocks of the FPGA: the driver of the JESD204 link core, which
   sets them when the links start;
 - the lane rate: the HDL project, or the JESD204 core driver where the
-  device tree runs another rate than the project was built for.
+  device tree runs another rate than the project was built for;
+- the transceivers of a Versal carrier: the HDL project. No driver changes
+  them, so a reference the device tree sets to another rate than the project
+  was built for is not reconciled. The tree is chosen there, because it is
+  what the clock chip makes, and a ``Conflict`` states both.
 
 Derived from source, not observed on hardware.
 
@@ -25,13 +29,14 @@ The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. Those of the versal entries and of the 204C
-entry on zcu102 were found before the foundation work and were not tested
-again: when such an entry is entered, test each one and remove what no
-longer holds.
+registry cannot find by itself. Each was seen in a solve of the entry with
+its blockers taken away. When the model changes, test them again and remove
+what no longer holds.
 """
 
+import dataclasses
 from fractions import Fraction
+from types import MappingProxyType
 from typing import Mapping, NamedTuple
 
 from adijif.boards.releases.kuiper_2026_r1 import RELEASE
@@ -52,6 +57,7 @@ _JESD_TX = "drivers/iio/jesd204/axi_jesd204_tx.c"
 _ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
 _AD9081 = "drivers/iio/adc/ad9081.c"
 _AD9081_ADC = "drivers/iio/adc/ad9081/adi_ad9081_adc.c"
+_AD9081_DEVICE = "drivers/iio/adc/ad9081/adi_ad9081_device.c"
 _BD = "projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_bd.tcl"
 _FMC = "projects/ad9081_fmca_ebz/common/ad9081_fmca_ebz_fmc.txt"
 _ZCU102_TOP = "projects/ad9081_fmca_ebz/zcu102/system_top.v"
@@ -87,6 +93,13 @@ class _Out(NamedTuple):
     dts: str = ""
     """File of the line, when it is not the main file of the reference."""
 
+    enabled: bool = True
+    """False for a channel with ``adi,disable``."""
+
+    built: tuple[float, str] | None = None
+    """Rate the HDL project expects of the channel and where it states it,
+    when no driver reconciles it with the device tree."""
+
 
 def _divided(parent_hz: int, divider: int) -> float | Fraction:
     """Rate of a channel, exact.
@@ -112,10 +125,10 @@ def _runtime_cite(roles: tuple[str, ...]) -> tuple[str, str]:
     Returns:
         tuple[str, str]: Files and lines, and a note.
     """
-    if roles in (_SYSREF, _FPGA_SYSREF):
+    if all(role.endswith("sysref") for role in roles):
         return (
             f"{_HMC7044}:810-822,2008-2044,2046-2099,2253-2338",
-            "The driver takes the LMFC rate both links have in common and"
+            "The driver takes the LMFC or LEMC rate the links have in common and"
             " halves it until it is not above the largest SYSREF rate of the"
             " device tree, 2 MHz, or no longer divides exactly. It sets"
             " every SYSREF channel to the result, rounded to whole hertz,"
@@ -129,8 +142,9 @@ def _runtime_cite(roles: tuple[str, ...]) -> tuple[str, str]:
     return (
         lines,
         "When the links start, the driver of the link core sets its device"
-        " clock to the link clock (lane rate / 40), times 4, over the width"
-        " of the transport layer in octets.",
+        " clock to the link clock (lane rate / 40, or / 66 for 64B66B),"
+        " times the width of the link layer (4 octets, or 8), over the width"
+        " of the transport layer.",
     )
 
 
@@ -164,6 +178,27 @@ def _output(
             for key, value in in_tree.items()
         }
         conflicts = ()
+        if out.built:
+            rate, built = out.built
+            values["rate_hz"] = Val(
+                in_tree["rate_hz"], "dt", {"hdl": rate}, cites["rate_hz"]
+            )
+            conflicts = (
+                Conflict(
+                    path=f"outputs.{out.label}.rate_hz",
+                    chosen="dt",
+                    values={"dt": in_tree["rate_hz"], "hdl": rate},
+                    cites={"dt": cites["rate_hz"], "hdl": built},
+                    note="The clock chip makes the rate of the device tree."
+                    " The transceiver PLL of the bitstream is generated for"
+                    " the other one. No driver changes either: this carrier"
+                    " has no transceiver driver, and the lane clock of the"
+                    " device tree is a fixed clock at the lane rate, so the"
+                    " drivers of the link cores leave the reference alone"
+                    f" ({_JESD_RX}:872-876, {_JESD_TX}:633-637). Not"
+                    " observed on hardware.",
+                ),
+            )
     else:
         lines, note = _runtime_cite(out.roles)
         found = {
@@ -199,6 +234,7 @@ def _output(
         values["rate_hz"],
         values["divider"],
         parent="vco",
+        enabled=out.enabled,
     )
     return output, conflicts
 
@@ -212,6 +248,7 @@ def _reference(
     vcxo: Val,
     conflicts: tuple[Conflict, ...],
     evidence: tuple[str, ...],
+    common: tuple[str, ...] = (),
 ) -> Reference:
     """Reference of an MxFE board: its links and the HMC7044 channels.
 
@@ -226,6 +263,8 @@ def _reference(
         conflicts: Values the sources state differently, other than what
             the drivers change on a clock channel.
         evidence: Further files and lines.
+        common: Files and lines that hold for every tree of the same kind.
+            Those of the JESD204B trees when omitted.
 
     Returns:
         Reference: Expected values with sources.
@@ -251,13 +290,15 @@ def _reference(
         # The model requests no SYSREF for the FPGA. No node of the tree
         # takes the outputs without a role, and no port of the HDL does
         board_only=tuple(
-            out.label for out in outs if out.roles in ((), _FPGA_SYSREF)
+            out.label
+            for out in outs
+            if all(role.endswith(".fpga-sysref") for role in out.roles)
         ),
         conflicts=(
             *conflicts,
             *(item for _, items in found for item in items),
         ),
-        evidence=(*evidence, *_EVIDENCE),
+        evidence=(*evidence, *(common or _EVIDENCE)),
     )
 
 
@@ -289,15 +330,22 @@ def _adc(
         coarse: ``adi,decimation`` of the main data paths, and the line of
             each one in use.
         fine: That of the channelizers, likewise.
-        M: Converters of the link. M = 8 uses all four main data paths and
-            channelizers 0, 1, 4 and 5, M = 4 the first two of each.
+        M: Converters the data paths of the tree serve. M = 8 uses all
+            four main data paths and channelizers 0, 1, 4 and 5, M = 4 the
+            first two of each, M = 2 and 1 the first of each. It is not the
+            M of the link where a tree leaves nodes the link does not use.
 
     Returns:
         dict[str, Val]: Expected values. The model has a factor for every
         path. That of a path that is off is not in the tree and has no
         effect.
     """
-    main, channels = ((0, 1, 2, 3), (0, 1, 4, 5)) if M == 8 else ((0, 1),) * 2
+    main, channels = {
+        8: ((0, 1, 2, 3), (0, 1, 4, 5)),
+        4: ((0, 1), (0, 1)),
+        2: ((0,), (0,)),
+        1: ((0,), (0,)),
+    }[M]
     off = "; the factor of a path that is off is not in the tree"
     hz, line = rate
     return {
@@ -362,25 +410,65 @@ def _crossbar(dts: str, lines: str) -> Val:
     return Val(((1,), (2,), (3,), (4,)), "dt", cite=f"{dts}:{lines}")
 
 
-def _crossbar_1x(dts: str, lines: str) -> Val:
-    """Transmit crossbar of the M = 4 trees.
+def _crossbar_1x(dts: str, lines: str, dacs: int = 2) -> Val:
+    """Transmit crossbar of the trees whose channelizers do not interpolate.
 
-    Their channelizers do not interpolate. The driver then takes another
-    crossbar than ``adi,crossbar-select``, which connects each DAC to the
-    path of its own number where the tree does not say otherwise.
+    The driver then takes another crossbar than ``adi,crossbar-select``,
+    which connects each DAC to the path of its own number where the tree
+    does not say otherwise.
 
     Args:
         dts: Device tree file.
-        lines: Lines of the ``reg`` of the two DACs.
+        lines: Lines of the ``reg`` of the DACs with a node, comma separated.
+        dacs: Number of DACs with a node, from the first.
 
     Returns:
-        Val: Path n on DAC n, from 1, for the two DACs with a node.
+        Val: Path n on DAC n, from 1, for the DACs with a node.
     """
+    named = {1: "the DAC", 2: "the two DACs", 4: "the four DACs"}[dacs]
     return Val(
-        ((1,), (2,), (), ()),
+        tuple((n + 1,) if n < dacs else () for n in range(4)),
         "runtime",
-        cite=f"{_AD9081}:2179,4371-4378 ({dts}:{lines} the two DACs)",
+        cite=f"{_AD9081}:2179,4371-4378 ({dts}:{lines} {named})",
     )
+
+
+class _Framing(NamedTuple):
+    """JESD204C parameters a device tree states, next to M, L, F and Np."""
+
+    S: int
+    K: int
+    subclass: int = 1
+
+
+# Distance of each JESD parameter from ``adi,link-mode``. Some of the trees
+# with JESD204C have no blank lines between the parameters.
+_SPACED = {
+    "subclass": 1,
+    "jesd_class": 2,
+    "M": 5,
+    "F": 6,
+    "K": 8,
+    "N": 9,
+    "Np": 10,
+    "CS": 11,
+    "L": 12,
+    "S": 13,
+    "HD": 14,
+}
+_COMPACT = {
+    "subclass": 1,
+    "jesd_class": 2,
+    "M": 4,
+    "F": 5,
+    "K": 6,
+    "N": 7,
+    "Np": 8,
+    "CS": 9,
+    "L": 10,
+    "S": 11,
+    "HD": 12,
+}
 
 
 def _link(
@@ -394,6 +482,8 @@ def _link(
     xcvr_pll: Val,
     out_clk: Val,
     HD: int | None = None,
+    jesd204c: _Framing | None = None,
+    lines_apart: Mapping[str, int] = MappingProxyType(_SPACED),
 ) -> RefLink:
     """Reference of one link.
 
@@ -401,7 +491,7 @@ def _link(
         name: Link name.
         dts: Device tree file that states the link.
         line: Line of its ``adi,link-mode``. The JESD parameters follow in
-            the same order and at the same distance in every tree.
+            the same order.
         framing: M, L, F and Np. N equals Np in every tree.
         sample_rate: Sample rate and the lines it follows from.
         converter: Expected values of the data path, from ``_adc`` or
@@ -412,29 +502,34 @@ def _link(
         HD: High density, where the model can state it. The model knows it
             for a receive mode. It sets 0 for every transmit mode, so a
             match there does not confirm the value for the part.
+        jesd204c: Parameters of a JESD204C link. A JESD204B link has S = 1
+            and K = 32 in every tree.
+        lines_apart: ``_SPACED`` or ``_COMPACT``.
 
     Returns:
         RefLink: Expected values of the link.
     """
-
-    def dt(value: object, distance: int) -> Val:
-        return Val(value, "dt", cite=f"{dts}:{line + distance}")
-
     M, L, F, Np = framing
-    jesd = {
-        "subclass": dt(1, 1),
-        "jesd_class": dt("jesd204b", 2),  # adi,version = <1>
-        "M": dt(M, 5),
-        "F": dt(F, 6),
-        "K": dt(32, 8),
-        "N": dt(Np, 9),
-        "Np": dt(Np, 10),
-        "CS": dt(0, 11),
-        "L": dt(L, 12),
-        "S": dt(1, 13),
+    S, K, subclass = jesd204c or _Framing(1, 32)
+    values = {
+        "subclass": subclass,
+        # adi,version = <1> or <2>
+        "jesd_class": "jesd204c" if jesd204c else "jesd204b",
+        "M": M,
+        "F": F,
+        "K": K,
+        "N": Np,
+        "Np": Np,
+        "CS": 0,
+        "L": L,
+        "S": S,
     }
     if HD is not None:
-        jesd["HD"] = dt(HD, 14)
+        values["HD"] = HD
+    jesd = {
+        key: Val(value, "dt", cite=f"{dts}:{line + lines_apart[key]}")
+        for key, value in values.items()
+    }
     rate, lines = sample_rate
     return RefLink(
         name,
@@ -504,12 +599,15 @@ def _rx_on_cpll(cite: str) -> Conflict:
     )
 
 
-def _link_clock_select(link: str, cite: str) -> Conflict:
+def _link_clock_select(
+    link: str, cite: str, select: str = "XCVR_REFCLK"
+) -> Conflict:
     """The output clock of a transceiver is not the one it is built with.
 
     Args:
         link: Link name.
         cite: File and line of the select in the device tree.
+        select: The select of the device tree.
 
     Returns:
         Conflict: About the output clock select of the link.
@@ -517,7 +615,7 @@ def _link_clock_select(link: str, cite: str) -> Conflict:
     return Conflict(
         path=f"{link}.out_clk",
         chosen="dt",
-        values={"dt": "XCVR_REFCLK", "hdl": "XCVR_REFCLK_DIV2"},
+        values={"dt": select, "hdl": "XCVR_REFCLK_DIV2"},
         cites={
             "dt": cite,
             "hdl": "library/xilinx/axi_adxcvr/axi_adxcvr.v:60 (OUT_CLK_SEL;"
@@ -598,6 +696,7 @@ def _m8_l4_reference(
     lane_rates: tuple[Val, Val],
     shared_clock: tuple[str, str],
     evidence: tuple[str, ...],
+    converter_clock: str = "",
 ) -> Reference:
     """Reference of the trees that are or include the m8_l4 tree.
 
@@ -611,6 +710,8 @@ def _m8_l4_reference(
         shared_clock: Where the project turns SHARED_DEVCLK on, and the
             line of the top level that uses it.
         evidence: Files and lines particular to the entry.
+        converter_clock: Evidence line about the converter clock, of a tree
+            that does not take it from channel 2 as the m8_l4 tree does.
 
     Returns:
         Reference: Expected values with sources.
@@ -659,7 +760,7 @@ def _m8_l4_reference(
         links,
         (
             _Out("CORE_CLK_RX", 0, (), 12, 81),
-            _Out("DEV_REFCLK", 2, _DEVICE, 12, 88),
+            _Out("DEV_REFCLK", 2, () if converter_clock else _DEVICE, 12, 88),
             _Out("DEV_SYSREF", 3, _SYSREF, 1536, 94, 1536),
             _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 102, 12),
             _Out("FPGA_REFCLK1", 8, (), 6, 109),
@@ -676,8 +777,8 @@ def _m8_l4_reference(
         ),
         (
             *evidence,
-            f"{dts}:145 the converter clock is channel 2; :36 SYSREF is at"
-            " most 2 MHz",
+            converter_clock or f"{dts}:145 the converter clock is channel 2",
+            f"{dts}:36 SYSREF is at most 2 MHz",
             f"{_DEFAULT}:126,147 both transceivers take channel 12;"
             " :92,109 the device clocks are channels 10 and 6",
         ),
@@ -1359,14 +1460,19 @@ _X_BAND = "projects/ad9081_fmca_ebz_x_band/zcu102"
 
 
 def _stingray_reference(
-    vcxo: Val, dividers: tuple[int, int], evidence: tuple[str, ...]
+    vcxo: Val,
+    dividers: tuple[int, int],
+    evidence: tuple[str, ...],
+    converter_clock: str = "",
 ) -> Reference:
-    """Reference of Stingray with the on-chip PLL of the AD9081.
+    """Reference of Stingray.
 
     Args:
         vcxo: Rate of the VCXO.
         dividers: N2 and R2 for it.
         evidence: Files and lines particular to the entry.
+        converter_clock: Evidence line about the converter clock, of a tree
+            that does not take it from the HMC7044.
 
     Returns:
         Reference: Expected values with sources.
@@ -1397,6 +1503,7 @@ def _stingray_reference(
             f"{top}:202-212,464-471 one transceiver reference and one SYSREF"
             " serve both links; :214-222,234-242 the device clocks",
         ),
+        converter_clock,
     )
 
 
@@ -1413,49 +1520,930 @@ _STINGRAY_VCXO100 = _stingray_reference(
 )
 
 
+def _stingray_direct_clock(
+    dts: str,
+    includes: str,
+    vcxo: Val,
+    dividers: tuple[int, int],
+) -> Reference:
+    """Reference of Stingray with the converter clock from outside.
+
+    The tree replaces the clock of the converter and nothing else. Channel 2
+    of the HMC7044, the reference of the on-chip PLL in the tree it includes,
+    keeps its divider and has no consumer.
+
+    Args:
+        dts: Device tree file.
+        includes: What the tree it includes changes against the default one.
+        vcxo: Rate of the VCXO.
+        dividers: N2 and R2 for it.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    reference = _stingray_reference(
+        vcxo,
+        dividers,
+        (
+            f"{dts}:13 {includes}; :26-28 the clock of the converter is all"
+            " the tree changes",
+            "include/linux/clk/clkscale.h:14-40 the driver multiplies the"
+            f" rate of the clock by 10 ({_AD9081}:2537-2538)",
+        ),
+        f"{dts}:27-28 the converter clock is a fixed clock of 1.2 GHz times"
+        " 10. The tree does not say what makes it",
+    )
+    clock = RefOut(
+        "DIRECT_CLK_12000M",
+        None,
+        _DEVICE,
+        Val(12e9, "dt", cite=f"{dts}:20,28 (1.2 GHz times 10)"),
+        chip="direct_clk",
+    )
+    return dataclasses.replace(
+        reference,
+        outputs=(*reference.outputs, clock),
+        converters={
+            "mxfe": {
+                "clocking_option": Val(
+                    "direct",
+                    "runtime",
+                    # The clock is above the largest reference of the PLL
+                    cite=f"{_AD9081_DEVICE}:593,630-636",
+                )
+            }
+        },
+    )
+
+
+_STINGRAY_DIRECT = _stingray_direct_clock(
+    f"{_ARM64}/zynqmp-zcu102-rev10-stingray-direct-clk.dts",
+    "includes the default tree",
+    Val(122.88e6, "dt", cite=f"{_STINGRAY_DTS}:351"),
+    (3125, 256),
+)
+_STINGRAY_VCXO100_DIRECT = _stingray_direct_clock(
+    f"{_ARM64}/zynqmp-zcu102-rev10-stingray-vcxo100-direct-clk.dts",
+    f"includes the vcxo100 tree, which sets the VCXO"
+    f" ({_STINGRAY_VCXO100_DTS}:25-26)",
+    Val(100e6, "dt", cite=f"{_STINGRAY_VCXO100_DTS}:26"),
+    (15, 1),
+)
+
+
+_JESD_EVIDENCE_204C = (
+    f"{_AD9081}:4173-4211 the converter driver takes the JESD parameters"
+    " from the device tree; :5036-5062 the sample rate is the converter"
+    " rate over both decimations or interpolations, and version 2 is"
+    " 64B66B",
+    f"{_JESD_CORE}:229-260 lane rate; :315-338 link clock, lane rate / 66;"
+    " :407-446 LEMC rate, lane rate * 8 / (66 * F * K)",
+    f"{_BD}:70-78,107,130 and library/jesd204/scripts/jesd204.tcl:426-451"
+    " the link layer is 8 octets wide. The transport layer is 12 where F is"
+    " 3, 6 or 12, and 8 where F is 1",
+    f"{_HMC7044}:436-453 the output divider for a rate the clock framework"
+    " asks for",
+    f"{_HMC7044}:1043-1062 the driver tries PLL2 with the reference doubler"
+    " first, and turns the doubler off only when the rate comes closer"
+    " without it. The rate is exact with it here",
+)
+
+_XCVR = "library/xilinx/scripts/versal_xcvr_subsystem.tcl"
+
+_VERSAL_EVIDENCE = (
+    f"{_XCVR}:73-81,90-97 the transceiver settings of both directions: the"
+    " LCPLL, and the programmable divider at lane rate / 66 as output clock."
+    " The script sets no fractional divider; the transceiver wizard works"
+    " the dividers out",
+    f"{_BD}:196-199,210-238 the project hands it the lane rates and"
+    " REF_CLK_RATE and connects ref_clk_q0; :412,417,430,435 the link clocks"
+    " are the output clocks of the transceivers; :418,436 the device clocks"
+    " and :421,437 SYSREF come from the clock chip",
+    *_JESD_EVIDENCE_204C,
+)
+
+_CARRIER_WIRING = {
+    "vck190": (
+        "projects/ad9081_fmca_ebz/vck190/system_top.v:150-159,343-350 one"
+        " transceiver reference and one SYSREF serve both links;"
+        " :161-169,181-187 the device clocks. The project has no"
+        " SHARED_DEVCLK",
+        "projects/ad9081_fmca_ebz/vck190/system_constr.xdc:18-23,89-90 their"
+        " pins: CLKIN10, CLKIN6, GBTCLK0, SYSREF2",
+        "projects/ad9081_fmca_ebz/vck190/system_bd.tcl:16-17 transceiver"
+        " wizard, GTY",
+    ),
+    "vpk180": (
+        "projects/ad9081_fmca_ebz/vpk180/system_top.v:175-185,391-399 one"
+        " transceiver reference and one SYSREF serve both links;"
+        " :187-195,207-213 the device clocks. The project has no"
+        " SHARED_DEVCLK",
+        "projects/ad9081_fmca_ebz/vpk180/system_constr.xdc:18-23,89-90 their"
+        " pins: CLKIN10, CLKIN6, GBTCLK0, SYSREF2",
+        "projects/ad9081_fmca_ebz/vpk180/system_bd.tcl:16-17 transceiver"
+        " wizard, GTYP",
+    ),
+}
+
+
+def _versal_link(
+    name: str,
+    dts: str,
+    line: int,
+    framing: tuple[int, int, int, int],
+    jesd204c: _Framing,
+    sample_rate: tuple[object, str],
+    converter: Mapping[str, Val],
+    lane_rate: Val,
+    HD: int | None = None,
+    lines_apart: Mapping[str, int] = MappingProxyType(_COMPACT),
+) -> RefLink:
+    """Reference of one link on a Versal carrier.
+
+    Args:
+        name: Link name.
+        dts: Device tree file that states the link.
+        line: Line of its ``adi,link-mode``.
+        framing: M, L, F and Np.
+        jesd204c: S, K and the subclass.
+        sample_rate: Sample rate and the lines it follows from.
+        converter: Expected values of the data path, from ``_adc`` or
+            ``_dac``.
+        lane_rate: Lane rate.
+        HD: High density, see ``_link``.
+        lines_apart: ``_SPACED`` or ``_COMPACT``.
+
+    Returns:
+        RefLink: Expected values of the link.
+    """
+    pll, out = (81, "78,80") if name == "rx" else (97, "95-96")
+    return _link(
+        name,
+        dts,
+        line,
+        framing,
+        sample_rate,
+        converter,
+        lane_rate,
+        Val("XCVR_LCPLL", "hdl", cite=f"{_XCVR}:{pll}"),
+        Val("XCVR_PROGDIV_CLK", "hdl", cite=f"{_XCVR}:{out}"),
+        HD,
+        jesd204c,
+        lines_apart,
+    )
+
+
+def _built_with(
+    reference: Reference, built: Mapping[str, tuple[int, str]]
+) -> Reference:
+    """Add the JESD parameters the HDL project states differently.
+
+    Args:
+        reference: The reference, with the values of the device tree.
+        built: Value and place in the HDL project, by link name and
+            parameter. Ex: ``{"rx.S": (2, "make_parameters.txt RX_JESD_S=2")}``.
+
+    Returns:
+        Reference: The reference with both values and a conflict for each.
+    """
+    conflicts, links = [], []
+    for link in reference.links:
+        jesd = dict(link.jesd)
+        for key, value in link.jesd.items():
+            path = f"{link.name}.{key}"
+            if path not in built:
+                continue
+            found, cite = built[path]
+            jesd[key] = Val(value.value, "dt", {"hdl": found}, value.cite)
+            driver = (
+                "drivers/iio/adc/cf_axi_adc_core.c:839-907"
+                if link.name == "rx"
+                else "drivers/iio/frequency/cf_axi_dds.c:1795-1854"
+            )
+            conflicts.append(
+                Conflict(
+                    path=f"{link.name}.jesd.{key}",
+                    chosen="dt",
+                    values={"dt": value.value, "hdl": found},
+                    cites={"dt": value.cite, "hdl": cite},
+                    note="The converter and the link core take the value of"
+                    " the device tree. The transport layer of the bitstream"
+                    " is built for the other one. Its driver compares the"
+                    " two, logs a mismatch and goes on"
+                    f" ({driver}). Lane rate and clocks are the same with"
+                    " either.",
+                )
+            )
+        links.append(dataclasses.replace(link, jesd=jesd))
+    return dataclasses.replace(
+        reference,
+        links=tuple(links),
+        conflicts=(*conflicts, *reference.conflicts),
+    )
+
+
+# HMC7044 channels of the trees with 24.75 Gbps lanes
+_VERSAL_OUTPUTS = (
+    # The tree calls channels 0 and 10 the same; the suffix is ours
+    _Out("CORE_CLK_RX_CH0", 0, (), 8, 366),
+    _Out("DEV_REFCLK", 2, _DEVICE, 8, 374),
+    _Out("DEV_SYSREF", 3, _SYSREF, 768, 381, 1536),
+    _Out("CORE_CLK_TX", 6, _TX_CORE, 12, 389, 12),
+    _Out("FPGA_REFCLK1", 8, (), 4, 396),
+    _Out("CORE_CLK_RX", 10, _RX_CORE, 12, 403, 12),
+    _Out("FPGA_REFCLK", 12, _FPGA_REF, 8, 410),
+    _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 768, 417, 1536),
+)
+
+
+def _versal_board(dts: str) -> tuple[str, ...]:
+    """Evidence about the clocks of the trees with 24.75 Gbps lanes.
+
+    Args:
+        dts: Device tree file that states them.
+
+    Returns:
+        tuple[str, ...]: Files and lines.
+    """
+    return (
+        f"{dts}:148,169 the device clocks are channels 10 and 6; :20-25 the"
+        " lane and link clocks are fixed clocks. No node takes channel 12:"
+        " it is the transceiver reference by its pin",
+        f"{dts}:321 SYSREF is at most 2 MHz",
+    )
+
+
+def _defaults(project: str, lines: str, links: str) -> str:
+    """Evidence line of an entry built with the defaults of its project.
+
+    Args:
+        project: ``system_project.tcl`` of the HDL project.
+        lines: Lines of the parameters.
+        links: What they say about the links.
+
+    Returns:
+        str: The line.
+    """
+    return (
+        f"{project}:{lines} defaults of the project: 64B66B, REF_CLK_RATE"
+        f" 375, {links}. The entry ships no make_parameters.txt, which a"
+        " build with other values has"
+    )
+
+
+def _versal_ad9081_reference(carrier: str, part: str = "ad9081") -> Reference:
+    """Reference of M = 8, L = 8 at 2 GSPS on vck190 and vpk180.
+
+    Args:
+        carrier: adijif carrier name. The trees of the two are the same but
+            for the carrier they include.
+        part: The part. The AD9082 tree on vpk180 changes the part only.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/versal-{carrier}-reva-ad9081.dts"
+    project = f"projects/{part}_fmca_ebz/{carrier}/system_project.tcl"
+    # The parameter list starts one line earlier in the AD9082 projects
+    rate = 40 if part == "ad9081" else 39
+    links = (
+        _versal_link(
+            "rx",
+            dts,
+            634,
+            (8, 8, 3, 12),
+            _Framing(2, 256),
+            (2e9, "554,562,595 (ADC rate over both decimations)"),
+            _adc(
+                dts,
+                (2e9, 554),
+                (1, "562,569,576,583"),
+                (1, "595,602,609,616"),
+            ),
+            Val(24.75e9, "hdl", cite=f"{project}:{rate} (RX_LANE_RATE)"),
+            HD=0,
+        ),
+        _versal_link(
+            "tx",
+            dts,
+            532,
+            (8, 8, 3, 12),
+            _Framing(2, 256),
+            (2e9, "459,464,494 (DAC rate over both interpolations)"),
+            _dac(
+                dts,
+                (4e9, 459),
+                (2, 464),
+                (1, 494),
+                _crossbar_1x(dts, "467,473,479,485", 4),
+            ),
+            Val(24.75e9, "hdl", cite=f"{project}:{rate + 1} (TX_LANE_RATE)"),
+            HD=0,
+        ),
+    )
+    said = (
+        _defaults(project, "39-51", "RX and TX M 8, L 8, S 2")
+        if part == "ad9081"
+        else _defaults(project, "38-50", "RX and TX M 4, L 8, S 4")
+    )
+    return _reference(
+        dts,
+        links,
+        _VERSAL_OUTPUTS,
+        (3_000_000_000, 344),
+        (15, 1),
+        Val(100e6, "dt", cite=f"{dts}:338"),
+        (),
+        (
+            said,
+            f"{dts}:434 the converter clock is channel 2",
+            *_versal_board(dts),
+            *_CARRIER_WIRING[carrier],
+        ),
+        _VERSAL_EVIDENCE,
+    )
+
+
+def _versal_ad9082_vpk180_reference() -> Reference:
+    """Reference of the AD9082 on vpk180.
+
+    The tree is the one of the AD9081 with another part. The HDL project
+    states other links by default, with the same lanes.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    project = "projects/ad9082_fmca_ebz/vpk180/system_project.tcl"
+    reference = _versal_ad9081_reference("vpk180", "ad9082")
+    dts = f"{_ARM64}/versal-vpk180-reva-ad9082.dts"
+    reference = dataclasses.replace(
+        reference,
+        evidence=(
+            f"{dts}:13 includes the AD9081 tree; :16 the part is all it"
+            " changes",
+            f"{project}:57-59 the project uses the top level and the pins of"
+            " the AD9081 project, and system_bd.tcl:10 its block design",
+            *reference.evidence,
+        ),
+    )
+    return _built_with(
+        reference,
+        {
+            "rx.M": (4, f"{project}:42 (RX_JESD_M)"),
+            "rx.S": (4, f"{project}:44 (RX_JESD_S)"),
+            "tx.M": (4, f"{project}:47 (TX_JESD_M)"),
+            "tx.S": (4, f"{project}:49 (TX_JESD_S)"),
+        },
+    )
+
+
+def _versal_ad9082_vck190_reference() -> Reference:
+    """Reference of the AD9082 on vck190: M = 4, L = 8 at 4 GSPS.
+
+    The tree includes the one of the AD9081 and states its nodes again,
+    without deleting any. Nodes 2 and 3 of the DACs and ADCs, and the last
+    two channelizer nodes of each side, stay from the AD9081. The link takes
+    no converter from them, and the driver turns them on.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/versal-vck190-reva-ad9082.dts"
+    board = f"{_ARM64}/versal-vck190-reva-ad9081.dts"
+    project = "projects/ad9082_fmca_ebz/vck190/system_project.tcl"
+    links = (
+        _versal_link(
+            "rx",
+            dts,
+            156,
+            (4, 8, 3, 12),
+            _Framing(4, 256),
+            (4e9, "106,114,133 (ADC rate over both decimations)"),
+            _adc(
+                dts,
+                (4e9, 106),
+                (1, f"114,121 and {board}:576,583"),
+                (1, f"133,140 and {board}:609,616"),
+            ),
+            Val(24.75e9, "hdl", cite=f"{project}:39 (RX_LANE_RATE)"),
+            HD=0,
+        ),
+        _versal_link(
+            "tx",
+            dts,
+            84,
+            (4, 8, 3, 12),
+            _Framing(4, 256),
+            (4e9, "35,40,58 (DAC rate over both interpolations)"),
+            _dac(
+                dts,
+                (4e9, 35),
+                (1, 40),
+                (1, 58),
+                _crossbar_1x(dts, f"43,49 and {board}:479,485", 4),
+            ),
+            Val(24.75e9, "hdl", cite=f"{project}:40 (TX_LANE_RATE)"),
+            HD=0,
+        ),
+    )
+    return _reference(
+        board,
+        links,
+        _VERSAL_OUTPUTS,
+        (3_000_000_000, 344),
+        (15, 1),
+        Val(100e6, "dt", cite=f"{board}:338"),
+        (),
+        (
+            f"{dts}:27 includes the AD9081 tree; :30 the part",
+            f"{_AD9081}:4618-4650,4664-4692 the driver turns on every receive"
+            " path with a node; :4361-4398 it connects every DAC with a node",
+            f"{dts}:152-154 the link takes its converters from channelizers"
+            " 0 and 1",
+            _defaults(project, "38-50", "RX and TX M 4, L 8, S 4"),
+            f"{project}:57-59 the project uses the top level and the pins of"
+            " the AD9081 project, and system_bd.tcl:10 its block design",
+            f"{board}:434 the converter clock is channel 2",
+            *_versal_board(board),
+            *_CARRIER_WIRING["vck190"],
+        ),
+        _VERSAL_EVIDENCE,
+    )
+
+
+def _versal_txmode23_rxmode25_reference() -> Reference:
+    """Reference of M = 4, L = 4 at 2 GSPS on vck190.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/versal-vck190-reva-ad9081-204c-txmode23-rxmode25.dts"
+    board = f"{_ARM64}/versal-vck190-reva-ad9081.dts"
+    params = (
+        "versal-vck190-reva-ad9081-204c-txmode23-rxmode25/make_parameters.txt"
+    )
+    links = (
+        _versal_link(
+            "rx",
+            dts,
+            217,
+            (4, 4, 3, 12),
+            _Framing(2, 256),
+            (2e9, "167,175,194 (ADC rate over both decimations)"),
+            _adc(dts, (4e9, 167), (2, "175,182"), (1, "194,201"), M=4),
+            Val(24.75e9, "hdl", cite=f"{params} RX_LANE_RATE=24.75"),
+            HD=0,
+        ),
+        _versal_link(
+            "tx",
+            dts,
+            145,
+            (4, 4, 3, 12),
+            _Framing(2, 256),
+            (2e9, "96,101,119 (DAC rate over both interpolations)"),
+            _dac(
+                dts,
+                (12e9, 96),
+                (6, 101),
+                (1, 119),
+                _crossbar_1x(dts, "104,110"),
+            ),
+            Val(24.75e9, "hdl", cite=f"{params} TX_LANE_RATE=24.75"),
+            HD=0,
+        ),
+    )
+    return _reference(
+        board,
+        links,
+        _VERSAL_OUTPUTS,
+        (3_000_000_000, 344),
+        (15, 1),
+        Val(100e6, "dt", cite=f"{board}:338"),
+        (),
+        (
+            f"{dts}:27 includes the default tree; :64 deletes its converter"
+            " node and states a new one; :76 the converter clock is channel"
+            " 2",
+            f"{params} JESD_MODE=64B66B, REF_CLK_RATE=375, RX and TX: M 4,"
+            " L 4, S 2, NP 12",
+            *_versal_board(board),
+            *_CARRIER_WIRING["vck190"],
+        ),
+        _VERSAL_EVIDENCE,
+    )
+
+
+def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
+    """Reference of M = 2, L = 2 at 960 MSPS on vck190, subclass 0.
+
+    Args:
+        part: ``"ad9081"`` or ``"ad9082"``. The tree of the second changes
+            the part only. The two bitstreams differ in S of the RX link.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/versal-vck190-reva-ad9081-204c-txmode22-rxmode23.dts"
+    board = f"{_ARM64}/versal-vck190-reva-ad9081.dts"
+    params = (
+        f"versal-vck190-reva-{part}-204c-txmode22-rxmode23/make_parameters.txt"
+    )
+    links = (
+        _versal_link(
+            "rx",
+            dts,
+            319,
+            (2, 2, 6, 12),
+            _Framing(4, 128, 0),
+            (960e6, "279,287,299 (ADC rate over both decimations)"),
+            _adc(dts, (3.84e9, 279), (4, "287"), (1, "299"), M=2),
+            Val(11.88e9, "hdl", cite=f"{params} RX_LANE_RATE=11.88"),
+            HD=0,
+            lines_apart=_SPACED,
+        ),
+        _versal_link(
+            "tx",
+            dts,
+            256,
+            (2, 2, 3, 12),
+            _Framing(2, 256, 0),
+            (960e6, "217,223,235 (DAC rate over both interpolations)"),
+            _dac(
+                dts,
+                (11.52e9, 217),
+                (12, 223),
+                (1, 235),
+                _crossbar_1x(dts, "226", 1),
+            ),
+            Val(11.88e9, "hdl", cite=f"{params} TX_LANE_RATE=11.88"),
+            HD=0,
+            lines_apart=_SPACED,
+        ),
+    )
+    reference = _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 48, 123),
+            _Out("DEV_REFCLK", 2, _DEVICE, 4, 130),
+            _Out("DEV_SYSREF", 3, (), 768, 137, enabled=False),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 24, 146, 24),
+            _Out("FPGA_REFCLK1", 8, (), 64, 153, enabled=False),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 24, 161, 24),
+            _Out(
+                "FPGA_REFCLK2",
+                12,
+                _FPGA_REF,
+                8,
+                168,
+                built=(180e6, f"{params} REF_CLK_RATE=180"),
+            ),
+            _Out("FPGA_SYSREF", 13, (), 768, 175, enabled=False),
+        ),
+        (2_880_000_000, 101),
+        (72, 5),
+        Val(100e6, "dt", cite=f"{dts}:95"),
+        (),
+        (
+            *(
+                (
+                    f"{_ARM64}/versal-vck190-reva-ad9082-204c-txmode22-"
+                    "rxmode23.dts:27 includes the AD9081 tree; :31 the part"
+                    " is all it changes",
+                    "projects/ad9082_fmca_ebz/vck190/system_project.tcl:57-59"
+                    " the project uses the top level and the pins of the"
+                    " AD9081 project, and system_bd.tcl:10 its block design",
+                )
+                if part == "ad9082"
+                else ()
+            ),
+            f"{dts}:27 includes the default tree; :66,184 deletes its clock"
+            " chip and converter nodes and states new ones; :196 the"
+            " converter clock is channel 2",
+            f"{dts}:140,155,178 channels 3, 8 and 13 are switched off. The"
+            f" driver does not program them ({_HMC7044}:1288-1289,1809-1810)",
+            f"{board}:148,169 the device clocks are channels 10 and 6. No"
+            " node takes channel 12: it is the transceiver reference by its"
+            " pin",
+            f"{params} JESD_MODE=64B66B, RX and TX: M 2, L 2, NP 12, TX S 2,"
+            f" RX S {2 if part == 'ad9081' else 4}",
+            *_CARRIER_WIRING["vck190"],
+        ),
+        _VERSAL_EVIDENCE,
+    )
+    if part == "ad9081":
+        reference = _built_with(
+            reference, {"rx.S": (2, f"{params} RX_JESD_S=2")}
+        )
+    return reference
+
+
+def _versal_m1_l8_reference() -> Reference:
+    """Reference of one real converter at 5.76 GSPS on vpk180.
+
+    The TX link states no HD, see ``_GAPS``.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/versal-vpk180-reva-ad9082-m1-l8.dts"
+    params = "versal-vpk180-reva-ad9082/m1_l8/make_parameters.txt"
+    links = (
+        _versal_link(
+            "rx",
+            dts,
+            561,
+            (1, 8, 1, 16),
+            _Framing(4, 256),
+            (5.76e9, "523,531,545 (ADC rate over both decimations)"),
+            _adc(dts, (5.76e9, 523), (1, "531"), (1, "545"), M=1),
+            Val(11.88e9, "hdl", cite=f"{params} RX_LANE_RATE=11.88"),
+            HD=1,
+            lines_apart=_SPACED,
+        ),
+        _versal_link(
+            "tx",
+            dts,
+            498,
+            (1, 8, 1, 16),
+            _Framing(4, 256),
+            (5.76e9, "460,466,478 (DAC rate over both interpolations)"),
+            _dac(
+                dts,
+                (5.76e9, 460),
+                (1, 466),
+                (1, 478),
+                _crossbar_1x(dts, "469", 1),
+            ),
+            Val(11.88e9, "hdl", cite=f"{params} TX_LANE_RATE=11.88"),
+            lines_apart=_SPACED,
+        ),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            # The tree calls channels 0 and 10 the same; the suffix is ours
+            _Out("CORE_CLK_RX_CH0", 0, (), 16, 366),
+            _Out("DEV_REFCLK", 2, _DEVICE, 16, 374),
+            _Out("DEV_SYSREF", 3, _SYSREF, 768, 381, 2048),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 16, 389, 16),
+            _Out("FPGA_REFCLK1", 8, (), 16, 396),
+            _Out("CORE_CLK_RX", 10, _RX_CORE, 16, 403, 16),
+            _Out("FPGA_REFCLK", 12, _FPGA_REF, 16, 410),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 768, 417, 2048),
+        ),
+        (2_880_000_000, 344),
+        (72, 5),
+        Val(100e6, "dt", cite=f"{dts}:338"),
+        (),
+        (
+            f"{dts}:512 HD is 1 on the TX link. It is not compared",
+            f"{dts}:429 the part; :434 the converter clock is channel 2;"
+            " :557 the link takes the I side of channelizer 0",
+            *_versal_board(dts),
+            f"{params} JESD_MODE=64B66B, REF_CLK_RATE=180, RX and TX: M 1,"
+            " L 8, S 4, NP 16",
+            "projects/ad9082_fmca_ebz/vpk180/system_project.tcl:57-59 the"
+            " project uses the top level and the pins of the AD9081 project,"
+            " and system_bd.tcl:10 its block design",
+            *_CARRIER_WIRING["vpk180"],
+        ),
+        _VERSAL_EVIDENCE,
+    )
+
+
+def _versal_ad9209_reference() -> Reference:
+    """Reference of the AD9209 on vck190: four ADCs and no transmit side.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/versal-vck190-reva-ad9209.dts"
+    project = "projects/ad9209_fmca_ebz/vck190/system_project.tcl"
+    top = "projects/ad9209_fmca_ebz/vck190/system_top.v"
+    link = _versal_link(
+        "rx",
+        dts,
+        434,
+        (4, 8, 3, 12),
+        _Framing(4, 256),
+        (4e9, "383,391,410 (ADC rate over both decimations)"),
+        _adc(dts, (4e9, 383), (1, "391,398"), (1, "410,417"), M=4),
+        Val(24.75e9, "hdl", cite=f"{project}:37 (RX_LANE_RATE)"),
+        HD=0,
+    )
+    return _reference(
+        dts,
+        (link,),
+        (
+            # The tree calls channels 0 and 10 the same; the suffix is ours
+            _Out("CORE_CLK_RX_CH0", 0, (), 8, 294),
+            _Out("DEV_REFCLK", 2, _DEVICE, 8, 302),
+            _Out("DEV_SYSREF", 3, ("rx.sysref",), 768, 309, 1536),
+            _Out("FPGA_REFCLK1", 8, (), 8, 317),
+            _Out("CORE_CLK_RX", 10, _RX_CORE, 12, 324, 12),
+            _Out("FPGA_REFCLK", 12, ("rx.fpga-ref",), 8, 331),
+            _Out("FPGA_SYSREF", 13, ("rx.fpga-sysref",), 768, 338, 1536),
+        ),
+        (3_000_000_000, 272),
+        (15, 1),
+        Val(100e6, "dt", cite=f"{dts}:266"),
+        (),
+        (
+            f"{dts}:350 the part; :355 the converter clock is channel 2;"
+            " :249 SYSREF is at most 2 MHz",
+            f"{dts}:377 the transmit node states a DAC rate of 12 GHz and"
+            " nothing else: it is the rate of the on-chip PLL, which the ADC"
+            f" clock divides by 3 ({_AD9081_DEVICE}:638-660)",
+            f"{dts}:107 the device clock is channel 10; :20-21 the lane and"
+            " link clocks are fixed clocks. No node takes channel 12: it is"
+            " the transceiver reference by its pin",
+            _defaults(project, "36-42", "RX M 4, L 8, S 4"),
+            "projects/ad9209_fmca_ebz/vck190/system_bd.tcl:7,18 only the"
+            " receive side, with the block design of the AD9081 project",
+            f"{top}:126-136,276-280 the transceiver reference and SYSREF;"
+            " :138-141,148-150 the device clock",
+            "projects/ad9209_fmca_ebz/vck190/system_constr.xdc:18-21,67-68"
+            " their pins: CLKIN10, GBTCLK0, SYSREF2",
+        ),
+        _VERSAL_EVIDENCE,
+    )
+
+
+def _204c_txmode0_rxmode1_reference() -> Reference:
+    """Reference of the JESD204C links on zcu102.
+
+    The links state no HD, see ``_GAPS``.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    dts = f"{_ARM64}/zynqmp-zcu102-rev10-ad9081-204c-txmode0-rxmode1.dts"
+    params = (
+        "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1/make_parameters.txt"
+    )
+    lines = f"{_JESD_CORE}:229-260"
+    # The project states the lane rates with two decimals
+    lanes = {
+        "rx": (5.98125e9, 5.98e9, f"{params} RX_LANE_RATE=5.98"),
+        "tx": (11.9625e9, 11.96e9, f"{params} TX_LANE_RATE=11.96"),
+    }
+    lane_rates = {
+        link: Val(rate, "runtime", {"hdl": built}, lines)
+        for link, (rate, built, _) in lanes.items()
+    }
+    select = "XCVR_PROGDIV_CLK"
+    links = (
+        _link(
+            "rx",
+            dts,
+            398,
+            (8, 1, 12, 12),
+            (
+                Fraction(181_250_000, 3),
+                "305,314,353 (ADC rate over both decimations)",
+            ),
+            _adc(
+                dts,
+                (2.9e9, 305),
+                (6, "314,322,330,338"),
+                (8, "353,361,369,377"),
+            ),
+            lane_rates["rx"],
+            Val("XCVR_QPLL", "dt", cite=f"{dts}:53"),
+            Val(select, "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:54"),
+            jesd204c=_Framing(1, 64),
+        ),
+        _link(
+            "tx",
+            dts,
+            280,
+            (8, 1, 12, 12),
+            (
+                Fraction(362_500_000, 3),
+                "208,214,241 (DAC rate over both interpolations)",
+            ),
+            _dac(
+                dts,
+                (5.8e9, 208),
+                (12, 214),
+                (4, 241),
+                _crossbar(dts, "218,223,228,233"),
+            ),
+            lane_rates["tx"],
+            Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
+            Val(select, "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:59"),
+            jesd204c=_Framing(1, 64),
+        ),
+    )
+    conflicts = (
+        *(
+            Conflict(
+                path=f"{link}.lane_rate_hz",
+                chosen="runtime",
+                values={"runtime": rate, "hdl": built},
+                cites={"runtime": lines, "hdl": stated},
+                note="The HDL project states the lane rate with two decimals."
+                " The driver computes it from the framing and the converter"
+                " rate of the device tree.",
+            )
+            for link, (rate, built, stated) in lanes.items()
+        ),
+        _link_clock_select("rx", f"{dts}:54", select),
+        _link_clock_select("tx", f"{dts}:59", select),
+    )
+    return _reference(
+        dts,
+        links,
+        (
+            _Out("CORE_CLK_RX", 0, (), 48, 122),
+            _Out("DEV_REFCLK", 2, _DEVICE, 4, 129),
+            _Out("DEV_SYSREF", 3, _SYSREF, 768, 136, 3072),
+            _Out("CORE_CLK_TX", 6, _TX_CORE, 24, 144, 24),
+            _Out("FPGA_REFCLK1", 8, (), 8, 151),
+            _Out("CORE_CLK_RX_ALT", 10, _RX_CORE, 48, 158, 48),
+            _Out("FPGA_REFCLK2", 12, _FPGA_REF, 16, 165),
+            _Out("FPGA_SYSREF", 13, _FPGA_SYSREF, 768, 172, 3072),
+        ),
+        (2_900_000_000, 100),
+        (29, 2),
+        Val(100e6, "dt", cite=f"{dts}:92"),
+        conflicts,
+        (
+            f"{dts}:294,412 HD is 1 on the TX and on the RX link. It is not"
+            " compared",
+            f"{dts}:189 the converter clock is channel 2; :77 SYSREF is at"
+            " most 2 MHz",
+            f"{dts}:43,48 the device clocks are channels 10 and 6;"
+            f" {_DEFAULT}:126,147 both transceivers take channel 12",
+            f"{dts}:58-59 the tree states the output clock of the TX"
+            " transceiver twice, and the last one holds",
+            f"{params} JESD_MODE=64B66B, RX and TX: M 8, L 1, S 1, NP 12."
+            " SHARED_DEVCLK is not in the list and 0 by default"
+            " (projects/ad9081_fmca_ebz/zcu102/system_project.tcl:50)",
+            *_ZCU102_WIRING,
+        ),
+        (
+            f"{_BD}:404,408 and projects/scripts/adi_board.tcl:395-401,563"
+            " the link clock of each link is the output clock of its"
+            " transceiver, which runs at twice the link clock on a GTH, over"
+            " 2; the device clock comes from the clock chip",
+            f"{_BD}:391-398 the transceiver reference goes to all PLLs;"
+            " :262,330 only the TX instance has access to the QPLLs, so the"
+            f" RX link uses what the TX instance programs ({_ADXCVR}:"
+            "942-948). Its lanes run at half the rate of the TX ones, which"
+            " its own output divider makes",
+            f"{_FMC}:47-56 net list of the FMC connector: transceiver"
+            " reference (GBTCLK0), SYSREF2 (CLK0), CLKIN6 (CLK1), CLKIN10"
+            " (LA00)",
+            *_JESD_EVIDENCE_204C,
+        ),
+    )
+
+
+_HD_TX = (
+    "The device tree sets the high density bit (HD) of the transmit link to"
+    " 1. The transmit mode table of adijif has no HD column, and the model"
+    " sets 0. The reference states no HD for this link"
+)
+
+_HD_BOTH = (
+    "The device tree sets the high density bit (HD) of both links to 1. The"
+    " receive mode table of adijif has this framing with HD = 0 only. The"
+    " transmit mode table has no HD column, and the model sets 0. The"
+    " reference states no HD for this board"
+)
+
 _GAPS: dict[str, str] = {
-    "conv-ad9082-hd-m4-l8": (
-        "The device tree sets the high density bit (HD) of the transmit link"
-        " to 1. The transmit mode table of adijif has no HD column, and the"
-        " model sets 0. The reference states no HD for this link"
-    ),
-    "conv-ad9081-hd-np12": (
-        "The device tree sets the high density bit (HD) of both links to 1."
-        " The receive mode table of adijif has this framing with HD = 0"
-        " only. The transmit mode table has no HD column, and the model sets"
-        " 0. The reference states no HD for this board"
-    ),
+    "conv-ad9082-hd-m4-l8": _HD_TX,
+    "conv-ad9082-hd-m1-l8": _HD_TX,
+    "conv-ad9081-hd-np12": _HD_BOTH,
     "conv-ad9081-hd-m4-l8": (
         "The device tree sets the high density bit (HD) of the receive link"
         " to 0, and the AD9081 mode table of adijif has this framing with"
         " HD = 1 only. The reference states no HD for this link"
     ),
-    "conv-ad9081-hd-204b-txmode9-rxmode4": (
-        "The device tree sets the high density bit (HD) of both links to 1."
-        " The receive mode table of adijif has this framing with HD = 0"
-        " only. The transmit mode table has no HD column, and the model sets"
-        " 0. The reference states no HD for this board"
-    ),
+    "conv-ad9081-hd-204b-txmode9-rxmode4": _HD_BOTH,
+    "conv-ad9081-hd-204c-txmode0-rxmode1": _HD_BOTH,
     "conv-ad9081-204c-min-lane": (
-        "AD9081 JESD204C minimum lane rate 6 Gbps rejects the shipped "
-        "5.98125 Gbps RX link"
-    ),
-    "fpga-versal-pll-controls": (
-        "No public way to force LCPLL or integer-N on Versal"
+        "The receive link runs at 5.98125 Gbps, and the AD9081 model of"
+        " adijif takes no JESD204C lane rate below 6 Gbps"
     ),
     "bug-versal-lcpll-frac-one": (
-        "Versal LCPLL solution reported with fractional part equal to 1.0"
-    ),
-    "data-vck190-txmode22-refclk": (
-        "vck190 txmode22_rxmode23: DT GT reference 360 MHz versus "
-        "make_parameters REF_CLK_RATE 180 MHz"
+        "The transceiver PLL settings adijif gives for this board cannot be"
+        " programmed: a whole feedback divider comes out as the next smaller"
+        " one plus a fraction of 65536 / 65536, and the fraction has to be"
+        " below 1"
     ),
     "conv-ad9082-limits": (
-        "ad9082_rx keeps the AD9081 sample-rate limit (4 GSPS) and AD9081 "
-        "clock names"
+        "The receive link runs at 5.76 GSPS, and the AD9082 model of adijif"
+        " takes no sample rate above 4 GSPS, the limit of the AD9081"
     ),
-    "sys-external-direct-clock": (
-        "No fixed / external clock source for a directly clocked converter"
+    "sys-datapath-single-converter": (
+        "The solution of a converter that is not one side of a transceiver"
+        " states no data path settings, so those of the reference cannot be"
+        " compared"
     ),
 }
 
@@ -1575,6 +2563,8 @@ ENTRIES = (
         "ad9081_fmca_ebz",
         "204c_txmode0_rxmode1",
         "conv-ad9081-204c-min-lane",
+        "conv-ad9081-hd-204c-txmode0-rxmode1",
+        reference=_204c_txmode0_rxmode1_reference(),
     ),
     _entry(
         "zynq",
@@ -1603,8 +2593,8 @@ ENTRIES = (
         "versal-vck190-reva-ad9081",
         "ad9081_fmca_ebz",
         "default",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_ad9081_reference("vck190"),
     ),
     _entry(
         "versal",
@@ -1613,9 +2603,8 @@ ENTRIES = (
         "versal-vck190-reva-ad9081-204c-txmode22-rxmode23",
         "ad9081_fmca_ebz",
         "204c_txmode22_rxmode23",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
-        "data-vck190-txmode22-refclk",
+        reference=_versal_txmode22_rxmode23_reference("ad9081"),
     ),
     _entry(
         "versal",
@@ -1624,8 +2613,8 @@ ENTRIES = (
         "versal-vck190-reva-ad9081-204c-txmode23-rxmode25",
         "ad9081_fmca_ebz",
         "204c_txmode23_rxmode25",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_txmode23_rxmode25_reference(),
     ),
     _entry(
         "versal",
@@ -1634,8 +2623,8 @@ ENTRIES = (
         "versal-vpk180-reva-ad9081",
         "ad9081_fmca_ebz",
         "default",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_ad9081_reference("vpk180"),
     ),
     _entry(
         "zynqmp",
@@ -1670,8 +2659,8 @@ ENTRIES = (
         "versal-vck190-reva-ad9082",
         "ad9082_fmca_ebz",
         "default",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_ad9082_vck190_reference(),
     ),
     _entry(
         "versal",
@@ -1680,9 +2669,8 @@ ENTRIES = (
         "versal-vck190-reva-ad9082-204c-txmode22-rxmode23",
         "ad9082_fmca_ebz",
         "204c_txmode22_rxmode23",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
-        "data-vck190-txmode22-refclk",
+        reference=_versal_txmode22_rxmode23_reference("ad9082"),
     ),
     _entry(
         "versal",
@@ -1691,8 +2679,8 @@ ENTRIES = (
         "versal-vpk180-reva-ad9082",
         "ad9082_fmca_ebz",
         "default",
-        "fpga-versal-pll-controls",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_ad9082_vpk180_reference(),
     ),
     _entry(
         "versal",
@@ -1702,8 +2690,9 @@ ENTRIES = (
         "ad9082_fmca_ebz",
         "m1_l8",
         "conv-ad9082-limits",
-        "fpga-versal-pll-controls",
+        "conv-ad9082-hd-m1-l8",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_m1_l8_reference(),
     ),
     _entry(
         "versal",
@@ -1712,8 +2701,9 @@ ENTRIES = (
         "versal-vck190-reva-ad9209",
         "ad9209_fmca_ebz",
         "default",
-        "fpga-versal-pll-controls",
+        "sys-datapath-single-converter",
         "bug-versal-lcpll-frac-one",
+        reference=_versal_ad9209_reference(),
     ),
     _entry(
         "zynqmp",
@@ -1739,7 +2729,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/direct-clk",
         "stingray",
         "direct_clk",
-        "sys-external-direct-clock",
+        reference=_STINGRAY_DIRECT,
     ),
     _entry(
         "zynqmp",
@@ -1748,6 +2738,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk",
         "stingray",
         "vcxo100_direct_clk",
-        "sys-external-direct-clock",
+        reference=_STINGRAY_VCXO100_DIRECT,
     ),
 )

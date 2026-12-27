@@ -273,11 +273,13 @@ def check_an_unstated_hd_blocks_the_entry():
         ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4", {}),
         ("ad9081_fmca_ebz", "zc706", "np12", {}),
         ("ad9082_fmca_ebz", "zcu102", "m4_l8", {"rx": 1}),
+        ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", {}),
+        ("ad9082_fmca_ebz", "vpk180", "m1_l8", {"rx": 1}),
     ):
         preset = boards.get_preset(board, carrier, variant)
         reference = boards.reference(board, carrier, variant)
         assert preset.status == "blocked"
-        assert ["(HD)" in text for text in preset.blockers] == [True]
+        assert ["(HD)" in text for text in preset.blockers].count(True) == 1
         assert any("HD is" in text for text in reference.evidence)
         found = {
             link.name: link.jesd["HD"].value
@@ -294,9 +296,12 @@ def check_the_crossbars_and_the_pll2_dividers():
     #
     # adi_ad9081_adc.c:2578-2582: CDDC0 to FDDC0 and 2, CDDC1 to FDDC1 and
     # 3, CDDC2 to FDDC4 and 6, CDDC3 to FDDC5 and 7. The trees connect
-    # transmit channelizer n to DAC n and have two DACs for M = 4.
+    # transmit channelizer n to DAC n and have two DACs for M = 4, and one
+    # for M = 2 and 1. The AD9082 tree on vck190 has M = 4 and keeps the
+    # four DACs of the AD9081 tree it includes.
     # hmc7044.c:1043-1062: N2 / R2 is the PLL2 rate over twice the VCXO rate.
     four, two = ((1,), (2,), (3,), (4,)), ((1,), (2,), (), ())
+    one = ((1,), (), (), ())
     for place, sources, n2, r2 in (
         (("ad9081_fmca_ebz", "zcu102", "m8_l4"), four, 15, 1),
         (("ad9081_fmca_ebz", "zcu102", "m8_l4_tdd"), four, 15, 1),
@@ -311,11 +316,29 @@ def check_the_crossbars_and_the_pll2_dividers():
         (("ad9082_fmca_ebz", "zc706", "default"), four, 15, 1),
         (("stingray", "zcu102", "default"), four, 3125, 256),
         (("stingray", "zcu102", "vcxo100"), four, 15, 1),
+        (("stingray", "zcu102", "direct_clk"), four, 3125, 256),
+        (("stingray", "zcu102", "vcxo100_direct_clk"), four, 15, 1),
+        # 2900 / 200, 3000 / 200 and 2880 / 200
+        (("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1"), four, 29, 2),
+        (("ad9081_fmca_ebz", "vck190", "default"), four, 15, 1),
+        (("ad9081_fmca_ebz", "vck190", "204c_txmode22_rxmode23"), one, 72, 5),
+        (("ad9081_fmca_ebz", "vck190", "204c_txmode23_rxmode25"), two, 15, 1),
+        (("ad9081_fmca_ebz", "vpk180", "default"), four, 15, 1),
+        (("ad9082_fmca_ebz", "vck190", "default"), four, 15, 1),
+        (("ad9082_fmca_ebz", "vck190", "204c_txmode22_rxmode23"), one, 72, 5),
+        (("ad9082_fmca_ebz", "vpk180", "default"), four, 15, 1),
+        (("ad9082_fmca_ebz", "vpk180", "m1_l8"), one, 72, 5),
+        (("ad9209_fmca_ebz", "vck190", "default"), None, 15, 1),
     ):
         reference = boards.reference(*place)
-        rx, tx = (link.converter for link in reference.links)
+        by_name = {link.name: link.converter for link in reference.links}
+        rx = by_name.pop("rx")
         assert rx["fddc.source"].value == (1, 2, 1, 2, 3, 4, 3, 4), place
-        assert tx["cduc.sources"].value == sources, place
+        if sources is None:
+            # The AD9209 has no transmit side
+            assert not by_name, place
+        else:
+            assert by_name["tx"]["cduc.sources"].value == sources, place
         clock = {key: value.value for key, value in reference.clock.items()}
         found = (clock["vcxo_doubler"], clock["n2"], clock["r2"])
         assert found == (2, n2, r2), place
@@ -329,13 +352,189 @@ def check_the_factors_of_the_blocked_entries():
         ("ad9081_fmca_ebz", "zcu102", "204b_txmode9_rxmode4", (6, 16), (12, 4)),
         ("ad9081_fmca_ebz", "zc706", "np12", (4, 3), (6, 6)),
         ("ad9082_fmca_ebz", "zcu102", "m4_l8", (4, 1), (8, 1)),
+        ("ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1", (6, 8), (12, 4)),
+        ("ad9081_fmca_ebz", "vck190", "default", (1, 1), (2, 1)),
+        (
+            "ad9081_fmca_ebz",
+            "vck190",
+            "204c_txmode22_rxmode23",
+            (4, 1),
+            (12, 1),
+        ),
+        ("ad9081_fmca_ebz", "vck190", "204c_txmode23_rxmode25", (2, 1), (6, 1)),
+        ("ad9081_fmca_ebz", "vpk180", "default", (1, 1), (2, 1)),
+        ("ad9082_fmca_ebz", "vck190", "default", (1, 1), (1, 1)),
+        (
+            "ad9082_fmca_ebz",
+            "vck190",
+            "204c_txmode22_rxmode23",
+            (4, 1),
+            (12, 1),
+        ),
+        ("ad9082_fmca_ebz", "vpk180", "default", (1, 1), (2, 1)),
+        ("ad9082_fmca_ebz", "vpk180", "m1_l8", (1, 1), (1, 1)),
+        ("ad9209_fmca_ebz", "vck190", "default", (1, 1), None),
+        ("stingray", "zcu102", "direct_clk", (4, 4), (8, 6)),
+        ("stingray", "zcu102", "vcxo100_direct_clk", (4, 4), (8, 6)),
     ):
         preset = boards.get_preset(board, carrier, variant)
         by_name = {link.name: link.datapath for link in preset.design.links}
         assert by_name["rx"]["cddc_decimations"] == (rx[0],) * 4
         assert by_name["rx"]["fddc_decimations"] == (rx[1],) * 8
+        if tx is None:
+            assert "tx" not in by_name
+            continue
         assert by_name["tx"]["cduc_interpolation"] == tx[0]
         assert by_name["tx"]["fduc_interpolation"] == tx[1]
+
+
+def check_the_links_of_the_blocked_204c_entries():
+    # M, L, F, S, K, Np of the trees, the sample rate and the lane rate
+    m8 = (8, 8, 3, 2, 256, 12)
+    m4 = (4, 8, 3, 4, 256, 12)
+    m1 = (1, 8, 1, 4, 256, 16)
+    one_lane = (8, 1, 12, 1, 64, 12)
+    m4_l4 = (4, 4, 3, 2, 256, 12)
+    m2 = {"rx": (2, 2, 6, 4, 128, 12), "tx": (2, 2, 3, 2, 256, 12)}
+    for boot_dir, framing, rate, lane_rate in (
+        ("versal-vck190-reva-ad9081", m8, 2e9, 24.75e9),
+        ("versal-vpk180-reva-ad9081", m8, 2e9, 24.75e9),
+        ("versal-vpk180-reva-ad9082", m8, 2e9, 24.75e9),
+        ("versal-vck190-reva-ad9082", m4, 4e9, 24.75e9),
+        ("versal-vck190-reva-ad9209", m4, 4e9, 24.75e9),
+        (
+            "versal-vck190-reva-ad9081-204c-txmode23-rxmode25",
+            m4_l4,
+            2e9,
+            24.75e9,
+        ),
+        (
+            "versal-vck190-reva-ad9081-204c-txmode22-rxmode23",
+            m2,
+            960e6,
+            11.88e9,
+        ),
+        (
+            "versal-vck190-reva-ad9082-204c-txmode22-rxmode23",
+            m2,
+            960e6,
+            11.88e9,
+        ),
+        ("versal-vpk180-reva-ad9082/m1_l8", m1, 5.76e9, 11.88e9),
+        (
+            "zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1",
+            one_lane,
+            # 2.9 GHz / 48, and 5.8 GHz / 48
+            {"rx": 2.9e9 / 48, "tx": 5.8e9 / 48},
+            {"rx": 5.98125e9, "tx": 11.9625e9},
+        ),
+    ):
+        preset = boards.from_kuiper(boot_dir)
+        assert preset.status == "blocked"
+        for link in preset.reference.links:
+
+            def of(value, name=link.name):
+                return value[name] if isinstance(value, dict) else value
+
+            found = tuple(
+                link.jesd[key].value for key in ("M", "L", "F", "S", "K", "Np")
+            )
+            assert found == of(framing), (boot_dir, link.name)
+            assert link.jesd["N"].value == found[-1]
+            assert link.jesd["CS"].value == 0
+            assert link.jesd["jesd_class"].value == "jesd204c"
+            assert abs(link.sample_rate_hz.value - of(rate)) < 1
+            assert link.lane_rate_hz.value == of(lane_rate)
+
+
+def check_the_clocks_of_the_blocked_204c_entries():
+    # Divider by HMC7044 channel, as the driver leaves it. SYSREF: 24.75 Gbps
+    # * 8 / (66 * 3 * 256) = 3.90625 MHz, halved once; 11.88 Gbps * 8 / (66
+    # * 256) = 5.625 MHz, halved twice; 5.98125 Gbps * 8 / (66 * 12 * 64) =
+    # 944 kHz.
+    default = {0: 8, 2: 8, 3: 1536, 6: 12, 8: 4, 10: 12, 12: 8, 13: 1536}
+    subclass0 = {0: 48, 2: 4, 3: 768, 6: 24, 8: 64, 10: 24, 12: 8, 13: 768}
+    ad9209 = {0: 8, 2: 8, 3: 1536, 8: 8, 10: 12, 12: 8, 13: 1536}
+    m1_l8 = {0: 16, 2: 16, 3: 2048, 6: 16, 8: 16, 10: 16, 12: 16, 13: 2048}
+    zcu102 = {0: 48, 2: 4, 3: 3072, 6: 24, 8: 8, 10: 48, 12: 16, 13: 3072}
+    vck190 = "versal-vck190-reva"
+    for boot_dir, pll2, dividers in (
+        (f"{vck190}-ad9081", 3e9, default),
+        (f"{vck190}-ad9082", 3e9, default),
+        (f"{vck190}-ad9081-204c-txmode23-rxmode25", 3e9, default),
+        ("versal-vpk180-reva-ad9081", 3e9, default),
+        ("versal-vpk180-reva-ad9082", 3e9, default),
+        (f"{vck190}-ad9081-204c-txmode22-rxmode23", 2.88e9, subclass0),
+        (f"{vck190}-ad9082-204c-txmode22-rxmode23", 2.88e9, subclass0),
+        (f"{vck190}-ad9209", 3e9, ad9209),
+        ("versal-vpk180-reva-ad9082/m1_l8", 2.88e9, m1_l8),
+        ("zynqmp-zcu102-rev10-ad9081/204c_txmode0_rxmode1", 2.9e9, zcu102),
+    ):
+        reference = boards.from_kuiper(boot_dir).reference
+        assert reference.clock["vco"].value == pll2
+        assert reference.clock["vcxo"].value == 100e6
+        found = {out.channel: out.divider.value for out in reference.outputs}
+        assert found == dividers, boot_dir
+        # adi,disable
+        off = {out.channel for out in reference.outputs if not out.enabled}
+        assert off == ({3, 8, 13} if dividers is subclass0 else set())
+        # No output of an entry in subclass 0 is a SYSREF of the model
+        roles = {role for out in reference.outputs for role in out.roles}
+        sysref = any(role.endswith("sysref") for role in roles)
+        assert sysref == (dividers is not subclass0)
+
+
+def check_what_a_bitstream_states_differently():
+    # make_parameters.txt, or the defaults of the project without one
+    for boot_dir, expected in (
+        (
+            "versal-vck190-reva-ad9081-204c-txmode22-rxmode23",
+            {
+                "rx.jesd.S": (4, 2),
+                "outputs.FPGA_REFCLK2.rate_hz": (360e6, 180e6),
+            },
+        ),
+        (
+            "versal-vck190-reva-ad9082-204c-txmode22-rxmode23",
+            {"outputs.FPGA_REFCLK2.rate_hz": (360e6, 180e6)},
+        ),
+        (
+            "versal-vpk180-reva-ad9082",
+            {
+                "rx.jesd.M": (8, 4),
+                "rx.jesd.S": (2, 4),
+                "tx.jesd.M": (8, 4),
+                "tx.jesd.S": (2, 4),
+            },
+        ),
+        ("versal-vck190-reva-ad9081", {}),
+        ("versal-vck190-reva-ad9081-204c-txmode23-rxmode25", {}),
+        ("versal-vck190-reva-ad9082", {}),
+        ("versal-vck190-reva-ad9209", {}),
+        ("versal-vpk180-reva-ad9081", {}),
+        ("versal-vpk180-reva-ad9082/m1_l8", {}),
+    ):
+        reference = boards.from_kuiper(boot_dir).reference
+        found = {
+            item.path: (item.values["dt"], item.values["hdl"])
+            for item in reference.conflicts
+            if item.chosen == "dt"
+        }
+        assert found == expected, boot_dir
+
+
+def check_every_blocked_entry_has_a_design_and_a_reference():
+    for entry in boards.kuiper_entries():
+        if entry.board not in (
+            "ad9081_fmca_ebz",
+            "ad9082_fmca_ebz",
+            "ad9209_fmca_ebz",
+            "stingray",
+        ):
+            continue
+        preset = boards.from_kuiper(entry.boot_dir)
+        assert preset.design is not None, entry.boot_dir
+        assert preset.reference is not None, entry.boot_dir
 
 
 def check_a_device_clock_the_driver_changes():
@@ -364,9 +563,25 @@ def check_a_device_clock_the_driver_changes():
 
 
 def check_stingray_with_an_external_converter_clock_is_blocked():
-    # dev_clk is a fixed clock of 12 GHz there, not HMC7044 channel 2
+    # dev_clk is a fixed clock of 1.2 GHz, scaled by 10, and not HMC7044
+    # channel 2. That channel keeps its divider and has no consumer.
     for variant in ("direct_clk", "vcxo100_direct_clk"):
         preset = boards.get_preset("stingray", "zcu102", variant)
         assert preset.status == "blocked"
-        assert preset.design is None
-        assert any("external clock" in text for text in preset.blockers)
+        outputs = {out.label: out for out in preset.reference.outputs}
+        clock = outputs["DIRECT_CLK_12000M"]
+        assert (clock.rate_hz.value, clock.channel) == (12e9, None)
+        assert clock.roles == ("mxfe.device-clock",)
+        channel = outputs["DEV_REFCLK"]
+        assert (channel.channel, channel.divider.value) == (2, 12)
+        assert channel.roles == ()
+        assert "DEV_REFCLK" in preset.reference.board_only
+        (slot,) = preset.converters
+        assert slot.attrs["clocking_option"] == "direct"
+        assert any("DIRECT_CLK_12000M" in text for text in preset.blockers)
+    # The other two take the clock from the HMC7044
+    for variant in ("default", "vcxo100"):
+        preset = boards.get_preset("stingray", "zcu102", variant)
+        (slot,) = preset.converters
+        assert slot.attrs["clocking_option"] == "integrated_pll"
+        assert preset.status == "ready"
