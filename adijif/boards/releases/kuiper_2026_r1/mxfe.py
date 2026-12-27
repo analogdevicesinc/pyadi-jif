@@ -2267,9 +2267,9 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
                     " together as shipped. 360 MHz needs a ratio of 33, that"
                     " of a build with REF_CLK_RATE=360. Or the tree makes the"
                     " 180 MHz: 2.88 GHz over a divider of 16 in place of 8."
-                    " 180 MHz is lane rate / 66, as the project describes the"
-                    " parameter (projects/ad9081_fmca_ebz/vck190/"
-                    "system_project.tcl:27).",
+                    " 180 MHz is lane rate / 66, as the AD9081 project"
+                    " describes the parameter (projects/ad9081_fmca_ebz/"
+                    "vck190/system_project.tcl:27).",
                 ),
             ),
             _Out("FPGA_SYSREF", 13, (), 768, 175, enabled=False),
