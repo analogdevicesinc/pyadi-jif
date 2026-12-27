@@ -465,7 +465,6 @@ def _part_blockers(
     """
     found = []
     converters = COMPONENT_REGISTRY["converter"]
-    subclass0 = {link.slot for link in links if link.subclass == 0}
     if not slots:
         found.append("no converter is declared for the board")
     for slot in slots:
@@ -477,11 +476,6 @@ def _part_blockers(
             found.append(
                 f"{slot.instances} chips share slot {slot.slot!r} and"
                 " adijif converters have no 'instances' setting"
-            )
-        if slot.slot in subclass0 and not hasattr(cls, "sysref_source"):
-            found.append(
-                f"a link of slot {slot.slot!r} is subclass 0 and adijif"
-                " cannot turn the SYSREF request off ('sysref_source')"
             )
     parts = {slot.slot: slot.part for slot in slots}
     for link in links:
@@ -585,7 +579,7 @@ def _output_blockers(preset: Preset) -> list[str]:
         if slot.attrs.get("clocking_option") == "direct"
     }
     for output in reference.outputs if reference else ():
-        served = [role for role in output.roles if roles.is_modelled(role)]
+        served = [r for r in output.roles if roles.is_modelled(r, preset)]
         try:
             kind = chip_kind(preset, output.chip)
         except ValueError:

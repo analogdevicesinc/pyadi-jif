@@ -292,13 +292,14 @@ class ad9081_core(converter, metaclass=ABCMeta):
         """
         # SYSREF
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_divisor_sysref_available, "lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisor_sysref_available, "lmfc_divisor_sysref"
+            )
 
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / self.config["lmfc_divisor_sysref"]
-        )
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock / self.config["lmfc_divisor_sysref"]
+            )
 
         # Device Clocking
         if self.clocking_option == "direct":
@@ -311,7 +312,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref"]]
+        return [clk, self.config.get("sysref")]
 
 
 class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
@@ -624,19 +625,25 @@ class ad9081(ad9081_core):
         """
         # SYSREF
         self.config = {}
-        self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-            self.adc._adc_lmfc_divisor_sysref, "adc_lmfc_divisor_sysref"
-        )
-        self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-            self.dac._dac_lmfc_divisor_sysref, "dac_lmfc_divisor_sysref"
-        )
+        if self.adc._takes_sysref:
+            self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
+                self.adc._adc_lmfc_divisor_sysref, "adc_lmfc_divisor_sysref"
+            )
+        if self.dac._takes_sysref:
+            self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
+                self.dac._dac_lmfc_divisor_sysref, "dac_lmfc_divisor_sysref"
+            )
 
-        self.config["sysref_adc"] = self._add_intermediate(
-            self.adc.multiframe_clock / self.config["adc_lmfc_divisor_sysref"]
-        )
-        self.config["sysref_dac"] = self._add_intermediate(
-            self.dac.multiframe_clock / self.config["dac_lmfc_divisor_sysref"]
-        )
+        if self.adc._takes_sysref:
+            self.config["sysref_adc"] = self._add_intermediate(
+                self.adc.multiframe_clock
+                / self.config["adc_lmfc_divisor_sysref"]
+            )
+        if self.dac._takes_sysref:
+            self.config["sysref_dac"] = self._add_intermediate(
+                self.dac.multiframe_clock
+                / self.config["dac_lmfc_divisor_sysref"]
+            )
 
         # Device Clocking
         if self.clocking_option == "direct":
@@ -651,7 +658,11 @@ class ad9081(ad9081_core):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref_adc"], self.config["sysref_dac"]]
+        return [
+            clk,
+            self.config.get("sysref_adc"),
+            self.config.get("sysref_dac"),
+        ]
 
 
 class ad9082_rx(ad9081_rx):

@@ -46,6 +46,9 @@ semantic clock requirements:
 - `ad9680.fpga-ref`
 - `ad9680.fpga-link`
 
+A link with [sysref_source](#converters-sysref-source) set to `"none"` has no
+`sysref` requirement.
+
 Each clock has a solved rate and channel divider, but no `output_index` or `dt_label`.
 Those values depend on the carrier and FPGA design, not the solver. The
 divider of a SYSREF from the generator of an AD9528 is `null`: the generator has

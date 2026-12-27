@@ -473,12 +473,16 @@ class xilinx_draw:
         )
         remote_node_name = "JESD204 Framer" if is_dac else "JESD204 Deframer"
 
-        # Connect SYSREF to JESD204-Link-IP
+        # Connect SYSREF to JESD204-Link-IP. A subclass 0 link has none, and
+        # what its converter is connected to is something else.
+        sysref = None
         if not system_draw:
             sysref = Node("SYSREF", ntype="input")
             lo.add_node(sysref)
         else:
             for converter in converters:
+                if not converter._takes_sysref:
+                    continue
                 parent = lo.get_node(converter.name.upper())
                 to_node = parent.get_child(converter_jesd_child)
                 # Locate node connected to this one
@@ -488,13 +492,14 @@ class xilinx_draw:
                 sysref = from_node[0]["from"]
                 # lo.remove_node(to_node.name)
 
-        self.ic_diagram_node.add_connection(
-            {
-                "from": sysref,
-                "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                "type": "sysref",
-            }
-        )
+        if sysref is not None:
+            self.ic_diagram_node.add_connection(
+                {
+                    "from": sysref,
+                    "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
+                    "type": "sysref",
+                }
+            )
 
         # Update with config settings
 

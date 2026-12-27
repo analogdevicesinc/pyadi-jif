@@ -140,19 +140,21 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
         return {"clocking_option": self.clocking_option}
 
     def _gekko_get_required_clocks(self) -> List[Dict]:
-        possible_sysrefs = []
-        for n in range(1, 20):
-            r = self.multiframe_clock / (n * n)
-            if r == int(r):
-                possible_sysrefs.append(r)
+        self.config = {}
+        if self._takes_sysref:
+            possible_sysrefs = []
+            for n in range(1, 20):
+                r = self.multiframe_clock / (n * n)
+                if r == int(r):
+                    possible_sysrefs.append(r)
 
-        self.config = {"sysref": self.model.sos1(possible_sysrefs)}
-        self._add_objective(
-            self.config["sysref"],
-            sense="min",
-            tier=2,
-            name="adrv9371.sysref_min",
-        )
+            self.config["sysref"] = self.model.sos1(possible_sysrefs)
+            self._add_objective(
+                self.config["sysref"],
+                sense="min",
+                tier=2,
+                name="adrv9371.sysref_min",
+            )
 
         possible_device_clocks = []
         for div in self.input_clock_dividers_available:
@@ -162,7 +164,7 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
 
         self.config["ref_clk"] = self.model.sos1(possible_device_clocks)
 
-        return [self.config["ref_clk"], self.config["sysref"]]
+        return [self.config["ref_clk"], self.config.get("sysref")]
 
     def get_required_clocks(self) -> List[Dict]:
         """Generate list of required clocks.
@@ -176,9 +178,10 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
         if self.solver == "gekko":
             return self._gekko_get_required_clocks()
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 20)], name="lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                [*range(1, 20)], name="lmfc_divisor_sysref"
+            )
 
         self.config["input_clock_divider_x2"] = self._convert_input(
             self.input_clock_dividers_times2_available
@@ -186,13 +189,14 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
         self.config["ref_clk"] = self._add_intermediate(
             self.sample_clock / self.config["input_clock_divider_x2"]
         )
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock
-            / (
-                self.config["lmfc_divisor_sysref"]
-                * self.config["lmfc_divisor_sysref"]
+        if self._takes_sysref:
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock
+                / (
+                    self.config["lmfc_divisor_sysref"]
+                    * self.config["lmfc_divisor_sysref"]
+                )
             )
-        )
 
         self._add_equation(
             [
@@ -201,7 +205,7 @@ class adrv9371_clock_common(adrv9371_core, adrv9009_bf):
             ]
         )
 
-        return [self.config["ref_clk"], self.config["sysref"]]
+        return [self.config["ref_clk"], self.config.get("sysref")]
 
 
 class adrv9371_rx(adrv9009_rx_draw, adc, adrv9371_clock_common, adrv9371_core):
@@ -373,12 +377,16 @@ class adrv9371(adrv9371_core):
             raise AssertionError
 
         self.config = {}
-        self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_divisor_sysref_available, name="adc_lmfc_divisor_sysref"
-        )
-        self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_divisor_sysref_available, name="dac_lmfc_divisor_sysref"
-        )
+        if self.adc._takes_sysref:
+            self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisor_sysref_available,
+                name="adc_lmfc_divisor_sysref",
+            )
+        if self.dac._takes_sysref:
+            self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisor_sysref_available,
+                name="dac_lmfc_divisor_sysref",
+            )
 
         self.config["input_clock_divider_x2"] = self._convert_input(
             self.input_clock_dividers_times2_available
@@ -389,12 +397,16 @@ class adrv9371(adrv9371_core):
             faster_clk / self.config["input_clock_divider_x2"]
         )
 
-        self.config["sysref_adc"] = self._add_intermediate(
-            self.adc.multiframe_clock / self.config["adc_lmfc_divisor_sysref"]
-        )
-        self.config["sysref_dac"] = self._add_intermediate(
-            self.dac.multiframe_clock / self.config["dac_lmfc_divisor_sysref"]
-        )
+        if self.adc._takes_sysref:
+            self.config["sysref_adc"] = self._add_intermediate(
+                self.adc.multiframe_clock
+                / self.config["adc_lmfc_divisor_sysref"]
+            )
+        if self.dac._takes_sysref:
+            self.config["sysref_dac"] = self._add_intermediate(
+                self.dac.multiframe_clock
+                / self.config["dac_lmfc_divisor_sysref"]
+            )
 
         self._add_equation(
             [
@@ -405,6 +417,6 @@ class adrv9371(adrv9371_core):
 
         return [
             self.config["ref_clk"],
-            self.config["sysref_adc"],
-            self.config["sysref_dac"],
+            self.config.get("sysref_adc"),
+            self.config.get("sysref_dac"),
         ]

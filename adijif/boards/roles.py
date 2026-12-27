@@ -18,6 +18,10 @@ role id                     clock
 This module is the only place that knows how those translate into
 ``ClocksBundle`` keys. The lookup is strict: a role that does not resolve
 raises and lists what would.
+
+The model asks for no SYSREF for the FPGA, and for none for a link of
+subclass 0. The board can make both all the same, so the roles are valid;
+:class:`RoleNotModelled` tells them from a mistake.
 """
 
 from __future__ import annotations
@@ -38,7 +42,8 @@ ROLE_KINDS = (
 )
 
 NOT_MODELLED_KINDS = ("fpga-sysref",)
-"""Kinds of :data:`ROLE_KINDS` the model requests no clock for."""
+"""Kinds of :data:`ROLE_KINDS` the model requests no clock for, whatever
+the design. See :func:`is_modelled` for the SYSREF of a subclass 0 link."""
 
 XCVR_PLLS = {
     "cpll": "XCVR_CPLL",
@@ -212,16 +217,29 @@ def _split(role: str) -> tuple[str, str]:
     return name, kind
 
 
-def is_modelled(role: str) -> bool:
-    """Whether the model requests a clock for roles of this kind.
+def is_modelled(role: str, preset: Preset) -> bool:
+    """Whether the model of a preset requests a clock for a role.
 
     Args:
         role: Role id.
+        preset: The preset.
 
     Returns:
-        bool: False for the kinds in :data:`NOT_MODELLED_KINDS`.
+        bool: False for the kinds in :data:`NOT_MODELLED_KINDS`, and for
+        the SYSREF of a link the design states as subclass 0, or of a slot
+        with such links only.
     """
-    return role.rpartition(".")[2] not in NOT_MODELLED_KINDS
+    name, _, kind = role.rpartition(".")
+    if kind in NOT_MODELLED_KINDS:
+        return False
+    if kind != "sysref" or preset.design is None:
+        return True
+    subclasses = [
+        link.subclass
+        for link in preset.design.links
+        if name in (link.name, link.slot)
+    ]
+    return not subclasses or any(subclasses)
 
 
 def _candidates(
@@ -242,11 +260,12 @@ def _candidates(
         list[str]: Candidate keys.
 
     Raises:
-        RoleNotModelled: The model has no clock of that kind.
+        RoleNotModelled: The model has no clock of that kind, or none
+            for a link of subclass 0.
         ValueError: The role names no slot, link or PLL of the preset.
     """
     name, kind = _split(role)
-    if not is_modelled(role):
+    if kind in NOT_MODELLED_KINDS:
         if name not in links:
             raise ValueError(
                 f"Role {role!r} names no link. Choices: {', '.join(links)}"
@@ -269,6 +288,17 @@ def _candidates(
             )
         suffix = "_ref_clk" if kind == "ref" else "_bsync_reference"
         return [plls[name].name + suffix]
+    if kind == "sysref":
+        asked = [
+            binding.link.sysref_source
+            for binding in links.values()
+            if name in (binding.name, binding.slot)
+        ]
+        if asked and set(asked) == {"none"}:
+            raise RoleNotModelled(
+                f"Role {role!r}: the link is subclass 0 and the model requests"
+                " no SYSREF for it"
+            )
     if name in links:
         prefix = links[name].prefix
     elif kind == "sysref" and name in slots:

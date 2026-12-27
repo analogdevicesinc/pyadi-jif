@@ -17,6 +17,7 @@ from adijif.boards.types import (
     BoardSpec,
     ClockNode,
     ConverterSlot,
+    Deviation,
     KuiperEntry,
     LinkSetup,
     PllNode,
@@ -579,8 +580,9 @@ BENCH_QUAD_REFERENCE = Reference(
 )
 
 
-# --- bench_subclass0: subclass 0 links. The release programs the SYSREF
-# --- channels and leaves them off, and there is no SYSREF rule.
+# --- bench_subclass0: a subclass 0 link. The release programs the SYSREF
+# --- channel and leaves it off, and there is no SYSREF rule. The PLL2 of the
+# --- AD9523-1 runs at 125 MHz * 24 = 3 GHz.
 
 _SUB0_JESD = {"M": 2, "L": 4, "F": 1, "S": 1, "Np": 16, "K": 32, "N": 14}
 
@@ -606,6 +608,15 @@ BENCH_SUBCLASS0 = BoardSpec(
                         **_SUB0_JESD,
                     ),
                 ),
+                clock_attrs={"m1": 3, "n2": 24, "r2": 1},
+                deviations=(
+                    Deviation(
+                        "fpga.ref_clock_constraint",
+                        "Unconstrained",
+                        "the reference of 500 MHz is twice the link clock,"
+                        " lane rate / 40",
+                    ),
+                ),
             ),
         )
     },
@@ -620,7 +631,14 @@ BENCH_SUBCLASS0_REFERENCE = Reference(
             lane_rate_hz=val(10e9, "hdl"),
         ),
     ),
-    clock={"vcxo": val(125e6), "m1_out": val(1e9)},
+    clock={
+        "vcxo": val(125e6),
+        "r2": val(1),
+        "n2": val(24),
+        "vco": val(3e9),
+        "m1": val(3),
+        "m1_out": val(1e9),
+    },
     outputs=(
         RefOut(
             "ADC_CLK",
@@ -914,6 +932,13 @@ SPOT_CHECKS = {
         "jesd_adc.bit_clock": 4915.2e6,
         "jesd_dac.bit_clock": 4915.2e6,
     },
+}
+SPOT_CHECKS["bench_subclass0"] = {
+    "clock.vco": 3e9,
+    "clock.n2": 24,
+    "clock.output_clocks.AD9680_ref_clk.rate": 1e9,
+    "clock.output_clocks.zcu102_AD9680_ref_clk.rate": 500e6,
+    "jesd_AD9680.bit_clock": 10e9,
 }
 SPOT_CHECKS["bench_trx"]["clock.k"] = 8
 SPOT_CHECKS["bench_trx_60khz"] = {

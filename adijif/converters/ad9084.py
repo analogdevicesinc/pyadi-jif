@@ -256,29 +256,30 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         """
         # SYSREF
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 21)], "lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                [*range(1, 21)], "lmfc_divisor_sysref"
+            )
 
-        if self.solver == "gekko":
-            self.config["sysref"] = self.model.Intermediate(
-                self.multiframe_clock  # type: ignore
-                / (
+            if self.solver == "gekko":
+                self.config["sysref"] = self.model.Intermediate(
+                    self.multiframe_clock  # type: ignore
+                    / (
+                        self.config["lmfc_divisor_sysref"]
+                        * self.config["lmfc_divisor_sysref"]
+                    )
+                )
+            elif self.solver == "CPLEX":
+                self.config["sysref"] = self.multiframe_clock / (
                     self.config["lmfc_divisor_sysref"]
                     * self.config["lmfc_divisor_sysref"]
                 )
-            )
-        elif self.solver == "CPLEX":
-            self.config["sysref"] = self.multiframe_clock / (
-                self.config["lmfc_divisor_sysref"]
-                * self.config["lmfc_divisor_sysref"]
-            )
 
         # Device Clocking
         if self.clocking_option == "direct":
             clk = self.sample_clock * self.datapath.decimation_overall
         elif self.clocking_option == "external":
-            return [[], self.config["sysref"]]
+            return [[], self.config.get("sysref")]
         else:
             clk = self._pll_config()  # type: ignore
 
@@ -286,7 +287,7 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref"]]
+        return [clk, self.config.get("sysref")]
 
 
 class ad9084_rx(adc, ad9084_core):
@@ -597,31 +598,39 @@ class ad9084(ad9084_core):
             List: List of solver variables, equations, and constants
         """
         self.config = {}
-        self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 21)], "adc_lmfc_divisor_sysref"
-        )
-        self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 21)], "dac_lmfc_divisor_sysref"
-        )
+        if self.adc._takes_sysref:
+            self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
+                [*range(1, 21)], "adc_lmfc_divisor_sysref"
+            )
+        if self.dac._takes_sysref:
+            self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
+                [*range(1, 21)], "dac_lmfc_divisor_sysref"
+            )
 
-        self.config["sysref_adc"] = self._add_intermediate(
-            self.adc.multiframe_clock
-            / (
-                self.config["adc_lmfc_divisor_sysref"]
-                * self.config["adc_lmfc_divisor_sysref"]
+        if self.adc._takes_sysref:
+            self.config["sysref_adc"] = self._add_intermediate(
+                self.adc.multiframe_clock
+                / (
+                    self.config["adc_lmfc_divisor_sysref"]
+                    * self.config["adc_lmfc_divisor_sysref"]
+                )
             )
-        )
-        self.config["sysref_dac"] = self._add_intermediate(
-            self.dac.multiframe_clock
-            / (
-                self.config["dac_lmfc_divisor_sysref"]
-                * self.config["dac_lmfc_divisor_sysref"]
+        if self.dac._takes_sysref:
+            self.config["sysref_dac"] = self._add_intermediate(
+                self.dac.multiframe_clock
+                / (
+                    self.config["dac_lmfc_divisor_sysref"]
+                    * self.config["dac_lmfc_divisor_sysref"]
+                )
             )
-        )
 
         if self.clocking_option == "direct":
             clk = self.dac.interpolation * self.dac.sample_clock
         else:
             clk = self._pll_config(rxtx=True)
 
-        return [clk, self.config["sysref_adc"], self.config["sysref_dac"]]
+        return [
+            clk,
+            self.config.get("sysref_adc"),
+            self.config.get("sysref_dac"),
+        ]

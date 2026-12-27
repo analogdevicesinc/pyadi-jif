@@ -56,12 +56,12 @@ def test_spot_checks_cover_the_clocks_every_board_has(name):
         less = {path: spots[path] for path in spots if path not in paths}
         (missing, *_) = pinned.missing_spot_checks(preset, system, less)
         assert paths[0] in missing
-    links = [link.name for link in preset.design.links]
     waived = name == "bench_trx_channels"
-    kinds = ["fpga-ref"] if waived else ["fpga-ref", "sysref"]
-    for link in links:
-        for kind in kinds:
-            assert f"{link}.{kind}" in required
+    for link in preset.design.links:
+        assert f"{link.name}.fpga-ref" in required
+        # A link of subclass 0 has none
+        asked = link.subclass == 1 and not waived
+        assert (f"{link.name}.sysref" in required) == asked
     for slot in preset.converters:
         assert f"{slot.slot}.device-clock" in required
     assert "clock chip" in required

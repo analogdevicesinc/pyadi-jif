@@ -546,8 +546,9 @@ class system(SystemPLL, system_draw):
         The solver model of the first call is kept for the next ones, with
         the constraints added to it. It is built again when a PLL was
         added, a converter profile changed or a setting of ``self.fpga``
-        changed since. After a changed FPGA setting the clock constraints
-        are added to the new model as well; after an added PLL or a
+        or the ``sysref_source`` of a link changed since. After a changed
+        setting the clock constraints are added to the new model as well,
+        and one on a SYSREF clock that is gone raises; after an added PLL or a
         changed converter profile the ones that were not added as
         persistent are gone. What was written to ``self.model`` directly
         is gone with any rebuild, and a :class:`ClocksBundle` returned
@@ -713,16 +714,18 @@ class system(SystemPLL, system_draw):
     def _invalidate_changed_configuration(self) -> None:
         """Rebuild the model when a setting it was built from has changed.
 
-        Covers converters that track editable profile state, the FPGA
-        settings, and the settings of a clock chip that lists them: they
-        are read while the model is built, so one changed after a solve
-        would otherwise be ignored without notice. An unchanged system
-        keeps its model, and with it the constraints that live with the
-        model.
+        Covers converters that track editable profile state, the source
+        of SYSREF of every link, the FPGA settings, and the settings of a
+        clock chip that lists them: they are read while the model is
+        built, so one changed after a solve would otherwise be ignored
+        without notice. An unchanged system keeps its model, and with it
+        the constraints that live with the model.
 
-        A changed FPGA or clock chip setting leaves the clocks the system
-        has as they were, so the clock constraints move to the new model:
-        the caller did not ask for a reset. A changed converter profile drops the
+        After a changed setting the clock constraints move to the new
+        model: the caller did not ask for a reset. The settings leave the
+        clocks the system has as they were, except that a link with
+        ``sysref_source`` ``"none"`` has no SYSREF clock; a constraint on
+        that one is reported. A changed converter profile drops the
         ones that are not persistent, as it always did; it can change the
         rates and the links the constraints were written for.
         """
@@ -751,7 +754,7 @@ class system(SystemPLL, system_draw):
         self._settings_signature = settings
 
     def _settings_signatures(self) -> Dict[str, Optional[tuple]]:
-        """Snapshot of the FPGA and the clock chip settings.
+        """Snapshot of the settings of the links, the FPGA and the clock chip.
 
         Returns:
             Dict[str, Optional[tuple]]: Signature by the kind of component,
@@ -759,6 +762,10 @@ class system(SystemPLL, system_draw):
         """
         clock = getattr(self.clock, "_configuration_signature", None)
         return {
+            "Link": tuple(
+                (f"{name}.sysref_source", link.sysref_source)
+                for name, link in self._named_links()
+            ),
             "FPGA": self._fpga_configuration_signature(),
             "Clock chip": clock() if clock is not None else None,
         }
@@ -814,18 +821,51 @@ class system(SystemPLL, system_draw):
             List[convc]: The converters of the system, with a part that
             has several links replaced by its sub-converters.
         """
+        return [link for _, link in self._named_links()]
+
+    def _named_links(self) -> List[Tuple[str, convc]]:
+        """List every link with the name its clocks start with.
+
+        Returns:
+            List[Tuple[str, convc]]: ``("AD9680", ad9680)`` for a part that
+            is its own link, ``("adc", ad9081.adc)`` for one of several.
+        """
         converters = (
             self.converter
             if isinstance(self.converter, list)
             else [self.converter]
         )
-        links: List[convc] = []
+        links: List[Tuple[str, convc]] = []
         for conv in converters:
             if conv._nested:
-                links += [getattr(conv, name) for name in conv._nested]
+                links += [(name, getattr(conv, name)) for name in conv._nested]
             else:
-                links.append(conv)
+                links.append((conv.name, conv))
         return links
+
+    def _check_sysref_plls(self) -> None:
+        """Refuse a SYSREF PLL that has no clock to make.
+
+        Only the links that take SYSREF ask such a PLL for a clock, and
+        its output divider is in no equation without one.
+
+        Raises:
+            ValueError: No link a SYSREF PLL is attached to takes SYSREF.
+        """
+        for pll in self._plls_sysref:
+            attached = [
+                (name, link)
+                for name, link in self._named_links()
+                if name in pll._connected_to_output
+            ]
+            if attached and not any(link._takes_sysref for _, link in attached):
+                raise ValueError(
+                    f"The SYSREF PLL {pll.name} has no clock to make: "
+                    "sysref_source is 'none' for "
+                    + ", ".join(name for name, _ in attached)
+                    + ". Set it to 'clock' for one of them, or build the "
+                    "system without the PLL."
+                )
 
     def _fpga_configuration_signature(self) -> Optional[tuple]:
         """Snapshot of the FPGA settings as the model build reads them.
@@ -856,8 +896,8 @@ class system(SystemPLL, system_draw):
         cannot do, the model is reset before the error is passed on. The
         system is then as it was before the call: correct the setting and
         solve again on the same object. The clock constraints the wiring
-        started with stay: the persistent ones, and after a changed FPGA
-        or clock chip setting the others as well.
+        started with stay: the persistent ones, and after a changed FPGA,
+        clock chip or ``sysref_source`` setting the others as well.
 
         Args:
             out_clock_constraints: Dict of exact target rates of generated
@@ -944,6 +984,7 @@ class system(SystemPLL, system_draw):
             # this system would be ignored by every link. Checked before
             # anything is written to the model.
             self.fpga._check_link_settings(self._links())
+            self._check_sysref_plls()
 
             # Setup clock chip
             self.clock.setup_constraints(self.vcxo)
@@ -1135,8 +1176,8 @@ class system(SystemPLL, system_draw):
 
         Raises:
             RuntimeError: A setting of ``self.fpga`` or ``self.clock``
-                that the model build reads was changed since
-                :meth:`initialize` built the model.
+                that the model build reads, or the ``sysref_source`` of a
+                link, was changed since :meth:`initialize` built the model.
         """
         built_with = getattr(self, "_settings_signature", None)
         if not self._initialized or built_with is None:
@@ -1165,17 +1206,19 @@ class system(SystemPLL, system_draw):
         """Solve actual solver on model which has been fully configured.
 
         The model is solved as :meth:`initialize` built it. An FPGA
-        setting changed since then is not in it, nor is a setting of a
-        clock chip that lists what its model reads, so this raises instead
-        of returning a result without the change.
+        setting changed since then is not in it, nor is the
+        ``sysref_source`` of a link or a setting of a clock chip that lists
+        what its model reads, so this raises instead of returning a result
+        without the change.
 
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
 
         Raises:
             Exception: Solver invalid
-            RuntimeError: A setting of ``self.fpga`` or ``self.clock`` was
-                changed after :meth:`initialize` built the model. Call
+            RuntimeError: A setting of ``self.fpga`` or ``self.clock``, or
+                the ``sysref_source`` of a link, was changed after
+                :meth:`initialize` built the model. Call
                 :meth:`initialize` or :meth:`solve` again.
             SolutionVerificationError: The returned solution breaks a clock
                 rule; raised by :meth:`verify_solution`.
@@ -1265,7 +1308,7 @@ class system(SystemPLL, system_draw):
 
     def _determine_sysref(
         self, refs: Union[List[int], List[float]]
-    ) -> Union[int, float]:
+    ) -> Optional[Union[int, float]]:
         """Find possible sysrefs based on required clocks and JESD configs.
 
         Args:
@@ -1275,8 +1318,11 @@ class system(SystemPLL, system_draw):
             Exception: No valid configurations found
 
         Returns:
-            int/float: Sysref rate in samples per second
+            int/float: Sysref rate in samples per second, or None for a
+            converter that takes no SYSREF
         """
+        if not self.converter._takes_sysref:  # type: ignore
+            return None
         lmfc = self.converter.multiframe_clock  # type: ignore
         div = self.sysref_min_div
 

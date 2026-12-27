@@ -90,6 +90,31 @@ sys.converter.adc.K = 32
 sys.converter.adc.F = 4
 ```
 
+(converters-sysref-source)=
+## Links without SYSREF
+
+A link asks the clock chip for a SYSREF clock named `<link>_sysref`, or the PLL that you added with [add_pll_sysref](clocking/external_sysref.md). A JESD204 subclass 0 link doesn't need one. Set **sysref_source** to say so:
+
+| Value | Meaning |
+| --- | --- |
+| `"clock"` | The default. SYSREF comes from the clock chip or the SYSREF PLL, at a rate that divides the LMFC or LEMC of the link |
+| `"none"` | Subclass 0. The link has no SYSREF clock, and no rule for its rate is in the model |
+
+A part with several links has one setting per link, so one link can go without SYSREF while the other keeps it. The part itself refuses the setting.
+
+```{exec_code}
+:caption_output: SYSREF clocks
+import adijif
+
+sys = adijif.system("adrv9009", "ad9528", "xilinx", 122.88e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.converter.adc.sysref_source = "none"
+config = sys.solve()
+print([name for name in config["clock"]["output_clocks"] if "sysref" in name])
+```
+
+You can change the setting after a solve. The next `sys.solve()` builds the model again and keeps your clock constraints. A constraint on a SYSREF clock that is gone raises a `KeyError`: call `sys.clear_clock_constraints()` and add the others again.
+
 ## External PLL Clocking
 
 Sometimes it is necessary to use an external PLL to clock a converter which may not necessarily come directly from a clock chip. This is done be inserting a PLL between the clock chip and the converter. The API do insert an external PLL is done through the system class's **add_pll_inline** method. Below is a basic example with the ADF4371:

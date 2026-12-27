@@ -188,6 +188,8 @@ class SystemPLL:
             assert isinstance(conv._nested, list)
             names = conv._nested
             for name in names:
+                if not getattr(conv, name)._takes_sysref:
+                    continue
                 # Check if we want to use external PLL for SYSREF
                 found, config, clock_names = self._get_ext_sysref_clock(
                     name, config, clock_names
@@ -198,7 +200,7 @@ class SystemPLL:
                         self.clock.request_sysref_constraint(f"{name}_sysref")
                     )
                     clock_names.append(f"{name}_sysref")
-        else:
+        elif conv._takes_sysref:
             found, config, clock_names = self._get_ext_sysref_clock(
                 conv.name, config, clock_names
             )
@@ -211,14 +213,14 @@ class SystemPLL:
         return config, clock_names
 
     def __apply_ext_sysref_constraint(
-        self, name: str, clks: List[str], config: dict, sys_refs: List[str]
+        self, name: str, request: str, config: dict, sys_refs: List[str]
     ) -> Tuple[bool, List[str]]:
         found = False
         if self._plls_sysref:
             for pll in self._plls_sysref:
                 if name in pll._connected_to_output:
                     self.clock._add_equation(
-                        config[f"{name}_sysref"] == clks[1]
+                        config[f"{name}_sysref"] == request
                     )
                     sys_refs.append(config[f"{name}_sysref"])
                     found = True
@@ -227,25 +229,34 @@ class SystemPLL:
 
     def _apply_sysref_constraint(
         self,
-        device: Union[convc, fpgac],
+        device: convc,
         clks: List[str],
         config: str,
         sys_refs: List[str],
     ) -> List[str]:
         if device._nested:
             names = device._nested
+            # A SYSREF PLL has one rate for every output: the one the first
+            # link that takes SYSREF asks for
+            requests = [
+                clks[i + 1]
+                for i, name in enumerate(names)
+                if getattr(device, name)._takes_sysref
+            ]
             for i, name in enumerate(names):
+                if not getattr(device, name)._takes_sysref:
+                    continue
                 found, sys_refs = self.__apply_ext_sysref_constraint(
-                    name, clks, config, sys_refs
+                    name, requests[0], config, sys_refs
                 )
                 if not found:
                     self.clock._require_sysref(
                         config[f"{name}_sysref"], clks[i + 1]
                     )
                     sys_refs.append(config[f"{name}_sysref"])
-        else:
+        elif device._takes_sysref:
             found, sys_refs = self.__apply_ext_sysref_constraint(
-                device.name, clks, config, sys_refs
+                device.name, clks[1], config, sys_refs
             )
             if not found:
                 self.clock._require_sysref(

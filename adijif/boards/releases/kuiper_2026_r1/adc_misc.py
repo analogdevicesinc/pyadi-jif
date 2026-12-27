@@ -23,9 +23,8 @@ Which source wins:
 Derived from source, not observed on hardware.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. The two about SYSREF follow from what the
-builder and :func:`adijif.boards.reference.gaps` do with the entry. The
-others were seen in a solve with a stand-in for the converter that adijif
+registry cannot find by itself. The one about SYSREF follows from what
+:func:`adijif.boards.reference.gaps` does with the entry. The others were seen in a solve with a stand-in for the converter that adijif
 lacks, a model of the AD9680 with the framing of the board. When the model
 changes, test them again and remove what no longer holds.
 
@@ -49,13 +48,6 @@ from adijif.boards.types import (
 )
 
 _GAPS: dict[str, str] = {
-    # The registry reports it for a converter adijif has, so it goes from an
-    # entry when the models of its converters are added
-    "core-subclass0-sysref-request": (
-        "Every link of this board is subclass 0 and needs no SYSREF from the"
-        " clock chip, and adijif has no way to turn the SYSREF request of a"
-        " link off"
-    ),
     # An output with a SYSREF role is compared with the rate and the K the
     # solver finds for the generator of the AD9528. These two have no role.
     "data-ad9083-sysref-not-compared": (
@@ -669,7 +661,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9083-fmc-ebz",
         "ad9083_evb",
         "default",
-        "core-subclass0-sysref-request",
         "data-ad9083-sysref-not-compared",
         reference=_AD9083_ZCU102,
     ),
@@ -701,7 +692,6 @@ ENTRIES = (
         "fmcomms11",
         "default",
         "fpga-outclk-pma",
-        "core-subclass0-sysref-request",
         reference=_FMCOMMS11_ZC706,
     ),
 )

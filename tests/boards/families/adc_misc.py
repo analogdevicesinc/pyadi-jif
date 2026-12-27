@@ -54,15 +54,17 @@ def check_fmcomms11_waits_for_three_models():
         assert any(repr(part) in text for text in preset.blockers), part
 
 
-def check_the_subclass_0_boards_say_that_sysref_cannot_be_turned_off():
+def check_the_adc_misc_subclasses():
     for boot_dir in (_AD9083, _AD9695, _AD6676, _FMCOMMS11):
         preset = boards.from_kuiper(boot_dir)
         # adi,subclass of the two trees with subclass 0
         subclass0 = boot_dir in (_AD9083, _FMCOMMS11)
         for link in preset.design.links:
             assert (link.subclass == 0) == subclass0, boot_dir
-        said = [text for text in preset.blockers if "SYSREF request" in text]
-        assert len(said) == subclass0, boot_dir
+        # A link can go without SYSREF, so none is blocked by that
+        assert not any("SYSREF request" in text for text in preset.blockers), (
+            boot_dir
+        )
 
 
 def check_the_ad9083_sysref_is_compared_with_nothing():

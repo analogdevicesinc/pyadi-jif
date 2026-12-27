@@ -302,13 +302,14 @@ class ad9144(ad9144_draw, ad9144_bf):
         """
         self.config = {}
 
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 20 + 1)], name="lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                [*range(1, 20 + 1)], name="lmfc_divisor_sysref"
+            )
 
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / (self.config["lmfc_divisor_sysref"])
-        )
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock / (self.config["lmfc_divisor_sysref"])
+            )
 
         if self.clocking_option == "direct":
             clk = self.sample_clock * self.interpolation
@@ -328,4 +329,4 @@ class ad9144(ad9144_draw, ad9144_bf):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref"]]
+        return [clk, self.config.get("sysref")]

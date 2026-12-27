@@ -116,7 +116,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             if key.lower() == f"{name.lower()}_sysref":
                 sysref_clk_name = key
                 break
-        if sysref_clk_name is None:
+        if sysref_clk_name is None and self._takes_sysref:
             raise Exception(
                 f"No clock found for {name}_sysref\n.Options: {clocks.keys()}"
             )
@@ -148,34 +148,9 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         ic_node.add_connection({"from": jesd204_deframer, "to": dac})
 
         # SYSREF
-        if not system_draw:
-            sysref_in = Node("SYSREF_IN", ntype="input")
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": jesd204_deframer,
-                    # "rate": clocks[f"{name}_sysref"],
-                    "rate": clocks[sysref_clk_name],
-                }
-            )
-        else:
-            # to_node = lo.get_node(f"{name}_sysref")
-            to_node = lo.get_node(sysref_clk_name)
-            from_node = lo.get_connection(to=to_node.name)
-            assert from_node, "No connection found"
-            assert isinstance(from_node, list), "Connection must be a list"
-            assert len(from_node) == 1, "Only one connection allowed"
-            sysref_in = from_node[0]["from"]
-            lo.remove_node(to_node.name)
-
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": jesd204_deframer,
-                    # "rate": clocks[f"{name}_sysref"],
-                    "rate": clocks[sysref_clk_name],
-                }
-            )
+        self._draw_sysref(
+            clocks, sysref_clk_name, lo, jesd204_deframer, system_draw
+        )
 
         # WIP Add remote framer
         jesd204_framer = Node("JESD204 Framer", ntype="framer")
@@ -239,7 +214,7 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             if key.lower() == f"{name.lower()}_sysref":
                 sysref_clk_name = key
                 break
-        if sysref_clk_name is None:
+        if sysref_clk_name is None and self._takes_sysref:
             raise Exception(
                 f"No clock found for {name}_sysref\n.Options: {clocks.keys()}"
             )
@@ -271,34 +246,9 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         ic_node.add_connection({"from": adc, "to": jesd204_framer})
 
         # SYSREF
-        if not system_draw:
-            sysref_in = Node("SYSREF_IN", ntype="input")
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": jesd204_framer,
-                    # "rate": clocks[f"{name}_sysref"],
-                    "rate": clocks[sysref_clk_name],
-                }
-            )
-        else:
-            # to_node = lo.get_node(f"{name}_sysref")
-            to_node = lo.get_node(sysref_clk_name)
-            from_node = lo.get_connection(to=to_node.name)
-            assert from_node, "No connection found"
-            assert isinstance(from_node, list), "Connection must be a list"
-            assert len(from_node) == 1, "Only one connection allowed"
-            sysref_in = from_node[0]["from"]
-            lo.remove_node(to_node.name)
-
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": jesd204_framer,
-                    # "rate": clocks[f"{name}_sysref"],
-                    "rate": clocks[sysref_clk_name],
-                }
-            )
+        self._draw_sysref(
+            clocks, sysref_clk_name, lo, jesd204_framer, system_draw
+        )
 
         # WIP Add remote deframer
         jesd204_deframer = Node("JESD204 Deframer", ntype="deframer")
@@ -479,6 +429,116 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
             raise Exception("clocking_option not available for device")
         self._clocking_option = value
 
+    sysref_source_available = ("clock", "none")
+    """Values :attr:`sysref_source` takes."""
+
+    _sysref_source = "clock"
+
+    @property
+    def sysref_source(self) -> str:
+        """Where the link gets its SYSREF from.
+
+        ``"clock"``, the default, is a JESD204 subclass 1 link: SYSREF
+        comes from the clock chip, or from the SYSREF PLL the converter is
+        attached to, at a rate that divides the LMFC or LEMC of the link.
+        ``"none"`` is a subclass 0 link: it asks for no SYSREF, so there
+        is no ``<link>_sysref`` clock and no rule on its rate.
+
+        A part with several links, such as an MxFE or a transceiver, has
+        one setting per link: ``converter.adc.sysref_source``.
+
+        Returns:
+            str: ``"clock"`` or ``"none"``.
+        """
+        self._check_is_a_link("sysref_source")
+        return self._sysref_source
+
+    @sysref_source.setter
+    def sysref_source(self, value: str) -> None:
+        """Set where the link gets its SYSREF from.
+
+        Args:
+            value (str): ``"clock"`` or ``"none"``.
+
+        Raises:
+            ValueError: Any other value.
+        """
+        self._check_is_a_link("sysref_source")
+        if value not in self.sysref_source_available:
+            raise ValueError(
+                f"sysref_source must be one of "
+                f"{', '.join(map(repr, self.sysref_source_available))}, "
+                f"got {value!r}"
+            )
+        self._sysref_source = value
+
+    @property
+    def _takes_sysref(self) -> bool:
+        """Whether this link asks for a SYSREF clock."""
+        return self.sysref_source != "none"
+
+    def _check_is_a_link(self, setting: str) -> None:
+        """Refuse a setting of a link on a part that holds several.
+
+        The value would be kept on the part, where no link reads it.
+
+        Args:
+            setting: Name of the setting.
+
+        Raises:
+            AttributeError: The part has links of its own. The message
+                names them.
+        """
+        if type(self).link_parts() == []:
+            return
+        names = getattr(self, "_link_names", None) or self.nested_links
+        raise AttributeError(
+            f"{self.name} has several links and each has its own {setting}: "
+            + ", ".join(f"{name}.{setting}" for name in names)
+        )
+
+    def _draw_sysref(
+        self,
+        clocks: Dict,
+        clock_name: Optional[str],
+        lo: Layout,
+        jesd_node: Node,
+        system_draw: bool,
+    ) -> None:
+        """Connect SYSREF to the framer or deframer of the converter.
+
+        Draws nothing for a link that takes no SYSREF.
+
+        Args:
+            clocks (Dict): Clocking configuration, rates by clock name.
+            clock_name (Optional[str]): Name SYSREF has in ``clocks``.
+            lo (Layout): Layout object to draw on.
+            jesd_node (Node): Framer or deframer of the converter.
+            system_draw (bool): The layout already holds the clock chip.
+                Its node for the clock is replaced by the connection.
+        """
+        if not self._takes_sysref:
+            return
+        if not system_draw:
+            sysref_in = Node("SYSREF_IN", ntype="input")
+        else:
+            to_node = lo.get_node(clock_name)
+            from_node = lo.get_connection(to=to_node.name)
+            assert from_node, "No connection found"
+            assert isinstance(from_node, list), "Connection must be a list"
+            assert len(from_node) == 1, "Only one connection allowed"
+            sysref_in = from_node[0]["from"]
+            # Remove to_node since it is not needed
+            lo.remove_node(to_node.name)
+
+        lo.add_connection(
+            {
+                "from": sysref_in,
+                "to": jesd_node,
+                "rate": clocks[clock_name],
+            }
+        )
+
     @property
     @abstractmethod
     def quick_configuration_modes(self) -> Dict:
@@ -550,9 +610,11 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
 
     @abstractmethod
     def get_required_clocks(self) -> List:
-        """Get list of strings of names of requested clocks.
+        """Get the clocks the part requires.
 
-        This list of names is for the clocks defined by get_required_clocks
+        The device clock first, then the SYSREF of each link in the order
+        of ``nested_links``. The place of a link whose ``sysref_source``
+        is ``"none"`` holds ``None``.
 
         Raises:
             NotImplementedError: If child classes do not implement method/property

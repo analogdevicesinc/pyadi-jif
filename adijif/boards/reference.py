@@ -345,7 +345,7 @@ def incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
         except ValueError:
             # A mistake of the reference, which the static tests report
             continue
-        served = any(roles.is_modelled(role) for role in output.roles)
+        served = any(roles.is_modelled(role, preset) for role in output.roles)
         why = ""
         if kind not in CHIPS_OF_THE_MODEL:
             who = "the FPGA" if kind == "fpga" else repr(output.chip)
@@ -526,7 +526,7 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         ]
     parts = {node.name: node.part.lower() for node in preset.plls}
     for output in reference.outputs:
-        if not any(roles.is_modelled(role) for role in output.roles):
+        if not any(roles.is_modelled(role, preset) for role in output.roles):
             continue
         found.append(f"outputs.{output.label}.rate_hz")
         try:

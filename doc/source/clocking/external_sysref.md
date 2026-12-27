@@ -43,6 +43,11 @@ sys.add_pll_sysref("adf4030", 100e6, sys.converter, sys.fpga)
 AD9081. When the converter object contains ADC and DAC children, the external
 SYSREF source is applied to the relevant nested converter clocks.
 
+A link whose [sysref_source](#converters-sysref-source) is `"none"` gets no
+SYSREF from the PLL. At least one link that the PLL is attached to has to take
+SYSREF, otherwise the solve raises a `ValueError`. The PLL has one output rate.
+It divides the LMFC or LEMC of the first link that takes SYSREF.
+
 ## ADF4030 Example
 
 The example below follows the AD9081 pattern and adds ADF4030 as the SYSREF

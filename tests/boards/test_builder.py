@@ -873,12 +873,23 @@ def test_capability_a_design_requires():
     assert preset.status == "ready"
 
 
-def test_subclass_0_is_refused_until_the_model_has_it():
+def test_a_subclass_0_link_asks_for_no_sysref():
+    # The other link keeps its own
     design = boards.get_preset("daq2", "zcu102").design
     links = (dataclasses.replace(design.links[0], subclass=0), design.links[1])
-    preset = _daq2_with(design={"links": links})
-    with pytest.raises(boards.BoardNotBuildable, match="subclass 0"):
-        boards.build_preset(preset, pin="topology")
+    system = boards.build_preset(
+        _daq2_with(design={"links": links}), pin="topology"
+    )
+    adc, dac = system.converter
+    assert (adc.sysref_source, dac.sysref_source) == ("none", "clock")
+    assert "AD9680_sysref" not in system.board.clocks
+    assert "AD9144_sysref" in system.board.clocks
+    # The role is valid and the model has no clock for it
+    for role in ("rx.sysref", "adc.sysref"):
+        with pytest.raises(roles.RoleNotModelled, match="subclass 0"):
+            roles.clock_key(role, system)
+    assert roles.clock_key("tx.sysref", system) == "AD9144_sysref"
+    assert "rx.sysref" not in roles.model_roles(system)
 
 
 def test_provisional_carrier_warns():

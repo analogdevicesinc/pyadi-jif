@@ -91,16 +91,18 @@ class _ad9371_profile_mixin:
 
     def _profile_required_clocks(self) -> List[Dict]:
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_divisor_sysref_available, name="lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisor_sysref_available, name="lmfc_divisor_sysref"
+            )
         self.config["ref_clk"] = self._add_intermediate(
             self.profile_device_clock
         )
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / self.config["lmfc_divisor_sysref"]
-        )
-        return [self.config["ref_clk"], self.config["sysref"]]
+        if self._takes_sysref:
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock / self.config["lmfc_divisor_sysref"]
+            )
+        return [self.config["ref_clk"], self.config.get("sysref")]
 
 
 class ad9371_rx(_ad9371_profile_mixin, adrv9009_rx):
@@ -276,6 +278,34 @@ class ad9371(adrv9009):
             "ad9371_tx_sysref",
         ]
 
+    @staticmethod
+    def _common_sysrefs(lmfcs: List[float]) -> List[int]:
+        """List the SYSREF rates that divide every LMFC given.
+
+        Args:
+            lmfcs: LMFC in hertz of each link that takes SYSREF.
+
+        Returns:
+            List[int]: Rates in hertz, highest first.
+
+        Raises:
+            ValueError: No rate divides all of them.
+        """
+        minimum_lmfc = min(lmfcs)
+        possible_sysrefs = []
+        for divisor in range(1, 65):
+            candidate = minimum_lmfc / divisor
+            if candidate != int(candidate):
+                continue
+            candidate = int(candidate)
+            if all(lmfc % candidate == 0 for lmfc in lmfcs):
+                possible_sysrefs.append(candidate)
+        if not possible_sysrefs:
+            raise ValueError(
+                "No common AD9371 SYSREF satisfies all active LMFCs"
+            )
+        return possible_sysrefs
+
     def get_required_clocks(self) -> List[Dict]:
         rates = [
             self.adc.sample_clock,
@@ -293,35 +323,27 @@ class ad9371(adrv9009):
             raise AssertionError("AD9371 combined model requires CPLEX")
 
         self.config = {}
-        lmfcs = [
-            self.adc.multiframe_clock,
-            self.obs.multiframe_clock,
-            self.dac.multiframe_clock,
+        # One SYSREF for the links that take one; the LMFC of a link that
+        # takes none does not limit it
+        names = [
+            name for name in self._nested if getattr(self, name)._takes_sysref
         ]
-        minimum_lmfc = min(lmfcs)
-        possible_sysrefs = []
-        for divisor in range(1, 65):
-            candidate = minimum_lmfc / divisor
-            if candidate != int(candidate):
-                continue
-            candidate = int(candidate)
-            if all(lmfc % candidate == 0 for lmfc in lmfcs):
-                possible_sysrefs.append(candidate)
-        if not possible_sysrefs:
-            raise ValueError(
-                "No common AD9371 SYSREF satisfies all active LMFCs"
+        if names:
+            shared_sysref = self._convert_input(
+                self._common_sysrefs(
+                    [getattr(self, name).multiframe_clock for name in names]
+                ),
+                name="shared_sysref",
             )
-        shared_sysref = self._convert_input(
-            possible_sysrefs, name="shared_sysref"
-        )
-        sysrefs = [shared_sysref, shared_sysref, shared_sysref]
-        self.config["sysref_adc"] = shared_sysref
-        self.config["sysref_obs"] = shared_sysref
-        self.config["sysref_dac"] = shared_sysref
+            for name in names:
+                self.config[f"sysref_{name}"] = shared_sysref
         self.config["ref_clk"] = self._add_intermediate(
             self.profile_device_clock
         )
-        return [self.config["ref_clk"], *sysrefs]
+        return [
+            self.config["ref_clk"],
+            *[self.config.get(f"sysref_{name}") for name in self._nested],
+        ]
 
     def get_config(self, solution: CpoSolveResult = None) -> Dict:
         if solution:

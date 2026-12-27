@@ -23,6 +23,7 @@ stated with its source, and applies at both levels.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import math
 import warnings
@@ -749,11 +750,6 @@ def _configure_link(
             )
         _assign(obj, "HD", hd, f"{link.name}.jesd.HD")
     if link.subclass == 0:
-        if not hasattr(obj, "sysref_source"):
-            raise BoardNotBuildable(
-                f"link {link.name}",
-                ("subclass 0 needs a way to turn the SYSREF request off",),
-            )
         obj.sysref_source = "none"
     return same_framing
 
@@ -1022,7 +1018,11 @@ def _constrain_clocks(system: Any, preset: Preset, pin: str) -> list[str]:
     """
     clocks = system.board.clocks
     for group in preset.design.shared:
-        keys = [roles.clock_key(role, system) for role in group]
+        keys = []
+        for role in group:
+            # The output can also serve a clock the model does not ask for
+            with contextlib.suppress(roles.RoleNotModelled):
+                keys.append(roles.clock_key(role, system))
         for other in keys[1:]:
             clocks.constrain(other, equal_to=keys[0], persistent=True)
     reference = preset.reference

@@ -51,7 +51,7 @@ In a system solve, the clock chip is the source for each requested clock unless
 an external PLL is inserted. Typical clock chip outputs are:
 
 - converter device or reference clocks
-- converter SYSREF clocks
+- converter SYSREF clocks, except for [links without SYSREF](#converters-sysref-source)
 - FPGA reference clocks
 - FPGA device clocks when `device_clock_source` is `external`
 - external PLL reference clocks

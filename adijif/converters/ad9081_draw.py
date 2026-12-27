@@ -148,32 +148,13 @@ class ad9081_rx_draw:
             fddc_index += 1
 
         # Connect clock to framer
-        if not system_draw:
-            sysref_in = Node("SYSREF_IN", ntype="input")
-
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": self.ic_diagram_node.get_child("JESD204 Framer"),
-                    "rate": clocks[sysref_key],
-                }
-            )
-        else:
-            to_node = lo.get_node(sysref_key)
-            from_node = lo.get_connection(to=to_node.name)
-            assert from_node, "No connection found"
-            assert isinstance(from_node, list), "Connection must be a list"
-            assert len(from_node) == 1, "Only one connection allowed"
-            sysref_in = from_node[0]["from"]
-            lo.remove_node(to_node.name)
-
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": self.ic_diagram_node.get_child("JESD204 Framer"),
-                    "rate": clocks[sysref_key],
-                }
-            )
+        self._draw_sysref(
+            clocks,
+            sysref_key,
+            lo,
+            self.ic_diagram_node.get_child("JESD204 Framer"),
+            system_draw,
+        )
 
         # Connect Remote Deframer
         remote_deframer = Node("JESD204 Deframer", ntype="deframer")
@@ -306,31 +287,13 @@ class ad9081_tx_draw:
             )
 
         # SYSREF
-        if not system_draw:
-            sysref_in = Node("SYSREF_IN", ntype="input")
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": self.ic_diagram_node.get_child("JESD204 Deframer"),
-                    "rate": clocks[sysref_key],
-                }
-            )
-        else:
-            to_node = lo.get_node(sysref_key)
-            from_node = lo.get_connection(to=to_node.name)
-            assert from_node, "No connection found"
-            assert isinstance(from_node, list), "Connection must be a list"
-            assert len(from_node) == 1, "Only one connection allowed"
-            sysref_in = from_node[0]["from"]
-            lo.remove_node(to_node.name)
-
-            lo.add_connection(
-                {
-                    "from": sysref_in,
-                    "to": self.ic_diagram_node.get_child("JESD204 Deframer"),
-                    "rate": clocks[sysref_key],
-                }
-            )
+        self._draw_sysref(
+            clocks,
+            sysref_key,
+            lo,
+            self.ic_diagram_node.get_child("JESD204 Deframer"),
+            system_draw,
+        )
 
         # Update rates through the TX datapath
         # Data flows: Deframer -> FDUC -> Router MUX -> CDUC -> MUX -> DAC

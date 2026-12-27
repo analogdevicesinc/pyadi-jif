@@ -499,17 +499,14 @@ def test_identical_chips_in_one_slot_block_until_a_model_has_instances():
     assert _bench().blockers == ()
 
 
-def test_a_subclass_0_link_blocks_until_a_model_can_drop_sysref():
+def test_a_subclass_0_link_blocks_nothing():
     (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]
     rx, tx = variant.links
     links = (dataclasses.replace(rx, subclass=0), tx)
     preset = _bench(
         carriers={"zcu102": (dataclasses.replace(variant, links=links),)}
     )
-    assert preset.status == "blocked"
-    (blocker,) = preset.blockers
-    assert "a link of slot 'mxfe' is subclass 0" in blocker
-    assert "'sysref_source'" in blocker
+    assert preset.blockers == ()
 
 
 def test_a_link_on_a_part_the_model_does_not_have_blocks():
