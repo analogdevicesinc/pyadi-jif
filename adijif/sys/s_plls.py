@@ -84,6 +84,7 @@ class SystemPLL:
         pll._feeds_converter = cnv is not None
         pll._feeds_fpga = fpga is not None
         if cnv:
+            pll._converter_name = cnv.name
             if hasattr(cnv, "_nested") and cnv._nested:
                 # If the converter has nested references (like MxFE)
                 # we need to ensure all nested names are connected

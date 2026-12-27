@@ -202,6 +202,7 @@ class system(SystemPLL, system_draw):
         pll = pll_class(self.model, solver=self.solver)
         self._plls.append(pll)
         pll._connected_to_output = cnv.name
+        pll._converter_name = cnv.name
         pll._ref = clk
 
     def _check_converter_of_the_system(self, cnv: convc) -> None:
@@ -236,6 +237,45 @@ class system(SystemPLL, system_draw):
             f"{name} is not a converter of this system. Its converters are: "
             + ", ".join(conv.name for conv in converters)
         )
+
+    def _check_plls_have_their_converter(self) -> None:
+        """Check that the converter of every external PLL is still there.
+
+        A PLL goes with the name of the converter or its links, so another
+        part of the same name can take the place of the first. So can one
+        with no other links, for a SYSREF PLL. Any other would be left
+        without the PLL.
+
+        Raises:
+            ValueError: No converter of the system can have the output of a
+                PLL that was added for one.
+        """
+        converters = (
+            self.converter
+            if isinstance(self.converter, list)
+            else [self.converter]
+        )
+        for pll in [*self._plls, *self._plls_sysref]:
+            if pll in self._plls:
+                missing = pll._connected_to_output not in [
+                    conv.name for conv in converters
+                ]
+            else:
+                missing = pll._feeds_converter and not any(
+                    conv.name == pll._converter_name
+                    or {name for name, _ in self._links_of(conv)}
+                    <= set(pll._connected_to_output)
+                    for conv in converters
+                )
+            if missing:
+                raise ValueError(
+                    f"The PLL {pll.name} was added for the converter "
+                    f"{pll._converter_name}, which is not a converter of this "
+                    "system any more. Its converters are: "
+                    + ", ".join(conv.name for conv in converters)
+                    + ". Make a new system for another part, or replace a "
+                    "converter before you add the PLL"
+                )
 
     def _prepare_topology_change(self) -> None:
         """Discard cached wiring before changing an initialized topology."""
@@ -1352,6 +1392,7 @@ class system(SystemPLL, system_draw):
                 conv._check_instances()
             self._check_lanes(self._links())
             self._check_converter_names()
+            self._check_plls_have_their_converter()
             self._scope_variable_names()
             self._check_sysref_of_the_fpga()
             self._check_one_sysref()

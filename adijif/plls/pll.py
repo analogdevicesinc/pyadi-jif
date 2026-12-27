@@ -98,6 +98,9 @@ class pll(core, gekko_translation, metaclass=ABCMeta):
     _connected_to_output = ""
     _connected_to_input = ""
 
+    _converter_name = ""
+    """Name of the converter the PLL was added for, as a whole part."""
+
     _feeds_converter = False
     """The PLL was added as the SYSREF source of a converter."""
 

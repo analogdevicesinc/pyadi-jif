@@ -109,3 +109,74 @@ def test_a_pll_is_added_to_one_of_several_converters():
     system.add_pll_inline("external_clock", 1e9, system.converter[1])
     with pytest.raises(ValueError, match="are: AD9680, AD9144"):
         system.add_pll_inline("external_clock", 1e9, adijif.ad9680())
+
+
+def _with_pll(kind, part="ad9680", clock="hmc7044"):
+    """A solved system with a PLL for its converter."""
+    skip_solver("CPLEX")
+    system = adijif.system(part, clock, "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("zc706")
+    if kind == "inline":
+        system.add_pll_inline("external_clock", 1e9, system.converter)
+    else:
+        system.add_pll_sysref("adf4030", system.clock, system.converter)
+    return system
+
+
+@pytest.mark.parametrize(
+    "kind, pll", [("inline", "external_clock"), ("sysref", "adf4030")]
+)
+def test_a_pll_whose_converter_was_replaced_is_named(kind, pll):
+    # Used to end in "set_requested_clocks must be called before get_config"
+    system = _with_pll(kind)
+    system.solve()
+    for other in (adijif.ad9144(), adijif.ad9081(), [adijif.ad9144()]):
+        system.converter = other
+        with pytest.raises(
+            ValueError, match=f"{pll} was added for the converter AD9680"
+        ) as error:
+            system.solve()
+        assert "not a converter of this system" in str(error.value)
+
+
+@pytest.mark.parametrize("kind", ["inline", "sysref"])
+def test_a_converter_can_be_replaced_by_one_of_the_same_name(kind):
+    system = _with_pll(kind)
+    before = system.solve()
+    system.converter = adijif.ad9680()
+    after = system.solve()
+    names = {name for name in before if name.startswith("clock")}
+    assert names == {name for name in after if name.startswith("clock")}
+    assert len(names) == 2
+
+
+def test_a_sysref_pll_has_to_feed_every_link_of_the_new_part():
+    # Both parts name their links adc and dac, and the AD9371 has obs too
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9009", "ad9528", "xilinx", 122.88e6)
+    system.add_pll_sysref("adf4030", system.clock, system.converter)
+    system.converter = adijif.ad9371()
+    with pytest.raises(ValueError, match="converter ADRV9009, which"):
+        system._check_plls_have_their_converter()
+    system.converter = adijif.adrv9371()
+    system._check_plls_have_their_converter()
+
+
+def test_a_link_enabled_after_the_sysref_pll_keeps_the_converter():
+    # The links of an ADRV9042 are those that are enabled
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9042", "ad9528", "xilinx", 122.88e6)
+    part = system.converter
+    system.add_pll_sysref("adf4030", system.clock, part)
+    links = list(part._nested)
+    part.obs.enabled = True
+    assert part._nested != links
+    system._check_plls_have_their_converter()
+
+
+def test_a_sysref_pll_of_the_fpga_alone_needs_no_converter():
+    skip_solver("CPLEX")
+    system = adijif.system("ad9680", "hmc7044", "xilinx", 125e6)
+    system.add_pll_sysref("adf4030", system.clock, fpga=system.fpga)
+    system.converter = adijif.ad9144()
+    system._check_plls_have_their_converter()
