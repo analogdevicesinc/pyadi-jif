@@ -25,7 +25,12 @@ import numpy as np
 import adijif.solvers as solvers
 from adijif.clocks.clock import clock as clockc
 from adijif.converters.converter import converter as convc
-from adijif.optimization import Objective, apply_objectives, collect_objectives
+from adijif.optimization import (
+    Objective,
+    apply_objectives,
+    collect_objectives,
+    remove_objectives,
+)
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
 from adijif.sys.clocks_bundle import (
@@ -99,7 +104,8 @@ class system(SystemPLL, system_draw):
 
         Layered on top of the built-in objectives that components register
         during ``initialize``. Persists across re-solves of one solver
-        model.
+        model. It counts from the next solve on, also when the system is
+        initialized or was solved before.
 
         An objective registered before the model is built (a constant, a
         variable of your own) stays with the system and goes into every
@@ -116,6 +122,10 @@ class system(SystemPLL, system_draw):
             expr: Solver expression to optimize.
             sense: ``"min"`` or ``"max"``.
             tier: Lexicographic priority. Lower tier = higher priority.
+                A built-in objective with the same tier is summed with
+                yours; most have tier 1, see :meth:`list_objectives`. The
+                one for the highest SYSREF of an AD9528 comes after all of
+                yours, whatever their tiers.
             weight: Within-tier multiplier when summing.
             name: Optional debug identifier.
         """
@@ -125,6 +135,34 @@ class system(SystemPLL, system_draw):
         self._user_objectives.append(objective)
         if self._initialized:
             self._model_objectives.append(objective)
+
+    def _apply_objectives(self) -> None:
+        """Bring the objective in the solver model up to date.
+
+        A model has one objective, made of all that are registered. The
+        build writes the ones there are, and every solve calls this again
+        right before the engine runs: one that was added or disabled in
+        between replaces it. Without a change the model stays as it is,
+        and with it the solution of a system without objectives of a user.
+        """
+        wanted = [
+            (item.expr, (item.sense, item.last, item.tier, item.weight))
+            for item in collect_objectives(self)
+        ]
+        # Solver expressions make an equation of ==, so compare identities
+        if len(wanted) == len(self._applied_objectives) and all(
+            expr is old_expr and rest == old_rest
+            for (expr, rest), (old_expr, old_rest) in zip(
+                wanted, self._applied_objectives, strict=True
+            )
+        ):
+            return
+        remove_objectives(self.model, self.solver, self._objective_in_model)
+        self._applied_objectives, self._objective_in_model = [], None
+        self._objective_in_model = apply_objectives(
+            self.model, self.solver, collect_objectives(self)
+        )
+        self._applied_objectives = wanted
 
     def list_objectives(self) -> List[Objective]:
         """Return all currently-registered objectives across components.
@@ -250,6 +288,7 @@ class system(SystemPLL, system_draw):
                 that is discarded and is dropped all the same.
         """
         self.model = self._new_solver_model()
+        self._applied_objectives, self._objective_in_model = [], None
         components = [self.clock, self.fpga]
         components.extend(
             self.converter
@@ -381,6 +420,10 @@ class system(SystemPLL, system_draw):
         self._user_objectives: List[Objective] = []
         # The ones of _user_objectives that belong to the current model
         self._model_objectives: List[Objective] = []
+        # Expression and settings of every objective in the current model,
+        # and the one objective the solver has of them
+        self._applied_objectives: List[Tuple[Any, tuple]] = []
+        self._objective_in_model: Any = None
         self._clock_constraints: List[ClockConstraint] = []
         self._clock_solution_names: Dict[str, str] = {}
         self.solution_checks: List[SolutionCheck] = list(DEFAULT_CHECKS)
@@ -560,10 +603,13 @@ class system(SystemPLL, system_draw):
 
     def _solve_gekko(self) -> None:
         """Call gekko solver API."""
+        self._apply_objectives()
         # Set up solver
         self.model.solver_options = self.solver_options
         self.model.options.SOLVER = 1  # APOPT solver
         folder = self.model._path
+        # The solve before removed it, and GEKKO only makes it once
+        os.makedirs(folder, exist_ok=True)
         # self.model.options.SOLVER = 3  # 1 APOPT, 2 BPOPT, 3 IPOPT
         # self.model.options.IMODE = 5   # simultaneous estimation
         try:
@@ -578,6 +624,7 @@ class system(SystemPLL, system_draw):
 
     def _solve_cplex(self) -> None:
         """Call CPLEX solver API."""
+        self._apply_objectives()
         # Set up solver
         ll = "Normal" if self.Debug_Solver else "Quiet"
         wl = 0  # WarningLevel 0-off 3-all warnings
@@ -1442,7 +1489,7 @@ class system(SystemPLL, system_draw):
             # if self.plls_sysref:
             #     self._plls_sysref[0]._clk_names = sys_ref_names
 
-            apply_objectives(self.model, self.solver, collect_objectives(self))
+            self._apply_objectives()
 
         clocks = ClocksBundle(
             config, owner=self, solution_names=self._clock_solution_names

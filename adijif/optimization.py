@@ -1,9 +1,11 @@
 """Cohesive lexicographic optimization framework for JIF components.
 
 Components register objectives with tier and sense metadata via
-``core._add_objective``. ``system.initialize`` then walks every component,
-collects the objectives, groups them by tier, and applies the result as a
-single lexicographic objective on the shared solver model.
+``core._add_objective``. The system then walks every component, collects the
+objectives, groups them by tier, and applies the result as a single
+lexicographic objective on the shared solver model. ``system.initialize``
+does so for the ones there are, and every solve again when one was added or
+disabled since, right before the solver runs.
 
 Tiers are integers; lower tier numbers have higher priority. Within a tier,
 objectives are weighted, then summed under a uniform sense — when every
@@ -19,7 +21,7 @@ gekko raise ``NotImplementedError``.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 if TYPE_CHECKING:
     from adijif.system import system
@@ -45,6 +47,10 @@ class Objective:
             e.g. ``"hmc7044.r2_min"``.
         component: Set by the system collector to the originating
             component's class name; users do not set this directly.
+        last: Comes after every objective without this mark, whatever the
+            tiers of those are. Among the marked ones the tier counts. For a
+            built-in preference that is to decide only what all others
+            leave open.
     """
 
     expr: Any
@@ -53,6 +59,7 @@ class Objective:
     weight: float = 1.0
     name: Optional[str] = None
     component: Optional[str] = None
+    last: bool = False
 
     def __post_init__(self) -> None:
         """Validate ``sense`` after dataclass field assignment."""
@@ -108,13 +115,14 @@ def collect_objectives(sys_obj: "system") -> List[Objective]:
 
 def apply_objectives(
     model: Any, solver: str, objectives: List[Objective]
-) -> None:
+) -> Any:  # noqa: ANN401
     """Apply collected objectives to the solver model as a lex objective.
 
     Groups objectives by ``tier``; within each tier, sums ``weight * expr``
     (with ``expr`` negated for ``sense="max"``). The per-tier sums are then
     passed in tier order (lowest tier first = highest priority) to the
-    solver's lexicographic minimization.
+    solver's lexicographic minimization. Those marked ``last`` follow behind
+    the highest tier of all others.
 
     Args:
         model: The shared solver model (CpoModel or GEKKO instance).
@@ -122,23 +130,28 @@ def apply_objectives(
         objectives: List of Objective instances to apply. Empty list is a
             no-op.
 
+    Returns:
+        Any: What was written to the model, for :func:`remove_objectives`.
+        None for an empty list.
+
     Raises:
         NotImplementedError: solver is ``"gekko"`` and objectives span more
             than one tier (gekko has no native lexicographic optimization).
         Exception: Unknown solver name.
     """
     if not objectives:
-        return
+        return None
 
     # Group by tier. Track the dominant sense per tier so we can pass tiers
     # whose objectives all agree on direction directly to the solver's
     # native maximize/minimize APIs (round-tripping through negation can
     # perturb CPLEX's fractional-approximation search). Mixed-sense tiers
     # are normalized to "min" via negation of the max-sense terms.
-    by_tier: dict = {}
+    by_tier: Dict[Tuple[bool, int], list] = {}
     for obj in objectives:
         scaled = obj.weight * obj.expr if obj.weight != 1.0 else obj.expr
-        by_tier.setdefault(obj.tier, []).append((scaled, obj.sense))
+        key = (obj.last, obj.tier)
+        by_tier.setdefault(key, []).append((scaled, obj.sense))
 
     tiers = sorted(by_tier.keys())
     tier_sums = []
@@ -182,11 +195,30 @@ def apply_objectives(
             raise NotImplementedError(
                 "Lexicographic optimization with multiple tiers requires "
                 "solver='CPLEX'. The gekko backend supports a single "
-                f"objective tier only (got tiers={tiers})."
+                "objective tier only "
+                f"(got tiers={[tier for _, tier in tiers]})."
             )
         expr = (
             tier_sums[0] if tier_dominant_sense[0] == "min" else -tier_sums[0]
         )
         model.Obj(expr)
+        return model._objectives[-1]
     else:
         raise Exception(f"Unknown solver {solver}")
+    return model.get_objective()
+
+
+def remove_objectives(model: Any, solver: str, applied: Any) -> None:  # noqa: ANN401
+    """Take back what :func:`apply_objectives` wrote to a model.
+
+    Args:
+        model: The solver model.
+        solver: ``"CPLEX"`` or ``"gekko"``.
+        applied: The value :func:`apply_objectives` returned.
+    """
+    if applied is None:
+        return
+    if solver == "gekko":
+        model._objectives.remove(applied)
+    else:
+        model.remove(applied)

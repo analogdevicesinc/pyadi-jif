@@ -104,6 +104,7 @@ class core:
         tier: int = 0,
         weight: float = 1.0,
         name: Optional[str] = None,
+        last: bool = False,
     ) -> None:
         """Register an optimization objective for this component.
 
@@ -119,6 +120,8 @@ class core:
             tier: Lexicographic priority. Lower tier = higher priority.
             weight: Within-tier multiplier when summing.
             name: Optional identifier for debugging.
+            last: Comes after every objective without this mark, whatever
+                its tier.
         """
         if name and name in self._disabled_objectives:
             return
@@ -134,6 +137,7 @@ class core:
                         tier=tier,
                         weight=weight,
                         name=item_name,
+                        last=last,
                     )
                 )
         else:
@@ -144,6 +148,7 @@ class core:
                     tier=tier,
                     weight=weight,
                     name=name,
+                    last=last,
                 )
             )
 
@@ -158,7 +163,8 @@ class core:
         Components register their default objectives with stable names
         (e.g. ``"hmc7044.r2_min"``); calling this method causes future
         ``_add_objective`` calls with that name to be ignored. Already-
-        registered objectives are also removed.
+        registered objectives are also removed, and an initialized system
+        solves without them.
 
         Args:
             name: The ``name`` field of the Objective to suppress.

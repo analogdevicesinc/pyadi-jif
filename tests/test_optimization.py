@@ -356,3 +356,170 @@ def test_list_expr_creates_one_objective_per_item():
         "fake.batch[1]",
         "fake.batch[2]",
     ]
+
+
+# -- objectives added to an initialized system ----------------------------
+#
+# The objective of the model was made once, at the end of initialize(). One
+# added after it, the way the documentation shows, was listed and never
+# reached the solver.
+
+
+def _ad9528(**clock_settings):
+    """AD9680 at 1 GSPS: LMFC 31.25 MHz, SYSREF is LMFC / n, n up to 1024."""
+    sys = adijif.system("ad9680", "ad9528", "xilinx", 125e6, solver="CPLEX")
+    sys.fpga.setup_by_dev_kit_name("zc706")
+    sys.converter.sample_clock = 1e9
+    for name, value in clock_settings.items():
+        setattr(sys.clock, name, value)
+    return sys
+
+
+def _sysref(config):
+    return config["clock"]["output_clocks"]["AD9680_sysref"]["rate"]
+
+
+HIGHEST, LOWEST = 31.25e6, 31.25e6 / 1024
+
+
+@pytest.mark.parametrize("call", ["do_solve", "solve"])
+def test_an_objective_added_after_initialize_reaches_the_solver(call):
+    skip_solver("CPLEX")
+    found = {}
+    for sense in ("min", "max"):
+        sys = _ad9528()
+        clocks = sys.initialize()
+        sys.add_objective(clocks["AD9680_sysref"], sense=sense, tier=0)
+        found[sense] = _sysref(getattr(sys, call)())
+        # Again on the same model
+        assert _sysref(sys.do_solve()) == found[sense]
+    assert found == {"min": LOWEST, "max": HIGHEST}
+
+
+def test_an_objective_of_a_constrain_callback_reaches_the_solver():
+    skip_solver("CPLEX")
+    sys = _ad9528()
+
+    def prefer(clocks):
+        sys.add_objective(clocks["AD9680_sysref"], sense="min")
+
+    assert _sysref(sys.solve(constrain=prefer)) == LOWEST
+
+
+def test_an_objective_added_after_a_solve_counts_from_the_next_on():
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    first = sys.solve()
+    assert _sysref(first) == HIGHEST
+    model = sys.model
+    clocks = sys.initialize()
+    sys.add_objective(clocks["AD9680_sysref"], sense="min", tier=1)
+    assert _sysref(sys.do_solve()) == LOWEST
+    # One ahead of it, on the same model once more
+    sys.add_objective(clocks["AD9680_sysref"], sense="max", tier=0)
+    assert _sysref(sys.do_solve()) == HIGHEST
+    assert sys.model is model
+
+
+@pytest.mark.parametrize("chip", ["hmc7044", "ad9523_1"])
+def test_min_and_max_of_one_clock_on_the_other_clock_chips(chip):
+    skip_solver("CPLEX")
+    found = {}
+    for sense in ("min", "max"):
+        sys = adijif.system("ad9680", chip, "xilinx", 125e6, solver="CPLEX")
+        sys.fpga.setup_by_dev_kit_name("zc706")
+        sys.converter.sample_clock = 5e8
+        clocks = sys.initialize()
+        sys.add_objective(clocks["AD9680_sysref"], sense=sense, tier=0)
+        found[sense] = _sysref(sys.do_solve())
+    assert found["min"] < found["max"]
+
+
+@pytest.mark.parametrize("tier", [0, 99, 100, 101, 10**6])
+def test_the_highest_sysref_comes_after_an_objective_of_any_tier(tier):
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    clocks = sys.initialize()
+    sys.add_objective(clocks["AD9680_sysref"], sense="min", tier=tier)
+    assert _sysref(sys.do_solve()) == LOWEST
+
+
+def test_what_another_objective_leaves_open_is_still_the_highest_sysref():
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    sys.initialize()
+    sys.add_objective(sys.clock.config["n2"], sense="max", tier=500)
+    assert _sysref(sys.do_solve()) == HIGHEST
+
+
+def test_an_objective_disabled_after_initialize_is_out_of_the_model():
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    clocks = sys.initialize()
+    text = sys.model.get_cpo_string()
+    sys.clock.disable_objective("ad9528.sysref_max")
+    clocks.constrain("AD9680_sysref", max=20e6)
+    assert _sysref(sys.do_solve()) <= 20e6
+    assert "Lex" in text and "Lex" not in sys.model.get_cpo_string()
+
+
+def test_a_model_without_new_objectives_is_left_alone():
+    # The order of a model decides between solutions of equal worth
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    clocks = sys.initialize()
+    clocks.constrain("AD9680_fpga_ref_clk", range=(100e6, 300e6))
+    before = [id(expr) for expr, _ in sys.model.get_all_expressions()]
+    first = sys.do_solve()
+    assert sys.do_solve() == first
+    after = [id(expr) for expr, _ in sys.model.get_all_expressions()]
+    assert after == before
+
+
+def test_an_objective_on_a_clock_with_a_given_rate():
+    # A number: nothing to choose, and no error either
+    skip_solver("CPLEX")
+    sys = adijif.system("ad9680", "fixed_clock", "xilinx", None)
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+    sys.converter.sample_clock = 1e9
+    sys.converter.set_quick_configuration_mode("136")
+    sys.clock.rates = {
+        "AD9680_ref_clk": 1e9,
+        "AD9680_sysref": 7.8125e6,
+        "zcu102_AD9680_ref_clk": 250e6,
+        "zcu102_AD9680_device_clk": 250e6,
+    }
+    clocks = sys.initialize()
+    sys.add_objective(clocks["AD9680_sysref"], sense="max")
+    assert _sysref(sys.do_solve()) == 7.8125e6
+
+
+def test_gekko_takes_an_objective_after_a_solve():
+    # The FPGA models have no GEKKO form, so the system has a model of its
+    # own here: x between 1 and 4
+    skip_solver("gekko")
+    sys = adijif.system("ad9680", "hmc7044", "xilinx", 125e6, solver="gekko")
+    x = sys.model.Var(value=2, lb=1, ub=4)
+    sys._initialized = True
+    sys.add_objective(x, sense="min")
+    sys._solve_gekko()
+    assert x.value[0] == pytest.approx(1)
+    sys._solve_gekko()
+    assert x.value[0] == pytest.approx(1)
+    sys.add_objective(x, sense="max", weight=3.0)
+    sys._solve_gekko()
+    assert x.value[0] == pytest.approx(4)
+    assert len(sys.model._objectives) == 1
+
+
+def test_gekko_refuses_a_second_tier_in_words():
+    skip_solver("gekko")
+    sys = adijif.system("ad9680", "hmc7044", "xilinx", 125e6, solver="gekko")
+    x = sys.model.Var(value=2, lb=1, ub=4)
+    sys._initialized = True
+    sys.add_objective(x, sense="min")
+    sys._solve_gekko()
+    sys.add_objective(x, sense="max", tier=1)
+    for _ in range(2):
+        with pytest.raises(NotImplementedError, match=r"tiers=\[0, 1\]"):
+            sys._solve_gekko()

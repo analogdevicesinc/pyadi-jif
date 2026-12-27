@@ -97,8 +97,9 @@ class ad9528(ad9528_bf):
     """Outputs of the current model that carry SYSREF of the generator."""
 
     _sysref_tier = 100
-    """Tier of the objective for the SYSREF generator. It only decides what
-    every other objective, those of a user included, leaves open."""
+    """Tier of the objective for the SYSREF generator. It is marked to come
+    last, so it only decides what every other objective, those of a user
+    included, leaves open. That holds for tiers above this one as well."""
 
     _generator_in_use = False
     """The current model ties the K divider to something."""
@@ -591,6 +592,7 @@ class ad9528(ad9528_bf):
             sense="min",
             tier=self._sysref_tier,
             name="ad9528.sysref_max",
+            last=True,
         )
 
     def _sysref_of_the_generator(self) -> Any:

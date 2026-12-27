@@ -254,6 +254,10 @@ The `user.vco_min` objective sits at tier 0, ahead of every built-in
 (which start at tier 1). Compare the resulting `vco` field against
 Step 1—it should be lower or equal.
 
+An objective counts from the next solve on. You can add one after a solve as
+well and call `sys.do_solve()` again: the model stays, and the solver gets all
+objectives that are registered then.
+
 The expression is made of variables of the model that `sys.initialize()`
 built, so the objective lasts as long as that model; see "What happens to
 a constraint after it is added" in Step 2.
@@ -340,7 +344,7 @@ The solver is now free to pick any valid R2.
 
 The objective of the AD9528 for the highest SYSREF its generator can make is
 `ad9528.sysref_max`. It comes after every other objective, so your own always
-go first. GEKKO models don't have it.
+go first, whatever tier you give them. GEKKO models don't have it.
 
 ## Step 7: Combine constraints with multi-tier objectives
 
