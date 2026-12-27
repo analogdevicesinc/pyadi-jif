@@ -27,6 +27,8 @@ of several chips on one link, and lacks two of the carriers. The blockers
 of a preset say what it waits for.
 """
 
+import dataclasses
+
 from adijif.boards.registry import register
 from adijif.boards.types import (
     BoardSpec,
@@ -305,6 +307,57 @@ register(
     )
 )
 
+
+def _on_module(lines: str) -> tuple[Variant, ...]:
+    """The three variants of the module: alone, and as one of several.
+
+    The device trees differ in where SYSREF starts and in the clock chip
+    for the outside, not in the links or their clocks.
+
+    Args:
+        lines: HDL file and lines that connect the device clocks.
+
+    Returns:
+        tuple[Variant, ...]: The variants.
+    """
+    default = _on_hmc7044("default", lines)
+    return (
+        default,
+        *(
+            dataclasses.replace(default, name=name, same_as="default")
+            for name in ("multisom_primary", "multisom_secondary")
+        ),
+    )
+
+
+# Clock chips of the ADRV2CRR-FMC carrier. The first feeds the chips of the
+# module and of FMCOMMS8 with 30.72 MHz and passes SYSREF requests on.
+_CARRIER_CLOCKS = (
+    ClockNode(
+        "hmc7044_car",
+        "hmc7044",
+        vcxo_hz=_VCXO,
+        attrs={"vco_min": _PLL2, "vco_max": _PLL2, "vcxo_doubler": 2},
+        outputs={
+            "CAR_REFCLK_OUT0": 30.72e6,
+            "CAR_REFCLK_OUT2": 30.72e6,
+            "CAR_SYNC_OUT1": 3.84e6,
+            "CAR_SYNC_OUT2": 3.84e6,
+            "CAR_REFCLK_OUT3": 30.72e6,
+            "CAR_REFCLK_OUT4": 30.72e6,
+            "CAR_REFCLK_QSFP": 30.72e6,
+            "CAR_REFCLK_SFP": 122.88e6,
+        },
+    ),
+    # Only named: the rates of its SYSREF outputs depend on the device tree,
+    # and the secondary trees switch the chip off
+    ClockNode("hmc7044_ext", "hmc7044", vcxo_hz=_VCXO),
+    # Makes 30.72 MHz from its crystal or a reference from outside
+    ClockNode("ad9545", "ad9545", vcxo_hz=49_152_000),
+)
+
+_MODULE_BD = "projects/adrv9009zu11eg/common/adrv9009zu11eg_bd.tcl"
+
 register(
     BoardSpec(
         name="adrv9009zu11eg",
@@ -312,8 +365,9 @@ register(
         aliases=("adrv9009-zu11eg", "adrv9009zu11eg_adrv2crr"),
         hdl_project="adrv9009zu11eg",
         converters=(ConverterSlot("trx", "adrv9009", instances=2),),
-        clock=ClockNode("hmc7044_som", "hmc7044"),
-        notes="carrier HMC7044, external HMC7044 and AD9545 not entered",
+        clock=ClockNode("hmc7044_som", "hmc7044", vcxo_hz=_VCXO),
+        upstream=_CARRIER_CLOCKS,
+        carriers={"adrv2crr_fmc": _on_module(f"{_MODULE_BD}:552,565,605")},
     )
 )
 
@@ -324,7 +378,14 @@ register(
         aliases=("adrv9009zu11eg+fmcomms8",),
         hdl_project="adrv9009zu11eg",
         converters=(ConverterSlot("trx", "adrv9009", instances=4),),
-        clock=ClockNode("hmc7044_som", "hmc7044"),
-        notes="carrier, external and FMCOMMS8 HMC7044 and AD9545 not entered",
+        clock=ClockNode("hmc7044_som", "hmc7044", vcxo_hz=_VCXO),
+        upstream=(
+            ClockNode(
+                "hmc7044_fmc", "hmc7044", vcxo_hz=_VCXO, mirrors_clock=True
+            ),
+            *_CARRIER_CLOCKS,
+        ),
+        carriers={"adrv2crr_fmc": _on_module(f"{_MODULE_BD}:403,416,484")},
+        notes="the device clocks of all four chips come from the module",
     )
 )

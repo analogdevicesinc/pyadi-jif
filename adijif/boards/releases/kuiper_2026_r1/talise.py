@@ -1258,6 +1258,189 @@ def _fmcomms8_a10soc() -> Reference:
     )
 
 
+# --- ADRV9009-ZU11EG
+
+_MODULE_BD = "projects/adrv9009zu11eg/common/adrv9009zu11eg_bd.tcl"
+
+_MODULE_CHANNELS = (
+    _Out("DEV_REFCLK_A", 0, _DEVICE, 12, 952),
+    _Out("DEV_SYSREF_A", 1, _SYSREF, 3840, 959, 768),
+    _Out("DEV_REFCLK_B", 2, _DEVICE, 12, 968),
+    _Out("DEV_SYSREF_B", 3, _SYSREF, 3840, 975, 768),
+    _Out("JESD_REFCLK_TX_OBS_AB", 4, _TX_OBS_REF, 12, 984),
+    _Out("JESD_REFCLK_RX_AB", 5, _RX_REF, 12, 990),
+    _Out("CORE_CLK_TX_OBS_AB", 6, _TX_OBS_CORE, 24, 996, 24),
+    _Out("CORE_CLK_RX_AB", 7, _RX_CORE, 12, 1002, 12),
+    _Out("FPGA_SYSREF_TX_OBS_AB", 8, _TX_OBS_SYSREF, 3840, 1008, 768),
+    _Out("FPGA_SYSREF_RX_AB", 9, _RX_SYSREF, 3840, 1016, 768),
+)
+
+_CARRIER_CHANNELS = (
+    _Out("CAR_REFCLK_OUT0", 0, (), 96, 501),
+    _Out("CAR_REFCLK_OUT2", 2, (), 96, 508),
+    _Out("CAR_SYNC_OUT1", 5, (), 3840, 515, 768),
+    _Out("CAR_SYNC_OUT2", 6, (), 3840, 525, 768),
+    _Out("CAR_REFCLK_OUT3", 8, (), 96, 535),
+    _Out("CAR_REFCLK_OUT4", 9, (), 96, 542),
+    _Out("CAR_REFCLK_QSFP", 10, (), 96, 549),
+    _Out("CAR_REFCLK_SFP", 11, (), 24, 556),
+)
+
+# Channels of the HMC7044 of FMCOMMS8 the tree of the module has a node for.
+# The device clocks and the SYSREF of the FPGA come from the module.
+_PLUGGED_CHANNELS = (
+    _Out("DEV_REFCLK_C", 0, _DEVICE, 12, 873),
+    _Out("DEV_SYSREF_C", 1, _SYSREF, 3840, 880, 768),
+    _Out("DEV_REFCLK_D", 2, _DEVICE, 12, 890),
+    _Out("DEV_SYSREF_D", 3, _SYSREF, 3840, 897, 768),
+    _Out("JESD_REFCLK_TX_OBS_CD", 4, _TX_OBS_REF, 12, 907),
+    _Out("JESD_REFCLK_RX_CD", 5, _RX_REF, 12, 913),
+)
+
+
+def _outside_channels(runtime: int) -> tuple[_Out, ...]:
+    """Channels of the HMC7044 that clocks other modules.
+
+    Args:
+        runtime: Divider of the SYSREF channels once the links run, or 0
+            when the chip takes no part in the JESD204 framework.
+
+    Returns:
+        tuple[_Out, ...]: The channels.
+    """
+    return (
+        _Out("EXT_SYNC_OUT1", 4, (), 3840, 654, runtime),
+        _Out("EXT_REFCLK_OUT0", 5, (), 96, 664),
+        _Out("EXT_SYNC_OUT2", 6, (), 3840, 671, runtime),
+        _Out("EXT_REFCLK_OUT2", 12, (), 96, 681),
+    )
+
+
+def _module(variant: str, chips: int, evidence: tuple[str, ...]) -> Reference:
+    """Reference of the module, alone or with FMCOMMS8.
+
+    Args:
+        variant: ``"default"``, ``"multisom_primary"`` or
+            ``"multisom_secondary"``. It says what the HMC7044 for the
+            outside does: nothing with the links, start SYSREF, or be off.
+        chips: Number of transceivers, 2 or 4.
+        evidence: Files and lines particular to the entry.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    plugged = chips == 4
+    name = "adrv2crr_fmcomms8" if plugged else "adrv2crr_fmc"
+    project = f"projects/adrv9009zu11eg/{name}/system_project.tcl"
+    top = f"projects/adrv9009zu11eg/{name}/system_top.v"
+    # The tree with FMCOMMS8 states N = 16 and CS = 0 anew
+    tx = _Node(_MODULE, 1310, 2, 14, 2)
+    if plugged:
+        tx = _Node(_MODULE, 1310, 2)
+    fpga, samples = _project_links(project, chips)
+    links, conflicts = _multi(
+        _Tree(_MODULE, 211, 231, 251, 281, 315, 346),
+        {
+            "rx": _Node(_MODULE, 1245, 4),
+            "orx": _Node(_MODULE, 1278, 4),
+            "tx": tx,
+        },
+        {
+            "rx": _core_select(_MODULE, 1228, "XCVR_CPLL"),
+            "orx": _core_select(_MODULE, 1261, "XCVR_CPLL"),
+            "tx": _core_select(_MODULE, 1294, "XCVR_QPLL"),
+        },
+        fpga,
+        {},
+        samples,
+    )
+    upstream = {"hmc7044_car": _hmc7044_values(_CARRIER, 474, 476)}
+    found = [
+        _hmc7044_outputs(_MODULE, 928, _MODULE_CHANNELS),
+        _hmc7044_outputs(_CARRIER, 476, _CARRIER_CHANNELS, "hmc7044_car"),
+    ]
+    if plugged:
+        upstream["hmc7044_fmc"] = _hmc7044_values(_PLUGGED, 845, 847)
+        found.append(
+            _hmc7044_outputs(_PLUGGED, 847, _PLUGGED_CHANNELS, "hmc7044_fmc")
+        )
+    if variant != "multisom_secondary":
+        upstream["hmc7044_ext"] = _hmc7044_values(_CARRIER, 626, 628)
+        outside = _outside_channels(768 if variant == "multisom_primary" else 0)
+        found.append(_hmc7044_outputs(_CARRIER, 628, outside, "hmc7044_ext"))
+    upstream["ad9545"] = {
+        "vcxo": Val(49_152_000.0, "dt", cite=f"{_CARRIER}:342")
+    }
+    q0a = RefOut(
+        "AD9545_Q0A",
+        0,
+        (),
+        Val(30.72e6, "dt", cite=f"{_CARRIER}:351-352"),
+        chip="ad9545",
+    )
+    outputs = (*(out for outs, _ in found for out in outs), q0a)
+    second = "562-569,582-588,602-611,645-648,679-682,710-715"
+    return Reference(
+        links=links,
+        clock=_hmc7044_values(_MODULE, 926, 928),
+        upstream=upstream,
+        outputs=outputs,
+        board_only=tuple(
+            out.label
+            for out in outputs
+            if all(role.endswith(".fpga-sysref") for role in out.roles)
+        ),
+        conflicts=(
+            *conflicts,
+            *(item for _, items in found for item in items),
+        ),
+        evidence=(
+            *evidence,
+            f"{_BOARD}-jesd204-fsm.dts:57,65,73 the device clocks of the link"
+            " cores; :101-125 the HMC7044 of the module and of the carrier"
+            " take part in the JESD204 framework",
+            f"{_BOARD}.dts:31-34 channel 2 of the carrier is the reference of"
+            " the module",
+            f"{_MODULE}:{second} the second transceiver has the same framing"
+            " and rates",
+            f"{_MODULE_BD}:259,293,331 only the TX instance has access to the"
+            " QPLL; :375-384 the references of the PLLs;"
+            f" :{'403,416,484' if plugged else '552,565,605'} the device"
+            " clocks",
+            f"{top}:{'767,768,786' if plugged else '514,515,533'} RX takes the"
+            " SYSREF of channel 9, ORX and TX that of channel 8",
+            f"{_CARRIER}:334-352 the AD9545 makes 30.72 MHz. No device tree"
+            " node takes it",
+            *_HMC7044_EVIDENCE,
+        ),
+    )
+
+
+_ALONE = (f"{_BOARD}-jesd204-fsm.dts:82,90,98 the transceiver references",)
+_PLUGGED_EVIDENCE = (
+    f"{_PLUGGED}:44-46 the transmit link core, with N = 16, CS = 0 and the 16"
+    " converters of all chips",
+    f"{_PLUGGED}:121-127,141-147,161-170,191-194,225-228,256-261 and"
+    " :491-497,511-517,531-540,561-564,595-598,626-631 the two transceivers"
+    " of FMCOMMS8 have the same framing and rates as those of the module",
+    f"{_PLUGGED}:831 channel 9 of the carrier is the reference of the HMC7044"
+    " of FMCOMMS8",
+    f"{_BOARD}-sync-fmcomms8-jesd204-fsm.dts:78,86,94 the device clocks of"
+    " all four transceivers come from the module; :103,111,119 half of the"
+    " transceivers of the FPGA take their reference from FMCOMMS8;"
+    " :122-164 all three HMC7044 take part in the JESD204 framework",
+    "projects/adrv9009zu11eg/adrv2crr_fmcomms8/system_bd.tcl:61-70 the"
+    " references of the PLLs of lanes 8 to 15",
+)
+
+# What the three trees of a board do with the HMC7044 for the outside
+_NO_PART = (
+    f"{_CARRIER}:610-684 the tree does not add the HMC7044 for the outside to"
+    " the JESD204 framework, so its SYSREF channels keep the divider of the"
+    " tree",
+)
+
+
 # --- Entries
 
 _GAPS: dict[str, str] = {
@@ -1351,7 +1534,14 @@ def _module_entry(
         boot_dir,
         "adrv9009zu11eg" if chips == 2 else "adrv9009zu11eg_fmcomms8",
         variant,
+        "reference-is-not-the-link-clock",
+        "filters-not-in-the-solution",
         kuiper_carrier="adrv9009zu11eg_adrv2crr",
+        reference=_module(
+            variant,
+            chips,
+            (*evidence, *(_ALONE if chips == 2 else _PLUGGED_EVIDENCE)),
+        ),
     )
 
 
@@ -1445,7 +1635,7 @@ ENTRIES = (
         kuiper_carrier="socdk",
         reference=_fmcomms8_a10soc(),
     ),
-    _module_entry("adrv9009zu11eg_adrv2crr", _BOOT, "default", 2),
+    _module_entry("adrv9009zu11eg_adrv2crr", _BOOT, "default", 2, *_NO_PART),
     _module_entry(
         "multisom-primary",
         f"{_BOOT}/{_BOOT}-sync-multisom-primary",
@@ -1460,7 +1650,9 @@ ENTRIES = (
         2,
         f"{_BOARD}-sync-jesd204-fsm-multisom-secondary.dts{_SECONDARY}",
     ),
-    _module_entry("fmcomms8", f"{_BOOT}-sync-fmcomms8", "default", 4),
+    _module_entry(
+        "fmcomms8", f"{_BOOT}-sync-fmcomms8", "default", 4, *_NO_PART
+    ),
     _module_entry(
         "fmcomms8_multisom_primary",
         f"{_BOOT}-sync-fmcomms8/{_BOOT}-sync-fmcomms8-multisom-primary",
