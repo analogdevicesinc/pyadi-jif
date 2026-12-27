@@ -122,6 +122,6 @@ When calling `sys.solve()`, the returned dictionary contains configurations for 
 
 For standalone components, `get_config()` returns a dictionary specific to that device:
 
--   **Clock Chips**: Typically includes dividers like `r`, `n`, `m`, and a list of `out_dividers`. It also includes an `output_clocks` dictionary mapping names to rates and dividers.
+-   **Clock Chips**: Typically includes dividers like `r`, `n`, `m`, and a list of `out_dividers`. It also includes an `output_clocks` dictionary mapping names to rates and dividers. An output that has no channel divider, such as [SYSREF of the AD9528](#clock-chip-ad9528-sysref), has `None` as its divider.
 -   **Converters**: Includes the `clocking_option` and datapath settings like `decimation` or `interpolation`.
 -   **FPGAs**: Includes the PLL type (for example, `cpll`, `qpll`), internal dividers (`m`, `n`, `d`), and the resulting `vco` frequency.

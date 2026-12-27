@@ -41,10 +41,11 @@ transmitter, ``adrv9009_rx`` and ``adrv9009_tx`` in place of the ADRV9008,
 ``adrv9009_rx`` in place of the observation receiver, and zcu102 in place of
 the carrier of the module. With the output clock select of the transceiver
 left open and the filters left out, these solve to the clocks, rates and
-framing below, the other HMC7044 of the module included. The observation link of the zc706 trees is
-the exception: the receive model refuses its lane rate. Nothing stands in
-for the Arria 10, so a solve has not shown what its model has to do. When
-the model changes, test the reasons again and remove what no longer holds.
+framing below, the other HMC7044 of the module included. The observation
+link of the zc706 trees is the exception: the receive model refuses its lane
+rate. Nothing stands in for the Arria 10, so a solve has not shown what its
+model has to do. When the model changes, test the reasons again and remove
+what no longer holds.
 
 Kuiper calls the Arria 10 SoC development kit ``socdk`` and the
 ADRV2CRR-FMC carrier ``adrv9009zu11eg_adrv2crr``; adijif names them

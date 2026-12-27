@@ -56,8 +56,8 @@ _GAPS: dict[str, str] = {
         " clock chip, and adijif has no way to turn the SYSREF request of a"
         " link off"
     ),
-    # The rule "ad9528" of SysrefPolicy repeats what the driver does. An
-    # output is compared with it when it has a SYSREF role.
+    # An output with a SYSREF role is compared with the rate and the K the
+    # solver finds for the generator of the AD9528. These two have no role.
     "data-ad9083-sysref-not-compared": (
         "Nothing compares the four SYSREF values of this board, the rate and"
         " the K divider of DEV_SYSREF and of FMC_SYSREF. Its link is subclass"
