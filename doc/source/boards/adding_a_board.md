@@ -32,7 +32,7 @@ A `Variant` holds one `LinkSetup` per link, and the settings that the release us
 - **Pins**: `clock_attrs`, `pll_attrs` and `fpga_attrs`. They are fixed under `pin="reference"`. The values of a reference are compared and not fixed, except for clock rates. A clock tree that has to come out as shipped needs its dividers here.
 - **Shared outputs**: `shared` groups the clocks that one physical output drives.
 - **SYSREF**: `sysref` names the rule of the clock driver and its inputs. See [Reference values](#board-sysref-rules).
-- **Deviations**: a `Deviation` changes a rule of a model that the board doesn't follow, with the reason and the source. If the transceiver reference isn't the link clock, set `fpga.ref_clock_constraint` to `"Unconstrained"` this way. Without it the solve stops with an error that names the rule.
+- **Deviations**: a `Deviation` changes a rule of a model that the board doesn't follow, with the reason and the source. If the transceiver reference isn't the link clock, set `fpga.ref_clock_constraint` to `"Unconstrained"` this way. Without it the pinned solve fails, either with an error that names `ref_clock_constraint` or with `PinnedSolveFailed`, which lists the pins and not this rule. A solve with `pin="topology"` can still succeed, with another reference rate.
 
 Clocks are named by what they serve and not by their name in the model:
 
@@ -83,7 +83,7 @@ Set the status of the entry in the manifest to `ready` or `partial`. The status 
 
 In `tests/boards/families/<family>.py`, add a few solved values to `SPOT_CHECKS` under the boot directory. Read them from the release again. Values copied from the reference would repeat its mistakes. Functions whose names start with `check_` run as tests, for whatever is particular to your board.
 
-The shared tests cover the rest for every entry: framing and lane rate arithmetic, dividers, SYSREF, citations, and one pinned and one free solve.
+The shared tests cover the rest for every entry that has a reference: framing and lane rate arithmetic, dividers, SYSREF, citations, and one pinned and one free solve.
 
 ```bash
 pytest tests/boards

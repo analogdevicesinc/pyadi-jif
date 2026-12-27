@@ -59,8 +59,8 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
 | `reported` | Shown and not compared: a derived value, or one the models have nothing to compare with |
-| `differs` | Under `pin="topology"`, the solver chose another clock tree or transceiver setting |
-| `overridden` | An override replaced the setting behind the value |
+| `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
+| `overridden` | An override of `vcxo`, `<link>.sample_rate`, or `<link>.jesd` replaced the setting behind the value |
 | `waived` | The value is known to differ. The reference gives the reason |
 | `not_modelled` | The models have no such value. The reference lists it |
 

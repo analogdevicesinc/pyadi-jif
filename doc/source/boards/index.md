@@ -156,7 +156,7 @@ These are the keys. `<link>` is the name of a link of the preset, such as `rx`:
 | --- | --- |
 | `vcxo` | Rate into the clock chip in hertz |
 | `<link>.sample_rate` | Sample rate of the link in hertz |
-| `<link>.jesd` | Dictionary of JESD204 parameters, such as `{"K": 16}` |
+| `<link>.jesd` | Dictionary of JESD204 parameters, such as `{"N": 12}` |
 | `<link>.datapath.<attr>` | Decimation, interpolation, and other datapath settings |
 | `<link>.xcvr_pll` | Transceiver PLL, such as `"XCVR_CPLL"` |
 | `<link>.out_clk` | Output clock select of the transceiver. Give it for every link or for none |
