@@ -96,6 +96,10 @@ class ad9680(ad9680_draw, ad9680_bf):
     _decimation = 1
     _sysref_ratios = tuple(n * n for n in range(1, 11))
 
+    # What a new object starts with
+    _default_mode = str(0x88)
+    _default_sample_clock = 1e9
+
     quick_configuration_modes = {"jesd204b": quick_configuration_modes}
 
     # Input clock requirements
@@ -111,18 +115,18 @@ class ad9680(ad9680_draw, ad9680_bf):
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
-        """Initialize AD9680 class.
+        """Initialize the ADC with a default mode and sample clock.
 
-        Objects will default to mode 0x88 with 1e9 sample_clock.
+        An AD9680 has mode 0x88 with 1e9 sample_clock.
 
         Args:
             *args (Any): Pass through arguments
             **kwargs (Any): Pass through keyword arguments
         """
         # Set default mode
-        self.set_quick_configuration_mode(str(0x88))
+        self.set_quick_configuration_mode(self._default_mode)
         self.K = 32
-        self.sample_clock = 1e9
+        self.sample_clock = self._default_sample_clock
         super().__init__(*args, **kwargs)
         self._init_diagram()
 
@@ -174,12 +178,12 @@ class ad9680(ad9680_draw, ad9680_bf):
         Returns:
             List[str]: List of strings of clock names in order
         """
-        return ["AD9680_ref_clk", "AD9680_sysref"]
+        return [f"{self.name}_ref_clk", f"{self.name}_sysref"]
 
     def get_required_clocks(self) -> List:
         """Generate list required clocks.
 
-        For AD9680 this will contain [converter clock, sysref requirement SOS]
+        This will contain [converter clock, sysref requirement SOS]
 
         Returns:
             List: List of solver variables, equations, and constants
@@ -198,7 +202,9 @@ class ad9680(ad9680_draw, ad9680_bf):
                 divisors,
                 # Where GEKKO starts
                 default=min(10, divisors[-1]),
-                name=self._variable_name("AD9680_lmfc_divisor_sysref"),
+                name=self._variable_name(
+                    f"{type(self).name}_lmfc_divisor_sysref"
+                ),
             )
 
             self.config["lmfc_divisor_sysref_squared"] = self._add_intermediate(

@@ -2,6 +2,7 @@
 
 supported_parts = [
     "ad9680",
+    "ad9695",
     "ad9371_rx",
     "ad9371_obs",
     "ad9371_tx",

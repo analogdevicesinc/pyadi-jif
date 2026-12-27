@@ -417,6 +417,7 @@ def test_do_solve_refuses_the_old_model():
     "part",
     [
         "ad9680",
+        "ad9695",
         "ad9144",
         "ad9084_rx",
         "adrv9009_rx",
@@ -526,6 +527,7 @@ def test_a_system_without_sysref_is_drawn_without_it(
         "ad9084_rx",
         "ad9144",
         "ad9680",
+        "ad9695",
         "adrv9009_rx",
         "adrv9009_tx",
         "adrv9042_rx",

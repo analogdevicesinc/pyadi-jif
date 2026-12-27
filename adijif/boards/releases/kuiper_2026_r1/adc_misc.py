@@ -28,11 +28,11 @@ for the converter that adijif lacks, a model of the AD9680 with the framing
 of the board. When the model changes, test them again and remove what no
 longer holds.
 
-With a stand-in for what is missing, the clocks and links of ad9083_evb,
-ad9695_fmc and ad6676evb came out as their references state them. The
-200 MHz of ad6676evb have a solution only with the device clock taken from
-the transceivers, as the design says. The same was seen for the transmit
-link of fmcomms11, solved on its own with ``XCVR_REFCLK_DIV2``.
+With a stand-in for what is missing, the clocks and links of ad9083_evb and
+ad6676evb came out as their references state them. The 200 MHz of ad6676evb
+have a solution only with the device clock taken from the transceivers, as
+the design says. The same was seen for the transmit link of fmcomms11,
+solved on its own with ``XCVR_REFCLK_DIV2``.
 """
 
 from adijif.boards.releases.kuiper_2026_r1 import RELEASE
@@ -62,6 +62,7 @@ _AD6676 = "drivers/iio/adc/ad6676.c"
 _AD9467 = "drivers/iio/adc/ad9467.c"
 _AD9162 = "drivers/iio/frequency/ad9162.c"
 _JESD_RX = "drivers/iio/jesd204/axi_jesd204_rx.c"
+_XCVR = "drivers/iio/jesd204/xilinx_transceiver.c"
 
 _ARM = "arch/arm/boot/dts/xilinx"
 _ARM64 = "arch/arm64/boot/dts/xilinx"
@@ -313,6 +314,19 @@ _AD9695_ZCU102 = Reference(
                 xcvr_pll=("XCVR_QPLL", 104),
                 out_clk=("XCVR_REFCLK", 105),
             ),
+            fpga={
+                **{
+                    key: Val(
+                        value,
+                        "runtime",
+                        cite=f"{_XCVR}:535-564 (first hit for 325 MHz and 13"
+                        f" Gbps; {_AD9695_HDL}/common/ad9695_fmc_bd.tcl:"
+                        "75-77 states the same)",
+                    )
+                    for key, value in (("n", 40), ("m", 1), ("d", 1))
+                },
+                "vco": Val(13e9, "derived"),
+            },
             converter={
                 "converter_clock": Val(
                     1300e6, "dt", cite=f"{_AD9695_DTS}:38,139-140"

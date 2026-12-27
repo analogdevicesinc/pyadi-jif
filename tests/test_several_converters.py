@@ -101,6 +101,7 @@ def test_the_receiver_and_the_transmitter_of_one_part():
     "part, vcxo",
     [
         ("ad9680", 125e6),
+        ("ad9695", 125e6),
         ("ad9144", 125e6),
         ("ad9152", 125e6),
         ("ad9081_rx", 100e6),

@@ -35,6 +35,7 @@ from adijif.converters.ad9144 import ad9144
 from adijif.converters.ad9152 import ad9152
 from adijif.converters.ad9371 import ad9371, ad9371_obs, ad9371_rx, ad9371_tx
 from adijif.converters.ad9680 import ad9680
+from adijif.converters.ad9695 import ad9695
 from adijif.converters.adrv9009 import adrv9009, adrv9009_rx, adrv9009_tx
 from adijif.converters.adrv9042 import (
     adrv9042,
@@ -77,6 +78,7 @@ AD9088_TX = ad9088_tx
 AD9144 = ad9144
 AD9152 = ad9152
 AD9680 = ad9680
+AD9695 = ad9695
 AD9371 = ad9371
 AD9371_OBS = ad9371_obs
 AD9371_RX = ad9371_rx

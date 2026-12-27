@@ -8,6 +8,7 @@ import adijif as jif
     "conv",
     [
         "ad9680",
+        "ad9695",
         "adrv9009_rx",
         "adrv9009_tx",
         "ad9081_rx",

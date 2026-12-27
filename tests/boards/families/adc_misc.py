@@ -1,8 +1,9 @@
 """Test data of the adc_misc family against Kuiper 2026_R1.
 
-No entry of the family can be solved yet, so none has spot checks. The
-checks below state the key numbers of the four trees a second time, typed
-in from the decompiled trees.
+Only ad9695_fmc can be solved yet, so it alone has spot checks: values of
+the solved configuration under ``pin="reference"``. The checks below state the
+key numbers of the four trees a second time, typed in from the decompiled
+trees.
 """
 
 from adijif import boards
@@ -10,7 +11,41 @@ from adijif.boards import roles
 from adijif.boards.reference import gaps
 from adijif.boards.sysref_policy import evaluate, source_hz
 
-SPOT_CHECKS = {}
+SPOT_CHECKS = {
+    "zynqmp-zcu102-rev10-ad9695": {
+        # The three clocks of the tree, without a divider: no clock chip
+        "clock.output_clocks.AD9695_ref_clk.rate": 1.3e9,
+        "clock.output_clocks.AD9695_sysref.rate": 5078125,
+        "clock.output_clocks.zcu102_AD9695_ref_clk.rate": 325e6,
+        "clock.output_clocks.zcu102_AD9695_device_clk.rate": 325e6,
+        "converter_AD9695.clocking_option": "direct",
+        "converter_AD9695.decimation": 1,
+        "jesd_AD9695.sample_clock": 1.3e9,
+        "jesd_AD9695.converter_clock": 1.3e9,
+        # 1.3 GHz * 2 * 16 bits * 10 / 8 over 4 lanes
+        "jesd_AD9695.bit_clock": 13e9,
+        # 1.3 GHz / 32, eight times the SYSREF rate
+        "jesd_AD9695.multiframe_clock": 40.625e6,
+        "jesd_AD9695.M": 2,
+        "jesd_AD9695.L": 4,
+        "jesd_AD9695.F": 1,
+        "jesd_AD9695.S": 1,
+        "jesd_AD9695.HD": 1,
+        "jesd_AD9695.K": 32,
+        "jesd_AD9695.Np": 16,
+        "jesd_AD9695.CS": 0,
+        "fpga_AD9695.type": "qpll",
+        "fpga_AD9695.sys_clk_select": "XCVR_QPLL0",
+        "fpga_AD9695.out_clk_select": "XCVR_REFCLK",
+        # 325 MHz * 40 (ad9695_fmc_bd.tcl:75-77)
+        "fpga_AD9695.vco": 13e9,
+        "fpga_AD9695.n": 40,
+        "fpga_AD9695.m": 1,
+        "fpga_AD9695.d": 1,
+        "fpga_AD9695.clkout_rate": 2,
+        "fpga_AD9695.link_clock_source": "device_clock",
+    },
+}
 
 _AD9083 = "zynqmp-zcu102-rev10-ad9083-fmc-ebz"
 _AD9695 = "zynqmp-zcu102-rev10-ad9695"
@@ -40,8 +75,31 @@ def _framing(link):
     return tuple(link.jesd[key].value for key in keys)
 
 
-def check_the_adc_misc_entries_stay_blocked():
-    for boot_dir in (_AD9083, _AD9695, _AD6676, _FMCOMMS11):
+def check_ad9695_fmc_is_ready():
+    preset = boards.from_kuiper(_AD9695)
+    assert (preset.status, preset.blockers) == ("ready", ())
+    # Nothing is taken out of the comparison to get there
+    assert not preset.reference.waived
+    assert not preset.reference.not_modelled
+
+
+def check_ad9695_fmc_solves_with_only_the_topology():
+    # The clocks are those of the bench. The dividers of the transceiver are
+    # free, and any set of them that makes 13 GHz of the 325 MHz will do
+    solution = boards.solve_preset(boards.from_kuiper(_AD9695), pin="topology")
+    outputs = solution.config["clock"]["output_clocks"]
+    assert outputs["AD9695_sysref"]["rate"] == 5078125
+    found = solution.config["fpga_AD9695"]
+    assert found["type"] == "qpll"
+    assert 325e6 * found["n"] / found["m"] == found["vco"] == 13e9
+    differs = {
+        row.path for row in solution.report.rows if row.verdict == "differs"
+    }
+    assert differs <= {"rx.fpga.n", "rx.fpga.m"}
+
+
+def check_the_other_adc_misc_entries_stay_blocked():
+    for boot_dir in (_AD9083, _AD6676, _FMCOMMS11):
         preset = boards.from_kuiper(boot_dir)
         assert preset.status == "blocked"
         # Nothing is excused: what is missing is a blocker

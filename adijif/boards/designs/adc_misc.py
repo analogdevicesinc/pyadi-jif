@@ -2,8 +2,8 @@
 
 AD9083, AD9695, AD6676 and AD-FMCOMMS11-EBZ.
 
-All variants are ``blocked``: adijif has none of the converters yet. The
-blockers of a preset say what else is missing.
+The variants of all but ad9695_fmc are ``blocked``: adijif has none of their
+converters yet. The blockers of a preset say what else is missing.
 
 Three of the boards have no clock chip that Linux configures:
 
@@ -132,11 +132,16 @@ _AD9695 = Variant(
             CS=0,
             datapath={"decimation": 1},
             xcvr_pll="XCVR_QPLL",
+            # 325 MHz * 40 = 13 GHz, the lane rate
+            xcvr_pll_dividers={"m": 1, "n": 40},
             out_clk="XCVR_REFCLK",
             link_clock="device_clock",
         ),
     ),
     shared=(("rx.fpga-ref", "rx.fpga-link"),),
+    # util_adxcvr builds the QPLL with QPLL0CLKOUT_RATE "HALF"
+    # (library/xilinx/util_adxcvr/util_adxcvr_xcm.v:387 at HDL 4840c81f2)
+    fpga_attrs={"qpll_clkout_rate": 2},
     # The device tree states the rate and not how the Synchrona makes it
     sysref=SysrefPolicy("dt_divider", {"parent_hz": 5_078_125, "divider": 1}),
 )

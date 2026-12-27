@@ -17,7 +17,7 @@
 
 # family: adc_misc
 zynqmp  zcu102  ad9083     zynqmp-zcu102-rev10-ad9083-fmc-ebz  blocked
-zynqmp  zcu102  ad9695     zynqmp-zcu102-rev10-ad9695          blocked
+zynqmp  zcu102  ad9695     zynqmp-zcu102-rev10-ad9695          ready
 zynq    zc706   ad6676evb  zynq-zc706-adv7511-ad6676-fmc       blocked
 zynq    zc706   fmcomms11  zynq-zc706-adv7511-fmcomms11        blocked
 

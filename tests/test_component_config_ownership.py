@@ -9,6 +9,7 @@ import adijif
     "component_type",
     [
         adijif.ad9680,
+        adijif.ad9695,
         adijif.ad9081_rx,
         adijif.ad9209_rx,
         adijif.ad9084_rx,

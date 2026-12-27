@@ -201,7 +201,7 @@ After completing the quick start:
 ## Quick Reference
 
 ### Supported Converters
-- ADCs: AD9680, AD9625, AD9208, AD9209, etc.
+- ADCs: AD9680, AD9695, AD9625, AD9208, AD9209, etc.
 - DACs: AD9144, AD9136, AD9172, etc.
 - MxFEs: AD9081, AD9082, AD9084, etc.
 - Transceivers: ADRV9009, ADRV9002, etc.

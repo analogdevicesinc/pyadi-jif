@@ -1,4 +1,4 @@
-"""Drawing features for AD9680."""
+"""Drawing features for AD9680 and AD9695."""
 
 from typing import Dict
 
@@ -6,17 +6,17 @@ from adijif.draw import Layout, Node  # type: ignore # isort: skip  # noqa: I202
 
 
 class ad9680_draw:
-    """AD9680 drawing features."""
+    """AD9680 and AD9695 drawing features."""
 
     _system_draw = False
     show_rates = True
 
     def _init_diagram(self) -> None:
-        """Initialize diagram for AD9680 alone."""
+        """Initialize diagram for the part alone."""
         self.ic_diagram_node = None
         self._diagram_output_dividers = []
 
-        self.ic_diagram_node = Node("AD9680")
+        self.ic_diagram_node = Node(self.name)
 
         # External
         # ref_in = Node("REF_IN", ntype="input")
@@ -94,24 +94,24 @@ class ad9680_draw:
         system_draw = lo is not None
 
         if not system_draw:
-            lo = Layout("AD9680 Example", theme=self.diagram_theme)
+            lo = Layout(f"{type(self).name} Example", theme=self.diagram_theme)
             lo.show_rates = self.show_rates
         else:
             # Verify lo is a Layout object
             assert isinstance(lo, Layout), "lo must be a Layout object"
+        # The system looks for the part under the name it has now
+        self.ic_diagram_node.name = self.name
         lo.add_node(self.ic_diagram_node)
 
         static_options = self.get_config()
 
         # When the page wires an external PLL inline between the clock
         # chip and the converter, the converter's reference clock is
-        # named `AD9680_ref_clk_from_ext_pll`; otherwise it's
-        # `AD9680_ref_clk`. Pick whichever the system actually emitted.
-        ref_clk_key = (
-            "AD9680_ref_clk_from_ext_pll"
-            if "AD9680_ref_clk_from_ext_pll" in clocks
-            else "AD9680_ref_clk"
-        )
+        # named `<name>_ref_clk_from_ext_pll`; otherwise it's
+        # `<name>_ref_clk`. Pick whichever the system actually emitted.
+        ref_clk_key = f"{self.name}_ref_clk"
+        if f"{ref_clk_key}_from_ext_pll" in clocks:
+            ref_clk_key = f"{ref_clk_key}_from_ext_pll"
 
         if not system_draw:
             ref_in = Node("REF_IN", ntype="input")
@@ -151,7 +151,7 @@ class ad9680_draw:
         # Connect clock to framer
         self._draw_sysref(
             clocks,
-            "AD9680_sysref",
+            f"{self.name}_sysref",
             lo,
             self.ic_diagram_node.get_child("JESD204 Framer"),
             system_draw,

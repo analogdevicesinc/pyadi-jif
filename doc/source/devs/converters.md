@@ -340,6 +340,60 @@ AD9680 clock tree
    :show-inheritance:
 ```
 
+(adijif-converters-ad9695)=
+## AD9695
+
+Two ADCs up to 1.4 GSPS with the clock tree of an AD9680, and up to four lanes of 16 Gbps. The input clock divides by 1, 2, or 4, and any whole number of multiframes can be the period of SYSREF.
+
+The part has no register that selects a numbered mode, so the names of its modes state the framing: `M2L4Np16S1` has two converters, four lanes, 16-bit samples, and one sample per frame. The model has the 21 output configurations of the data sheet with N' = 16. It doesn't have those with N' = 12 and N' = 8.
+
+The data sheet lists which decimation ratios go with M, L, and the lane rate. The model refuses any other when it checks the configuration.
+
+### AD9695 diagram
+
+```{exec_code}
+:hide_output: True
+import adijif as jif
+
+conv = jif.ad9695()
+conv.validate_config()
+required_clocks = conv.get_required_clocks()
+required_clock_names = conv.get_required_clock_names()
+clks = []
+for clock, name in zip(required_clocks, required_clock_names):
+    clk = jif.types.arb_source(name)
+    conv._add_equation(clk(conv.model) == clock)
+    clks.append(clk)
+solution = conv.model.solve(LogVerbosity="Quiet")
+settings = conv.get_config(solution)
+clock_values = {}
+for clk in clks:
+    clock_values.update(clk.get_config(solution))
+settings["clocks"] = clock_values
+image_data = conv.draw(settings["clocks"])
+with open("ad9695_diagram.svg", "w") as f:
+    f.write(image_data)
+#HIDE:START
+import os, shutil
+if os.path.exists("ad9695_diagram.svg"):
+    shutil.move("ad9695_diagram.svg", "source/devs/ad9695_diagram.svg")
+#HIDE:STOP
+```
+
+```{figure} ad9695_diagram.svg
+---
+name: ad9695_diagram
+width: 80%
+---
+AD9695 clock tree
+```
+
+```{eval-rst}
+.. automodule:: adijif.converters.ad9695
+   :members:
+   :show-inheritance:
+```
+
 (adijif-converters-ad9144)=
 ## AD9144
 
