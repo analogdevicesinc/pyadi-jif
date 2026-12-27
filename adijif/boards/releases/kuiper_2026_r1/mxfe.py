@@ -2516,11 +2516,6 @@ _GAPS: dict[str, str] = {
         "The receive link runs at 5.76 GSPS, and the AD9082 model of adijif"
         " takes no sample rate above 4 GSPS, the limit of the AD9081"
     ),
-    "sys-datapath-single-converter": (
-        "The solution of a converter that is not one side of a transceiver"
-        " states no data path settings, so those of the reference cannot be"
-        " compared"
-    ),
 }
 
 
@@ -2763,7 +2758,6 @@ ENTRIES = (
         "versal-vck190-reva-ad9209",
         "ad9209_fmca_ebz",
         "default",
-        "sys-datapath-single-converter",
         reference=_versal_ad9209_reference(),
     ),
     _entry(

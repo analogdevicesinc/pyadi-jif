@@ -586,6 +586,8 @@ class system(SystemPLL, system_draw):
                 )
                 cfg["converter_" + conv.name] = conv.get_config(self._solution)
                 cfg["jesd_" + conv.name] = conv.get_jesd_config(self._solution)
+                if conv.datapath and conv._states_datapath:
+                    cfg["datapath_" + conv.name] = conv.datapath.get_config()
 
         # Collect PLLs driving converter sampling clock configs
         for pll in self._plls:

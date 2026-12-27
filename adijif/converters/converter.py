@@ -70,6 +70,11 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
     """DSP data path of device"""
     datapath = None
 
+    _states_datapath = False
+    """Whether the solution has the settings of :attr:`datapath` when the
+    part is its own link. For one link of a part with several it always
+    has them."""
+
     """Show rates on drawing diagrams."""
     show_rates = True
 

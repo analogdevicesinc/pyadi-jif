@@ -48,6 +48,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
     model: Union[GEKKO, CpoModel, CpoExpr, None] = None
 
     name = "AD9081"
+    _states_datapath = True
 
     # HD follows from the other parameters in the mode tables, and the driver
     # writes the HD it is given, so another one does not make a mode invalid

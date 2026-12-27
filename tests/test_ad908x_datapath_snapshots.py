@@ -4,6 +4,8 @@ import pytest
 
 import adijif
 
+from .common import skip_solver
+
 DATAPATH_CASES = [
     (adijif.ad9081_rx, "cddc", "decimations", "cddc_decimations"),
     (adijif.ad9081_tx, "fduc", "enabled", "fduc_enabled"),
@@ -37,3 +39,51 @@ def test_datapath_snapshots_do_not_alias_each_other():
     first["cddc"]["decimations"][0] = 99
 
     assert second["cddc"]["decimations"][0] != 99
+
+
+def _receive_only(part):
+    """8.25 Gbps: 250 MSPS * 8 * 16 bits / 4 lanes * 66/64, ADC at 3 GHz."""
+    system = adijif.system(part, "hmc7044", "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.set_quick_configuration_mode("10.0", "jesd204c")
+    system.converter.datapath.cddc_decimations = [3] * 4
+    system.converter.datapath.fddc_decimations = [4] * 8
+    system.converter.sample_clock = 250e6
+    return system
+
+
+@pytest.mark.parametrize("part", ["ad9081_rx", "ad9082_rx"])
+def test_the_solution_of_a_receiver_alone_has_its_datapath(part):
+    """As the one of a transceiver has it for each of its sides."""
+    skip_solver("CPLEX")
+    system = _receive_only(part)
+    config = system.solve()
+    found = config[f"datapath_{system.converter.name}"]
+    assert found["cddc"]["decimations"] == [3] * 4
+    assert found["fddc"]["decimations"] == [4] * 8
+
+
+@pytest.mark.parametrize("part", ["ad9081_tx", "ad9082_tx"])
+def test_the_solution_of_a_transmitter_alone_has_its_datapath(part):
+    """250 MSPS * 6 * 4 is a DAC clock of 6 GHz."""
+    skip_solver("CPLEX")
+    system = adijif.system(part, "hmc7044", "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.set_quick_configuration_mode("9", "jesd204c")
+    system.converter.sample_clock = 250e6
+    config = system.solve()
+    found = config["datapath_AD9081_TX"]
+    assert found["cduc"]["interpolation"] == 6
+    assert found["fduc"]["interpolation"] == 4
+
+
+def test_a_solution_has_no_datapath_of_a_part_that_states_none():
+    """The AD9680 has no model of its data path."""
+    skip_solver("CPLEX")
+    system = adijif.system("ad9680", "hmc7044", "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.converter.sample_clock = 1e9
+    system.converter.set_quick_configuration_mode(str(0x88))
+    assert not [key for key in system.solve() if key.startswith("datapath")]
