@@ -3,9 +3,11 @@
 The PCS of a GTH needs a clock of lane rate / 33 there. The ADI HDL makes
 that the output clock and divides it by two for the link clock
 (projects/scripts/adi_board.tcl:393-401 at HDL 4840c81f2, for transceiver
-types 5 and 8: GTHE3 and GTHE4), and Linux sets PROGDIV to 33 on them and to
-66 on the others (axi_adxcvr.c at 4b2e305bc496). For 8B10B, and on the other
-transceivers, the output clock is the link clock.
+types 5 and 8: GTHE3 and GTHE4). Linux sets the output clock of
+XCVR_PROGDIV_CLK to lane rate / 33 on them and to lane rate / 66 on the GTYE4
+(axi_adxcvr.c:643-692 at 4b2e305bc496). That ratio is the ``progdiv`` of a
+solution; the PROGDIV register of the transceiver has another value. For
+8B10B, and on the other transceivers, the output clock is the link clock.
 """
 
 import copy

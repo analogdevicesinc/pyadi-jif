@@ -170,6 +170,8 @@ JESD204C on a GTH transceiver (GTHE3 and GTHE4, such as on the ZCU102) is differ
 
 A select also has to leave the **ref clock** between `ref_clock_min` and `ref_clock_max` of the transceiver. At 16.22 Gbps, for example, *XCVR_REFCLK_DIV2* on the ZCU102 would need 983.04 MHz, and a GTHE4 takes up to 820 MHz. Such a select is left out, and if no other is allowed the solve stops with an error that gives both rates.
 
+`progdiv` is the lane rate over the output clock. It isn't the value of the PROGDIV divider in the transceiver, which the Linux driver works out from this ratio and the output divider of the PLL.
+
 In an ADI HDL design, look at the link clock in the `ad_xcvrcon` call of the link, and trace that net to what drives it:
 
 - If it's an `rx_out_clk` or `tx_out_clk` of the transceivers (`util_adxcvr`), the source is *out_clk*. The link clock of `ad9083_evb` has a name of its own and is such a clock.

@@ -362,7 +362,7 @@ class xilinx(xilinx_bf, xilinx_draw):
     _clock_names: List[str] = []
 
     _used_progdiv = {}
-    """When PROGDIV, this will be set to the value of the divider"""
+    """When PROGDIV, this will be set to lane rate over output clock"""
 
     target_Fmax = 500e6
     """FPGA target Fmax rate use to determine link layer output rate"""
@@ -640,8 +640,11 @@ class xilinx(xilinx_bf, xilinx_draw):
         The PCS of a GTH transceiver needs a clock of lane rate / 33 in
         64B66B. The ADI HDL makes that the output clock and divides it by
         two for the link clock, on GTHE3 and GTHE4 only
-        (projects/scripts/adi_board.tcl, use_2x_clk). Linux sets PROGDIV of
-        these two to 33 and of the others to 66 (axi_adxcvr.c).
+        (projects/scripts/adi_board.tcl, use_2x_clk). Linux sets the output
+        clock of XCVR_PROGDIV_CLK to lane rate / 33 on these two and to lane
+        rate / 66 on the GTYE4 (axi_adxcvr.c). The ``progdiv`` of a solution
+        is that ratio. The PROGDIV divider of the transceiver is another
+        number: it also takes in the output divider of the PLL.
 
         Args:
             jesd_class (str): "jesd204b" or "jesd204c".
