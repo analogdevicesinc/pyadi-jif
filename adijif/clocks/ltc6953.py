@@ -495,7 +495,8 @@ class ltc6953(clock):
                 {"from": div_node, "to": clk_node, "rate": clk_cfg["rate"]}
             )
 
-        return lo.draw()
+        if not system_draw:
+            return lo.draw()
 
     def _setup_solver_constraints(self, input_ref: int) -> None:
         """Apply constraints to solver model.

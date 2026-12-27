@@ -168,10 +168,8 @@ class adf4382_drawer(object):
                 }
             )
 
-        if system_draw:
+        if not system_draw:
             return lo.draw()
-
-        return lo.draw()
 
 
 class adf4382(pll, adf4382_drawer):

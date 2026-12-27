@@ -684,4 +684,5 @@ class xilinx_draw:
                 from_s=link_layer.name, to=transport_layer.name
             )
 
-        return lo.draw()
+        if not system_draw:
+            return lo.draw()

@@ -186,10 +186,8 @@ class adf4030_drawer(object):
                 }
             )
 
-        if system_draw:
+        if not system_draw:
             return lo.draw()
-
-        return lo.draw()
 
 
 class adf4030(pll, adf4030_drawer):
