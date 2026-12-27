@@ -3,6 +3,7 @@
 from abc import ABCMeta, abstractmethod
 from typing import Dict, List, Union
 
+from adijif.gekko_trans import _exceeds
 from adijif.solvers import CpoSolveResult
 
 
@@ -86,11 +87,11 @@ class jesd(metaclass=ABCMeta):
             for name in ["bit", "sample"]:
                 clk = getattr(self, name + "_clock")
                 lim = getattr(self, name + "_clock_max")
-                assert clk <= lim, (
+                assert not _exceeds(clk, lim), (
                     name + f" clock too fast for device {clk} (limit: {lim})"
                 )
                 lim = getattr(self, name + "_clock_min")
-                assert clk >= lim, (
+                assert not _exceeds(lim, clk), (
                     name + f" clock too slow for device {clk} (limit: {lim})"
                 )
 
@@ -186,23 +187,22 @@ class jesd(metaclass=ABCMeta):
             self._encoding = "64b66b"
 
     def _check_jesd_config(self) -> None:
-        """Check if bit clock is within JESD limits based on supported standard.
+        """Check the lane rate against the limit of the part.
+
+        The limit is ``bit_clock_max``, that of the JESD class in use. A
+        part can take less than its class allows, or more: 12.5 Gbps ends
+        JESD204B in the standard, and several parts run it faster.
 
         Raises:
             Exception: bit clock (lane rate) too high for JESD mode or invalid
         """
-        if "jesd204c" in self.available_jesd_modes:
-            if self.bit_clock > 32e9:
-                raise Exception(
-                    f"bit clock (lane rate) {self.bit_clock} too high for JESD204C"
-                )
-        elif "jesd204b" in self.available_jesd_modes:
-            if self.bit_clock > 12.5e9:
-                raise Exception(
-                    f"bit clock (lane rate) {self.bit_clock} too high for JESD204B"
-                )
-        else:
+        if not {"jesd204b", "jesd204c"} & set(self.available_jesd_modes):
             raise Exception(f"JESD mode(s) {self.available_jesd_modes}")
+        if _exceeds(self.bit_clock, self.bit_clock_max):
+            raise Exception(
+                f"bit clock (lane rate) {self.bit_clock} too high for "
+                f"{self.jesd_class.upper()} (limit: {self.bit_clock_max})"
+            )
 
     @property
     @abstractmethod

@@ -4,6 +4,7 @@ from abc import ABCMeta, abstractmethod
 from typing import List, Union
 
 from adijif.converters.converter import converter
+from adijif.gekko_trans import _exceeds
 
 
 class adc(converter, metaclass=ABCMeta):
@@ -19,13 +20,17 @@ class adc(converter, metaclass=ABCMeta):
         Raises:
             Exception: Invalid clocking configuration
         """
-        if self.decimation * self.sample_clock > self.converter_clock_max:
+        if _exceeds(
+            self.decimation * self.sample_clock, self.converter_clock_max
+        ):
             raise Exception(
                 "ADC rate too fast for configuration {}".format(
                     self.decimation * self.sample_clock
                 )
             )
-        if self.decimation * self.sample_clock < self.converter_clock_min:
+        if _exceeds(
+            self.converter_clock_min, self.decimation * self.sample_clock
+        ):
             raise Exception(
                 "ADC rate too slow for configuration {}".format(
                     self.decimation * self.sample_clock

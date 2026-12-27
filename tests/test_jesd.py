@@ -1,4 +1,5 @@
 # flake8: noqa
+import math
 import pprint
 
 import pytest
@@ -213,3 +214,63 @@ def test_a_lowest_lane_rate_set_after_a_solve_is_checked():
 
     with pytest.raises(AssertionError, match="bit clock too slow"):
         system.solve()
+
+
+# -- the highest lane rate of a part ---------------------------------------
+
+
+class _FastAdc(adijif.ad9680):
+    """A JESD204B part that goes up to 16 Gbps. Four lanes, two converters
+    and 16 bits make a lane rate of ten times the sample rate."""
+
+    bit_clock_max_available = {"jesd204b": 16e9}
+    converter_clock_max = sample_clock_max = 1.7e9
+
+
+def _at(part, rate):
+    part.sample_clock = rate
+    return part
+
+
+@pytest.mark.parametrize("rate", [1.3e9, 1.6e9, math.nextafter(1.6e9, 2e9)])
+def test_a_jesd204b_link_runs_up_to_the_limit_of_its_part(rate):
+    link = _at(_FastAdc(), rate)
+    link.validate_config()
+    assert link.get_jesd_config()["bit_clock"] == pytest.approx(10 * rate)
+
+
+@pytest.mark.parametrize(
+    "link, rate, limit",
+    [
+        # 10 bits on the lane per sample. A third of a hertz is above
+        (_FastAdc(), 1.6e9 + 1 / 3 * 10, "JESD204B .limit: 16000000000"),
+        (adijif.ad9680(), 1.2501e9, "JESD204B .limit: 12500000000"),
+        # Two times 16 bits on four lanes: 8.25 bits per sample
+        (adijif.ad9081_rx(), 3.01e9, "JESD204C .limit: 24750000000"),
+        (adijif.ad9084_rx(), 3.42e9, "JESD204C .limit: 28210000000"),
+    ],
+)
+def test_a_lane_rate_above_the_limit_of_the_part_is_refused(link, rate, limit):
+    if "jesd204c" in link.available_jesd_modes:
+        mode = next(
+            name
+            for name, mode in link.quick_configuration_modes["jesd204c"].items()
+            if (mode["M"], mode["L"], mode["Np"]) == (2, 4, 16)
+        )
+        link.set_quick_configuration_mode(mode, "jesd204c")
+    _at(link, rate)
+    for check in (link._check_valid_jesd_mode, link.get_jesd_config):
+        with pytest.raises(Exception, match=f"too high for {limit}"):
+            check()
+
+
+def test_a_rate_a_float_step_below_the_minimum_is_at_it():
+    link = adijif.ad9680()
+    # One converter on one lane: 20 bits per sample
+    link.set_quick_configuration_mode("1")
+    link.sample_clock = math.nextafter(312.5e6, 0)
+    link.validate_config()
+    # The ADC clock of 300 MHz
+    link.bit_clock_min = 5e9
+    link.sample_clock = math.nextafter(300e6, 0)
+    link.validate_config()

@@ -1,6 +1,6 @@
 # Changed results
 
-A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.
+A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, lane rates, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.
 
 ## Transceiver PLLs
 
@@ -16,6 +16,14 @@ A script written for an earlier version can get other results for the parts on t
 | `force_lcpll` and `force_rpll` together, or two **force_** flags on another carrier, raise a `ValueError` | `AssertionError` |
 | `sys_clk_select` takes `XCVR_LCPLL` and `XCVR_RPLL` on a Versal part | It refused them |
 | A **force_** flag for a PLL that the transceiver doesn't have is an error, on every carrier | It had no effect |
+
+## Lane rates
+
+The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock_max` of the part. It compared every part that has JESD204C with 32 Gbps, and every other part with 12.5 Gbps.
+
+- **Parts with JESD204C**: a rate from the limit of the part up to 32 Gbps now stops at this check. The limits are 15.5 Gbps with JESD204B and 24.75 Gbps with JESD204C for the AD9081, AD9082, and AD9209, and 20 Gbps and 28.21 Gbps for the AD9084 and AD9088. `validate_config` refused such a rate before with an `AssertionError` that says `bit clock too fast for device`. It now raises an `Exception` that says `too high for JESD204C` and gives the limit. `get_jesd_config` had no error for it and now has.
+- **Parts with JESD204B alone**: none of the parts that adijif had takes more than 12.5 Gbps, so none accepts a rate that it refused before. The result of a rate search is the same for every part: a search always used the limit of the part.
+- **Rates at a limit**: a lane rate, sample rate, or converter clock that float arithmetic puts a step past a limit is at the limit. It was refused.
 
 ## AD9081 and AD9082
 

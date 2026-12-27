@@ -46,10 +46,6 @@ from adijif.boards.types import (
 )
 
 _GAPS: dict[str, str] = {
-    "bug-jesd204b-12g5-ceiling": (
-        "The link runs at 13 Gbps, and adijif refuses a JESD204B link above"
-        " 12.5 Gbps whatever the converter allows"
-    ),
     "fpga-outclk-pma": (
         "The link clocks come from the transceivers at lane rate / 40"
         " (XCVR_OUTCLK_PMA), and the Xilinx FPGA models of adijif do not have"
@@ -691,8 +687,6 @@ ENTRIES = (
         "zcu102",
         "zynqmp-zcu102-rev10-ad9695",
         "ad9695_fmc",
-        "default",
-        "bug-jesd204b-12g5-ceiling",
         reference=_AD9695_ZCU102,
     ),
     _entry(

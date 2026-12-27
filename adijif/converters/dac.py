@@ -4,6 +4,7 @@ from abc import ABCMeta, abstractmethod
 from typing import List, Union
 
 from adijif.converters.converter import converter
+from adijif.gekko_trans import _exceeds
 
 
 class dac(converter, metaclass=ABCMeta):
@@ -19,14 +20,18 @@ class dac(converter, metaclass=ABCMeta):
         Raises:
             Exception: Invalid clocking configuration
         """
-        if self.interpolation * self.sample_clock > self.converter_clock_max:
+        if _exceeds(
+            self.interpolation * self.sample_clock, self.converter_clock_max
+        ):
             raise Exception(
                 "DAC rate too fast for configuration {} (max: {})".format(
                     self.interpolation * self.sample_clock,
                     self.converter_clock_max,
                 )
             )
-        if self.interpolation * self.sample_clock < self.converter_clock_min:
+        if _exceeds(
+            self.converter_clock_min, self.interpolation * self.sample_clock
+        ):
             raise Exception(
                 "DAC rate too slow for configuration {} (min: {})".format(
                     self.interpolation * self.sample_clock,
