@@ -435,8 +435,12 @@ def test_sysref_policy_repeats_the_settings_of_the_chip(preset):
             )
     for name, value in policy.params.get("multiblocks_in_emb", {}).items():
         jesd = {link.name: link.jesd for link in reference.links}[name]
-        if "E" in jesd:
-            assert jesd["E"].value == value, f"{name}.jesd.E"
+        if jesd["jesd_class"].value != "jesd204c":
+            continue
+        # A reference need not state E, and F and K give it
+        given = Fraction(jesd["F"].value * jesd["K"].value, 256)
+        expected = jesd["E"].value if "E" in jesd else given
+        assert value == expected, f"{name}.jesd.E"
 
 
 def test_roles_are_well_formed(preset):

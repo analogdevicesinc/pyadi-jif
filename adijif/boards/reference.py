@@ -19,7 +19,8 @@ one, and the row says ``rule`` instead of ``match``:
 - the divider of a SYSREF output that divides a stated rate, on a chip
   whose driver sets it (K of the AD9528): the SYSREF rule of the design;
 - rate and divider of an output the model has no clock for
-  (``board_only``): the solved parent over the divider.
+  (``board_only``): the solved parent over the divider. This holds the
+  product of the two: half the rate with twice the divider agrees as well.
 
 A JESD parameter the mode table of the part has no column for (often K, N
 and CS) and the subclass are set from the design and come back as they

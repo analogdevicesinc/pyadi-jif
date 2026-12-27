@@ -78,6 +78,39 @@ def _bench_pll_with_e(value):
     return synthetic.bench_pll(sysref=sysref)
 
 
+def _bench_pll_at_half_the_sysref():
+    """The two-PLL bench with E = 2 in the rule alone.
+
+    The reference leaves E out and states the SYSREF that follows from the
+    wrong one, which still divides the LEMC rate.
+    """
+    base = synthetic.BENCH_PLL_REFERENCE
+    (link,) = base.links
+    jesd = {key: value for key, value in link.jesd.items() if key != "E"}
+    outputs = tuple(
+        dataclasses.replace(
+            output,
+            rate_hz=synthetic.val(1953125.0),
+            divider=synthetic.val(1280),
+        )
+        if output.label == "ADC_SYSREF"
+        else output
+        for output in base.outputs
+    )
+    reference = dataclasses.replace(
+        base, links=(dataclasses.replace(link, jesd=jesd),), outputs=outputs
+    )
+    preset = _bench_pll_with_e(2)
+    preset = synthetic.preset(preset.board, "zcu102", reference=reference)
+    for check in (
+        static.test_sysref_policy_reproduces_the_stored_sysref,
+        static.test_output_rate_times_divider_is_the_parent_rate,
+        static.test_what_is_not_compared_is_declared,
+    ):
+        check(preset)
+    return preset
+
+
 def _bench_pll_jesd(**changes):
     """The two-PLL bench with JESD values of its reference replaced."""
     (link,) = synthetic.BENCH_PLL_REFERENCE.links
@@ -258,6 +291,11 @@ CASES = {
     "a rule with another E than the link": (
         static.test_sysref_policy_repeats_the_settings_of_the_chip,
         lambda: _bench_pll_with_e(2),
+        "rx.jesd.E",
+    ),
+    "a rule with another E than a link that does not state one": (
+        static.test_sysref_policy_repeats_the_settings_of_the_chip,
+        lambda: _bench_pll_at_half_the_sysref(),
         "rx.jesd.E",
     ),
     "another rate into the clock chip": (
