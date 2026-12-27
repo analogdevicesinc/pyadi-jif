@@ -1,6 +1,6 @@
 # Changed results
 
-A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, the AD9081 family, and the AD9084 and AD9088.
+A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.
 
 ## Transceiver PLLs
 
@@ -31,9 +31,14 @@ A script written for an earlier version can get other results for the parts on t
 
 - **Framing**: `K`, `N`, and `HD` of a mode are [worked out from `F` and `Np`](#adijif-converters-ad9084). `K` was 4, `N` 12, and `HD` 1 for every mode.
 - **LEMC and SYSREF**: both follow from `K`, so they are lower than before. Mode 47 at 2.5 GSPS has a `K` of 256 and an LEMC of 9.765625 MHz. It was 625 MHz, and the solver could choose a SYSREF that the link can't use.
-- **Export to pyadi-dt**: with the lower LEMC, SYSREF is often not a whole number of hertz. The [`adi.jif-dt` contract](jif_dt.md) then has the nearest whole number as its rate, next to the exact divider, and the solved rate in the `metadata`. The export gives a `UserWarning` with both rates.
+- **Export to pyadi-dt**: with the lower LEMC, SYSREF is often not a whole number of hertz, and the [rate in the export is rounded](#export-to-pyadi-dt).
 - **A `K` that doesn't fit `F`**: it raises a `ValueError`.
 - **Changes after a solve**: another sample rate, clocking option, JESD204 mode, `K`, or data path rate builds the model again, and drops clock constraints that aren't persistent.
 - **Device profiles**: [versions 9.1.0 and 10.1.x](converter_profiles.md) are read, and `K`, `N`, `CS`, and `HD` of the profile are applied. A profile for JESD204B raises a `ValueError`. The fine transmit paths and their crossbar are those of the profile. All eight paths were on before.
 - **Fine transmit paths**: the solution has their crossbar as `fduc.sources`. A path that is on and has a source of 0 raises a `ValueError`.
 - **Solution**: a part that only receives or only transmits has a `datapath_<name>` section.
+
+(export-to-pyadi-dt)=
+## Export to pyadi-dt
+
+For every converter, a SYSREF from a channel divider that isn't a whole number of hertz can be exported. The export refused it before. The [`adi.jif-dt` contract](jif_dt.md) has the nearest whole number as its rate, next to the exact divider, and the solved rate in the `metadata`. A `UserWarning` gives both rates.
