@@ -10,6 +10,7 @@ Each test takes the preset as its one argument, so it can be called on a
 preset that is not registered.
 """
 
+import itertools
 import re
 from fractions import Fraction
 
@@ -32,7 +33,7 @@ from adijif.boards.roles import ROLE_KINDS
 from adijif.boards.types import SOURCES
 from adijif.registry import COMPONENT_REGISTRY
 
-from . import linux_ad9081, linux_xcvr, manifest, synthetic
+from . import linux_ad917x, linux_ad9081, linux_xcvr, manifest, synthetic
 
 WITH_REFERENCE = [
     item.boot_dir for item in boards.kuiper_entries() if item.reference
@@ -446,16 +447,57 @@ def test_asserted_transceiver_dividers_are_pinned(preset):
 ON_CHIP_PLL = ("r", "d", "m_vco", "n_vco")
 
 
+def _mxfe_makes(part, device, dac, r, d, m_vco, n_vco):
+    """Whether a set makes the DAC clock within the limits of the PLL."""
+    return (
+        part.pfd_min <= Fraction(device, r) <= part.pfd_max
+        and part.vco_min <= dac * d <= part.vco_max
+        and device * m_vco * n_vco == dac * d * r
+    )
+
+
+def _ad917x_makes(part, device, dac, m_div, n_div, vco_div):
+    """The same for the PLL of an AD9172, with the limits of its data sheet."""
+    vco = dac * vco_div
+    highest = 225e6 if 9.96e9 <= vco <= 10.87e9 else 770e6
+    return (
+        25e6 <= Fraction(device, m_div) <= highest
+        and 8.73e9 <= vco <= 12.42e9
+        and device * 8 * n_div == vco * m_div
+    )
+
+
+_MXFE = (ON_CHIP_PLL, linux_ad9081.dividers, _mxfe_makes)
+# By part with an on-chip PLL: names of the dividers, the search of its
+# driver, and the equation. A part with dividers and no line here fails
+ON_CHIP_PLLS = {
+    "ad9081": _MXFE,
+    "ad9082": _MXFE,
+    "ad9209": _MXFE,
+    "ad9172": (
+        ("m_div", "n_div", "vco_div"),
+        linux_ad917x.dividers,
+        _ad917x_makes,
+    ),
+}
+
+
 def _on_its_pll(preset):
-    """Slots with an MxFE on its on-chip PLL, with the stated values."""
+    """Slots with a part on its on-chip PLL, with the stated values."""
     for slot in preset.converters:
         stated = preset.reference.converters.get(slot.slot, {})
+        model = COMPONENT_REGISTRY["converter"].get(slot.part)
+        if not getattr(model, "_on_chip_pll_dividers", ()):
+            continue
         # Set in every design, or the part takes its own default
-        if (
-            slot.part in ("ad9081", "ad9082", "ad9209")
-            and slot.attrs["clocking_option"] == "integrated_pll"
-        ):
+        if slot.attrs["clocking_option"] == "integrated_pll":
             yield slot, stated
+
+
+@pytest.mark.parametrize("part", ON_CHIP_PLLS)
+def test_the_on_chip_plls_are_named_as_in_the_model(part):
+    model = COMPONENT_REGISTRY["converter"][part]
+    assert set(ON_CHIP_PLLS[part][0]) <= set(model._on_chip_pll_dividers)
 
 
 def _converter_clocks(preset, slot):
@@ -478,13 +520,12 @@ def _converter_clocks(preset, slot):
 
 def test_on_chip_dividers_are_those_the_driver_finds(preset):
     for slot, stated in _on_its_pll(preset):
-        found = linux_ad9081.dividers(*_converter_clocks(preset, slot))
+        names, dividers, _ = ON_CHIP_PLLS[slot.part]
+        found = dividers(*_converter_clocks(preset, slot))
         assert found == {
-            name: stated[f"pll_config.{name}"].value for name in ON_CHIP_PLL
+            name: stated[f"pll_config.{name}"].value for name in names
         }
-        assert all(
-            stated[f"pll_config.{name}"].asserted for name in ON_CHIP_PLL
-        )
+        assert all(stated[f"pll_config.{name}"].asserted for name in names)
 
 
 @pytest.mark.parametrize(
@@ -506,6 +547,42 @@ def test_the_driver_has_8_bits_for_the_feedback(device, found):
     assert sets == (found and dict(zip(ON_CHIP_PLL, found, strict=True)))
 
 
+@pytest.mark.parametrize(
+    "device, dac, found",
+    [
+        # The evaluation board: 11796 MHz / 368.64 MHz / 8, rounded twice
+        (368_640_000, 11_796_480_000, (1, 4, 1)),
+        # 737.28 MHz is over 500 MHz: divided by 2
+        (737_280_000, 11_796_480_000, (2, 4, 1)),
+        # 220 MHz for a VCO of 10 GHz: 250 / 2
+        (250_000_000, 10_000_000_000, (2, 10, 1)),
+        # 6 GHz * 2 and 3 GHz * 3
+        (500_000_000, 6_000_000_000, (1, 3, 2)),
+        (375_000_000, 3_000_000_000, (1, 3, 3)),
+        # Between the ranges, and above what the driver takes
+        (100_000_000, 7_000_000_000, None),
+        (100_000_000, 12_100_000_000, None),
+    ],
+)
+def test_the_driver_of_the_ad9172_finds_one_set(device, dac, found):
+    names = ON_CHIP_PLLS["ad9172"][0]
+    assert linux_ad917x.dividers(device, dac) == (
+        found and dict(zip(names, found, strict=True))
+    )
+
+
+def test_the_driver_of_the_ad9172_rounds_without_a_check():
+    # 245.76 MHz * 48 is the DAC clock, and 48 / 8 is whole. 409.6 MHz goes
+    # 28.8 times into it. The driver takes 29, and 4 for 29 / 8, which stands
+    # for a VCO at 13.1 GHz
+    names = ON_CHIP_PLLS["ad9172"][0]
+    found = linux_ad917x.dividers(245_760_000, 11_796_480_000)
+    assert tuple(found[name] for name in names) == (1, 6, 1)
+    found = linux_ad917x.dividers(409_600_000, 11_796_480_000)
+    assert tuple(found[name] for name in names) == (1, 4, 1)
+    assert 409_600_000 * 8 * 4 > 12_600_000_000
+
+
 def test_the_design_leaves_one_set_of_on_chip_dividers(preset):
     # Where it leaves several, the solver takes any of them and a match is
     # luck
@@ -513,20 +590,17 @@ def test_the_design_leaves_one_set_of_on_chip_dividers(preset):
         part = COMPONENT_REGISTRY["converter"][slot.part]()
         for name, value in slot.attrs.items():
             setattr(part, name, value)
+        names, _, makes = ON_CHIP_PLLS[slot.part]
         left = part._clock_dividers()
         device, dac = _converter_clocks(preset, slot)
         sets = [
-            (r, d, m, n)
-            for r in left["r"]
-            for d in left["d"]
-            for m in left["m_vco"]
-            for n in left["n_vco"]
-            if part.pfd_min <= Fraction(device, r) <= part.pfd_max
-            and part.vco_min <= dac * d <= part.vco_max
-            and device * m * n == dac * d * r
+            values
+            for values in itertools.product(*(left[name] for name in names))
+            if makes(part, device, dac, *values)
         ]
+        # The set the driver finds is the exact one, whatever it rounds
         assert sets == [
-            tuple(stated[f"pll_config.{name}"].value for name in ON_CHIP_PLL)
+            tuple(stated[f"pll_config.{name}"].value for name in names)
         ]
 
 

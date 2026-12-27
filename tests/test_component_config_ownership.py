@@ -15,6 +15,7 @@ import adijif
         adijif.ad9084_rx,
         adijif.ad9144,
         adijif.ad9154,
+        adijif.ad9172,
         adijif.adrv9009_rx,
         adijif.hmc7044,
         adijif.ad9545,

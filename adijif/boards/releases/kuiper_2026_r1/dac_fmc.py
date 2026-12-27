@@ -17,14 +17,12 @@ Which source wins on the AD9172 board:
 - mode number, rates, clock dividers and transceiver selects: the device
   tree;
 - framing of the mode: the HDL project. The Linux driver holds no table, it
-  reads the framing back from the DAC;
-- HMC7044 PLL2 dividers, lane rate and transceiver PLL dividers: the
-  drivers;
+  reads the framing back from the DAC. K is not in the HDL project, so its
+  source is that read, and its number that of the data sheet;
+- HMC7044 PLL2 dividers, dividers of the on-chip PLL, lane rate and
+  transceiver PLL dividers: the drivers;
 - SYSREF: the HMC7044 driver, which sets it from the LMFC when the link
   starts (rule ``hmc7044``).
-
-The entries of the AD9172 are ``blocked``: adijif has no model of it, which the
-registry reports by itself. Their references are the target of that model.
 
 Derived from source, not observed on hardware.
 """
@@ -45,6 +43,7 @@ _AD9144 = "drivers/iio/frequency/ad9144.c"
 _AD9517 = "drivers/iio/frequency/ad9517.c"
 _AD9172 = "drivers/iio/frequency/ad9172.c"
 _AD917X = "drivers/iio/frequency/ad917x/ad917x_jesd_api.c"
+_AD917X_API = "drivers/iio/frequency/ad917x/ad917x_api.c"
 _HMC7044 = "drivers/iio/frequency/hmc7044.c"
 _JESD_CORE = "drivers/jesd204/jesd204-core.c"
 _ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
@@ -326,6 +325,12 @@ def _ad9172_reference(
             parent="vco",
         )
 
+    def on_chip(value: object, line: str) -> Val:
+        return Val(value, "runtime", cite=f"{_AD917X_API}:{line}")
+
+    # The two lines in a row: adi,dac-interpolation, adi,channel-interpolation
+    source, _, numbers = lines["interpolation"].rpartition(":")
+    main, channels = (f"{source}:{number}" for number in numbers.split("-"))
     run = {"rate_hz": 1.44e6, "divider": 2048}
     tree = {"rate_hz": 5.76e6, "divider": 512}
     driver = f"{_HMC7044}:810-822,2008-2044,2046-2099,2253-2299"
@@ -357,9 +362,15 @@ def _ad9172_reference(
                     "CS": Val(
                         0, "runtime", cite=f"{_AD917X}:35,241 (a constant)"
                     ),
-                    # The driver reads K back from the DAC, which sets it
-                    # with the mode; no source of the release states it
-                    "K": Val(32, "derived"),
+                    # The DAC sets K with the mode, and the driver takes what
+                    # it reads there. The number itself is in the data sheet
+                    "K": Val(
+                        32,
+                        "runtime",
+                        cite=f"{_AD917X}:211-243, {_AD9172}:324 (register"
+                        " 0x455 of the DAC, 32 in every mode: AD9172 data"
+                        " sheet, Rev. C, tables 15 and 25)",
+                    ),
                     "subclass": Val(1, "dt", cite=lines["subclass"]),
                     "jesd_class": Val(
                         "jesd204b", "hdl", cite=f"{_BD}:34, {_LINK_CORE}:6"
@@ -381,9 +392,8 @@ def _ad9172_reference(
                     "converter_clock": Val(
                         11.79648e9, "dt", cite=lines["rate"]
                     ),
-                    "interpolation": Val(
-                        32, "dt", cite=f"{lines['interpolation']} (8 * 4)"
-                    ),
+                    "channel_interpolation": Val(4, "dt", cite=channels),
+                    "main_interpolation": Val(8, "dt", cite=main),
                 },
                 fpga=fpga,
             ),
@@ -403,6 +413,20 @@ def _ad9172_reference(
             out("FPGA_CLK", 12, "tx.fpga-ref", 62),
             sysref("FPGA_SYSREF", 13, "tx.fpga-sysref"),
         ),
+        # 368.64 MHz * 8 * 4 / 1 / 1. In MHz and rounded, as the driver has it
+        converters={
+            "dac": {
+                "clocking_option": Val(
+                    "integrated_pll",
+                    "runtime",
+                    cite=f"{_AD9172}:274-286 ({dtsi} has no"
+                    " adi,direct-clocking-enable)",
+                ),
+                "pll_config.m_div": on_chip(1, "565-573"),
+                "pll_config.n_div": on_chip(4, "581-585"),
+                "pll_config.vco_div": on_chip(1, "549-563"),
+            }
+        },
         # The link clock is the output clock of the transceiver
         model_only=("tx.fpga-link",),
         # The FPGA takes a SYSREF; the model requests none

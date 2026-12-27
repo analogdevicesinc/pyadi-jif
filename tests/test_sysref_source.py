@@ -420,6 +420,7 @@ def test_do_solve_refuses_the_old_model():
         "ad9695",
         "ad9144",
         "ad9154",
+        "ad9172",
         "ad9084_rx",
         "adrv9009_rx",
         "adrv9371_rx",
@@ -528,6 +529,7 @@ def test_a_system_without_sysref_is_drawn_without_it(
         "ad9084_rx",
         "ad9144",
         "ad9154",
+        "ad9172",
         "ad9680",
         "ad9695",
         "adrv9009_rx",
@@ -540,6 +542,9 @@ def test_a_converter_without_sysref_is_drawn_alone(connections, part):
     device = getattr(adijif, part)()
     device.sysref_source = "none"
     device._last_config = {"clocking_option": "direct"}  # as after a solve
+    if part == "ad9172":
+        # Draws the setting, and an on-chip PLL with its dividers only
+        device.clocking_option = "direct"
     name = device.name
     clocks = {f"{name}_ref_clk": 1e9, f"{name.lower()}_ref_clk": 1e9}
     clocks["AD9084_ref_clk"] = 1e9  # the AD9084 parts look for this one

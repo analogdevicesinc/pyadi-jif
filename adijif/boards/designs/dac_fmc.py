@@ -11,9 +11,6 @@ clock chip allows, so the design lifts two of its limits.
 
 The AD9172 board has an HMC7044 with a 122.88 MHz VCXO. The PLL of the DAC
 makes its 11796.48 MHz clock from a 368.64 MHz reference.
-
-adijif has no model of the AD9172, so its presets are ``blocked``. The
-variants state what the release selects, as the target of that model.
 """
 
 from adijif.boards.registry import register
@@ -250,8 +247,7 @@ def _ad9172_mode4(name: str, n: int, **pins: object) -> Variant:
                 CS=0,
                 HD=1,
                 sample_rate_hz=368.64e6,
-                # 8 in the main datapaths times 4 in the channels
-                datapath={"interpolation": 32},
+                datapath={"channel_interpolation": 4, "main_interpolation": 8},
                 xcvr_pll="XCVR_QPLL",
                 xcvr_pll_dividers={"m": 1, "n": n},
                 out_clk="XCVR_REFCLK_DIV2",
@@ -277,8 +273,13 @@ register(
         aliases=("ad9172", "ad9172_fmc"),
         hdl_project="dac_fmc_ebz",
         converters=(
+            # The driver divides the reference down to 500 MHz or less, and
+            # 368.64 MHz is that already: ad917x_api.c:565-573 at Linux
+            # 4b2e305bc496. With m_div 1 one set of dividers is left
             ConverterSlot(
-                "dac", "ad9172", attrs={"clocking_option": "integrated_pll"}
+                "dac",
+                "ad9172",
+                attrs={"clocking_option": "integrated_pll", "m_div": 1},
             ),
         ),
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=122.88e6),

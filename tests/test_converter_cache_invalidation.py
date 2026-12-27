@@ -14,6 +14,7 @@ import adijif
         (adijif.ad9695, "M1L1Np16S1", "jesd204b"),
         (adijif.ad9144, "4", "jesd204b"),
         (adijif.ad9154, "4", "jesd204b"),
+        (adijif.ad9172, "3", "jesd204b"),
         (adijif.ad9209_rx, "27.0", "jesd204c"),
         (adijif.ad9084_rx, "47", "jesd204c"),
         (adijif.ad9084_tx, "3", "jesd204c"),

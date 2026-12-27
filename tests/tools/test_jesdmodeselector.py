@@ -9,6 +9,7 @@ from typing import Any, Optional
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import adijif
 from adijif import converters
 
 app_path = (
@@ -525,3 +526,36 @@ def test_jesdmodeselector_converter_rate_change() -> None:
             except Exception:  # noqa: S110
                 pass
             break
+
+
+def test_jesdmodeselector_both_interpolations_of_an_ad9172() -> None:
+    """The page starts with the pair of the part and changes either stage."""
+    at = _open_app()
+    set_item(at.sidebar, "radio", "Select a Tool", "JESD204 Mode Selector")
+    set_item(at, "selectbox", "Select a part", "ad9172")
+    channel = get_item(at, "selectbox", "Channel Interpolation")
+    main = get_item(at, "selectbox", "Main Interpolation")
+    assert (channel.value, main.value) == (4, 8)
+
+    set_item(at, "number_input", "Converter Rate (GHz)", 11.79648)
+    assert at.dataframe[0].value["Value"].tolist() == [368.64]
+    # 11796.48 MHz / 3 / 8
+    set_item(at, "selectbox", "Channel Interpolation", 3)
+    assert at.dataframe[0].value["Value"].tolist() == [491.52]
+    assert not at.exception
+
+
+def test_the_valid_modes_of_an_ad9172_are_those_with_the_pair() -> None:
+    from src.pages.helpers.jesd import get_jesd_controls, get_valid_jesd_modes
+
+    part = adijif.ad9172()
+    _, modes = get_jesd_controls(part)
+    found, _ = get_valid_jesd_modes(part, modes, {})
+    # 4 * 8 goes with modes 0, 1 and 2 too, at 14.7 Gbps. The DAC clock ends
+    # at 11.79 GHz with lanes that fast
+    assert [mode["mode"] for mode in found if mode["Valid"] == "Yes"] == ["4"]
+    # 9 GHz / 32 * 40 bits is 11.25 Gbps
+    part.sample_clock = 9e9 / 32
+    found, _ = get_valid_jesd_modes(part, modes, {})
+    valid = [mode["mode"] for mode in found if mode["Valid"] == "Yes"]
+    assert valid == ["0", "1", "2", "4"]

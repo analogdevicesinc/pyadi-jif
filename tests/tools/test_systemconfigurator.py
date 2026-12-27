@@ -370,3 +370,37 @@ def test_systemconfigurator_out_clk_pick_reaches_the_solver() -> None:
 
     assert not at.exception, [str(e.value) for e in at.exception]
     assert _solved_out_clk_select(at) == ["XCVR_PROGDIV_CLK"]
+
+
+def test_systemconfigurator_solves_the_ad9172_evaluation_board() -> None:
+    skip_solver("CPLEX")
+    at = _new_app()
+    navigate_to_systemconfigurator(at)
+    _set_selectbox(at, "converter_part_select", "ad9172")
+    _set_selectbox(at, "clock_part_select", "hmc7044")
+    _set_selectbox(at, "fpga_dev_kit_select", "zcu102")
+    for key, value in (
+        ("system_reference_rate_input", 122880000),
+        ("system_converter_clock_input", 11796.48),
+    ):
+        (item,) = (ni for ni in at.number_input if ni.key == key)
+        item.set_value(value).run()
+    (modes,) = (
+        sb for sb in at.selectbox if sb.key == "system_jesd_mode_select"
+    )
+    (mode,) = (name for name in modes.options if "Mode: 4 " in name)
+    modes.set_value(mode).run()
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert not at.error, [e.value for e in at.error]
+    shown = [json.loads(item.value) for item in at.json]
+    (part,) = (cfg for cfg in shown if "pll_config" in cfg)
+    assert part["interpolation"] == 32
+    pll = part["pll_config"]
+    # 11796.48 MHz / 8, what the dividers and the reference have to make
+    (outputs,) = (
+        cfg["output_clocks"] for cfg in shown if "output_clocks" in cfg
+    )
+    assert outputs["AD9172_ref_clk"]["rate"] * pll["n_div"] == pytest.approx(
+        1474.56e6 * pll["m_div"] * pll["vco_div"]
+    )

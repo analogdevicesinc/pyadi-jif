@@ -1,10 +1,9 @@
 """Test data of the dac_fmc family against Kuiper 2026_R1.
 
-The two boards with an AD9516 are ready and have spot checks: values of the
-solved configuration under ``pin="reference"``. Those with an AD9172 are
-blocked. The numbers of each entry are typed a second time, from the device
-trees, the register file of the AD9516 (``ad9144_fmc_ebz_ad9516.stp``) and the
-mode table of the HDL project.
+All entries are ready and have spot checks: values of the solved configuration
+under ``pin="reference"``. The numbers of each entry are typed a second time,
+from the device trees, the register file of the AD9516
+(``ad9144_fmc_ebz_ad9516.stp``) and the mode table of the HDL project.
 """
 
 import pytest
@@ -66,24 +65,75 @@ def _ad9516_spots(part, m, lanes):
 
 _AD9144 = "zynqmp-zcu102-rev10-ad9144-fmc-ebz"
 _AD9154 = "zynqmp-zcu102-rev10-ad9154-fmc-ebz"
+_AD9172_ZCU102 = "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4"
+_AD9172_ZC706 = "zynq-zc706-adv7511-ad9172-fmc-ebz"
+
+_MODE4 = {
+    "clock.vcxo": 122.88e6,
+    "clock.vco": 2949.12e6,
+    "clock.output_clocks.AD9172_ref_clk.rate": 368.64e6,
+    "clock.output_clocks.AD9172_ref_clk.divider": 8,
+    # LMFC 11.52 MHz, halved three times to get below 2 MHz
+    "clock.output_clocks.AD9172_sysref.rate": 1.44e6,
+    "clock.output_clocks.AD9172_sysref.divider": 2048,
+    "converter_AD9172.clocking_option": "integrated_pll",
+    # 368.64 MHz * 8 * 4
+    "converter_AD9172.pll_config.m_div": 1,
+    "converter_AD9172.pll_config.n_div": 4,
+    "converter_AD9172.pll_config.vco_div": 1,
+    # adi,channel-interpolation and adi,dac-interpolation
+    "datapath_AD9172.channel_interpolation": 4,
+    "datapath_AD9172.main_interpolation": 8,
+    "jesd_AD9172.jesd_mode": "4",
+    "jesd_AD9172.converter_clock": 11796480e3,
+    "jesd_AD9172.sample_clock": 368.64e6,
+    "jesd_AD9172.multiframe_clock": 11.52e6,
+    # 368.64 MSPS * 4 * 16 bits * 10 / 8 over 4 lanes
+    "jesd_AD9172.bit_clock": 7.3728e9,
+    "jesd_AD9172.M": 4,
+    "jesd_AD9172.L": 4,
+    "jesd_AD9172.F": 2,
+    "jesd_AD9172.S": 1,
+    "jesd_AD9172.HD": 1,
+    "jesd_AD9172.K": 32,
+    "jesd_AD9172.Np": 16,
+    "jesd_AD9172.CS": 0,
+    "fpga_AD9172.type": "qpll",
+    "fpga_AD9172.sys_clk_select": "XCVR_QPLL0",
+    "fpga_AD9172.out_clk_select": "XCVR_REFCLK_DIV2",
+}
 
 SPOT_CHECKS = {
     _AD9144: _ad9516_spots("AD9144", 2, 4),
     _AD9154: _ad9516_spots("AD9154", 4, 8),
-}
-
-_MISSING = {
-    "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": ("'ad9172'",),
-    "zynq-zc706-adv7511-ad9172-fmc-ebz": ("'ad9172'",),
+    _AD9172_ZCU102: {
+        **_MODE4,
+        "clock.output_clocks.zcu102_AD9172_ref_clk.rate": 368.64e6,
+        "clock.output_clocks.zcu102_AD9172_ref_clk.divider": 8,
+        # The output clock of the transceiver, its reference over 2
+        "clock.output_clocks.zcu102_AD9172_device_clk.rate": 184.32e6,
+        "fpga_AD9172.vco": 14.7456e9,
+        "fpga_AD9172.n": 40,
+        "fpga_AD9172.d": 2,
+    },
+    _AD9172_ZC706: {
+        **_MODE4,
+        "clock.output_clocks.zc706_AD9172_ref_clk.rate": 368.64e6,
+        "clock.output_clocks.zc706_AD9172_ref_clk.divider": 8,
+        "clock.output_clocks.zc706_AD9172_device_clk.rate": 184.32e6,
+        "fpga_AD9172.vco": 7.3728e9,
+        "fpga_AD9172.n": 20,
+        "fpga_AD9172.d": 1,
+    },
 }
 
 # N and M of the QPLL as the driver programs it, on a reference of 250 MHz
 # (10 GHz) and 368.64 MHz (14.7456 GHz and 7.3728 GHz)
 _DRIVER_QPLL = {
-    "zynqmp-zcu102-rev10-ad9144-fmc-ebz": {"n": 40, "m": 1},
-    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": {"n": 40, "m": 1},
-    "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": {"n": 40, "m": 1},
-    "zynq-zc706-adv7511-ad9172-fmc-ebz": {"n": 20, "m": 1},
+    _AD9144: {"n": 40, "m": 1},
+    _AD9154: {"n": 40, "m": 1},
+    _AD9172_ZCU102: {"n": 40, "m": 1},
+    _AD9172_ZC706: {"n": 20, "m": 1},
 }
 
 
@@ -106,29 +156,40 @@ def _channels(reference):
     }
 
 
-def check_dac_fmc_ebz_boards_wait_for_their_parts():
-    for boot_dir, parts in _MISSING.items():
-        preset = boards.from_kuiper(boot_dir)
-        assert preset.status == "blocked"
-        assert preset.design is not None and preset.reference is not None
-        for part in parts:
-            assert any(part in text for text in preset.blockers)
-        assert len(preset.blockers) == len(parts)
-        (link,) = preset.design.links
-        assert link.xcvr_pll_dividers == _DRIVER_QPLL[boot_dir]
-        with pytest.raises(NotImplementedError):
-            boards.build(preset.board.name, preset.carrier, preset.variant)
+def check_the_qpll_dividers_are_those_of_the_driver():
+    for boot_dir, dividers in _DRIVER_QPLL.items():
+        (link,) = boards.from_kuiper(boot_dir).design.links
+        assert link.xcvr_pll_dividers == dividers
 
 
-def check_ad9144_and_ad9154_are_ready():
-    for boot_dir in (_AD9144, _AD9154):
+def check_the_entries_are_ready():
+    for boot_dir in SPOT_CHECKS:
         preset = boards.from_kuiper(boot_dir)
         assert (preset.status, preset.blockers) == ("ready", ())
         # Nothing is taken out of the comparison to get there
         assert not preset.reference.waived
         assert not preset.reference.not_modelled
-        (link,) = preset.design.links
-        assert link.xcvr_pll_dividers == _DRIVER_QPLL[boot_dir]
+
+
+def check_the_ad9172_entries_solve_with_only_the_topology():
+    # Parts, connections, link and rates are held. The clock chip and the
+    # transceiver are free, and so is the reference of the DAC
+    for boot_dir in (_AD9172_ZCU102, _AD9172_ZC706):
+        preset = boards.from_kuiper(boot_dir)
+        solution = boards.solve_preset(preset, pin="topology")
+        section = solution.config["converter_AD9172"]
+        pll = section["pll_config"]
+        outputs = solution.config["clock"]["output_clocks"]
+        reference = outputs["AD9172_ref_clk"]["rate"]
+        assert 8 * pll["n_div"] * reference == pytest.approx(
+            11796480e3 * pll["m_div"] * pll["vco_div"]
+        )
+        differs = {
+            row.path for row in solution.report.rows if row.verdict == "differs"
+        }
+        free = ("tx.fpga.", "clock.", "outputs.", "tx.xcvr_pll", "tx.out_clk")
+        others = {path for path in differs if not path.startswith(free)}
+        assert others <= {"converters.dac.pll_config.n_div"}
 
 
 def check_the_ad9516_reports_its_dividers_as_given():
@@ -270,8 +331,8 @@ def check_ad9144_and_ad9154_state_the_shipped_numbers():
 
 
 def check_ad9172_mode4_states_the_shipped_numbers():
-    zcu102 = boards.from_kuiper("zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4")
-    zc706 = boards.from_kuiper("zynq-zc706-adv7511-ad9172-fmc-ebz")
+    zcu102 = boards.from_kuiper(_AD9172_ZCU102)
+    zc706 = boards.from_kuiper(_AD9172_ZC706)
     for preset in (zcu102, zc706):
         reference = preset.reference
         (tx,) = reference.links
@@ -288,13 +349,21 @@ def check_ad9172_mode4_states_the_shipped_numbers():
             "subclass": 1,
             "jesd_class": "jesd204b",
         }
-        # No source of the release states K
-        assert tx.jesd["K"].source == "derived"
+        # The driver reads K back from the DAC, as it does the framing
+        assert tx.jesd["K"].source == "runtime"
+        assert "ad917x_jesd_api.c" in tx.jesd["K"].cite
         # 11796480 kHz over 8 * 4; the 2949.12 MSPS of the zcu102 base tree
         # is overridden
         assert _plain(tx.converter) == {
             "converter_clock": 11796480e3,
-            "interpolation": 32,
+            "channel_interpolation": 4,
+            "main_interpolation": 8,
+        }
+        assert _plain(reference.converters["dac"]) == {
+            "clocking_option": "integrated_pll",
+            "pll_config.m_div": 1,
+            "pll_config.n_div": 4,
+            "pll_config.vco_div": 1,
         }
         assert tx.sample_rate_hz.value == 368.64e6
         assert tx.lane_rate_hz.value == 7.3728e9
