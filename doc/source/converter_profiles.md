@@ -70,9 +70,13 @@ Use `"ad9084_tx"` for a TX-only model or `"ad9084"` for the combined RX/TX model
 - RX CDDC and FDDC decimation;
 - TX CDUC and FDUC interpolation;
 - sample rates;
-- JESD204 class and `M`, `L`, `S`, and `Np` parameters.
+- JESD204 class and the `M`, `L`, `F`, `S`, `Np`, `K`, `N`, `CS`, and `HD` parameters.
 
-The importer currently validates Apollo profile schema version **9.1.0**. A different version raises an error before settings are applied. `bypass_version_check=True` is available for development, but should only be used after confirming that the exported JSON has a schema compatible with the parser; bypassing the check does not translate a changed schema.
+`K` sets the multiframe clock, and with it the SYSREF rates that are possible. A profile whose `K` and `F` don't fill its number of multiblocks is refused, and so is a link that the profile doesn't use.
+
+The JESD204 subclass is read but not applied. The Linux driver takes it from the device tree and writes it over the one of the profile. To model a link without SYSREF, set `sysref_source` of the converter. `adijif.converters.ad9084_util.parse_json_config()` returns the subclass, `E`, and whether a link is in use under `jesd_links`.
+
+The importer accepts Apollo profile schema versions **9.1.0** and **10.1.x**. Kuiper Linux 2026_R1 ships profiles of version 10.1.2. A different version raises an error before settings are applied. `bypass_version_check=True` is available for development, but should only be used after confirming that the exported JSON has a schema compatible with the parser; bypassing the check does not translate a changed schema.
 
 ### Validate the result
 
