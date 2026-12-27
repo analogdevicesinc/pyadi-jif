@@ -972,10 +972,91 @@ def check_fpga_shared_quads(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def check_converter_clock_tree(
+    system: "systemc", config: Dict
+) -> List[Violation]:
+    """Check the clock tree of each converter that states its dividers.
+
+    That is a part of the AD9081 family. Its device clock is the DAC clock,
+    or goes through the on-chip PLL: DAC clock * D = VCO, and the VCO is the
+    device clock / R * M * N. The solver has one expression for all of it, so
+    each limit and each divider that is set is worked out again here.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per rate off its rule or beyond its
+        limits, and per divider that no setting allows.
+    """
+    violations: List[Violation] = []
+    rates = output_clock_rates(config)
+    converters = system.converter
+    for conv in converters if isinstance(converters, list) else [converters]:
+        if not hasattr(conv, "_dac_clock_of"):
+            continue
+        section = config.get(f"converter_{conv.name}", config.get("converter"))
+        found = [rate for name, rate in rates.items() if conv._is_ref_clk(name)]
+        if not isinstance(section, dict) or not found:
+            continue
+        reference, dac_clock = found[0], conv._dac_clock_of(section)
+        pll = section.get("pll_config", {})
+        for name, allowed in conv._clock_dividers().items():
+            actual = pll.get(name, section.get(name))
+            if actual is not None and actual not in allowed:
+                nearest = min(allowed, key=lambda value: abs(value - actual))
+                violations.append(
+                    Violation(
+                        f"divider {name} of the {conv.name}",
+                        nearest,
+                        actual,
+                        f"the setting {name} of the converter allows {allowed}",
+                        "==" if len(allowed) == 1 else "in",
+                        unit="",
+                    )
+                )
+        if not pll:
+            limits = [("DAC clock", dac_clock, conv._dac_clock_limits())]
+            expected, rule = dac_clock, "the on-chip PLL is bypassed"
+        else:
+            vco, pfd = dac_clock * pll["d"], reference / pll["r"]
+            limits = [
+                ("DAC clock", dac_clock, conv._dac_clock_limits()),
+                ("on-chip VCO", vco, (conv.vco_min, conv.vco_max)),
+                ("on-chip PFD", pfd, (conv.pfd_min, conv.pfd_max)),
+            ]
+            expected = vco * pll["r"] / (pll["m_vco"] * pll["n_vco"])
+            rule = "DAC clock * D * R / (M * N) of the on-chip PLL"
+        if abs(reference - expected) > TOLERANCE_HZ:
+            violations.append(
+                Violation(
+                    f"device clock of the {conv.name}",
+                    expected,
+                    reference,
+                    rule,
+                )
+            )
+        for name, rate, (low, high) in limits:
+            if not low - TOLERANCE_HZ <= rate <= high + TOLERANCE_HZ:
+                below = rate < low
+                violations.append(
+                    Violation(
+                        f"{name} of the {conv.name}",
+                        low if below else high,
+                        rate,
+                        "limit of the part",
+                        ">=" if below else "<=",
+                    )
+                )
+    return violations
+
+
 DEFAULT_CHECKS: List[SolutionCheck] = [
     check_user_clock_constraints,
     check_given_rates,
     check_clock_chip_outputs,
+    check_converter_clock_tree,
     check_fpga_reference_rule,
     check_fpga_device_clock,
     check_fpga_sysref,

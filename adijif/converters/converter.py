@@ -4,7 +4,7 @@ import inspect
 import math
 from abc import ABCMeta, abstractmethod
 from numbers import Integral
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from ..common import core
 from ..draw import Layout, Node
@@ -69,6 +69,12 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
 
     """DSP data path of device"""
     datapath = None
+
+    _model_settings: Tuple[str, ...] = ()
+    """Settings the solver model of the part is built from. A system
+    rebuilds the model when one is changed after a solve. Converter classes
+    list those that are nothing else to a system, see
+    ``system._settings_signatures``."""
 
     _states_datapath = False
     """Whether the solution has the settings of :attr:`datapath` when the

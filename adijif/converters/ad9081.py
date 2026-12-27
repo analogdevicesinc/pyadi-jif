@@ -16,6 +16,40 @@ from .dac import dac
 from ..solvers import integer_var  # type: ignore # isort: skip # noqa: I202
 
 
+def _divider(name: str, text: str) -> property:
+    """Make the setting of one divider of the clock tree of the part.
+
+    The solver chooses from what it holds: one value, or a list of them. A
+    new part has every value of ``<name>_available``.
+
+    Args:
+        name (str): Name of the divider.
+        text (str): What the divider does, for the documentation.
+
+    Returns:
+        property: The setting.
+    """
+
+    def get(self: Any) -> Union[int, List[int]]:  # noqa: ANN401
+        value = getattr(self, f"_{name}")
+        if value is None:
+            return [*getattr(self, f"{name}_available")]
+        return [*value] if isinstance(value, list) else value
+
+    def put(self: Any, value: Union[int, List[int], None]) -> None:  # noqa: ANN401
+        if value is not None:
+            self._check_in_range(
+                value, getattr(self, f"{name}_available"), name
+            )
+        if isinstance(value, list):
+            if not value:
+                raise ValueError(f"{name} takes a divider or a list of them")
+            value = [*value]
+        setattr(self, f"_{name}", value)
+
+    return property(get, put, doc=text)
+
+
 class ad9081_core(converter, metaclass=ABCMeta):
     """AD9081 high speed MxFE model.
 
@@ -32,7 +66,15 @@ class ad9081_core(converter, metaclass=ABCMeta):
     through the following relation:
     dac_clock == ((m_vco * n_vco) / R * ref_clock) / D
 
+    A part without DACs has the same tree: its PLL still makes the clock that
+    is called the DAC clock here, and the ADC clock comes from it.
+
     For external clocks, the clock must be provided at the DAC clock rate
+
+    The dividers are the settings l, d, m_vco, n_vco and r. Each takes one
+    value or a list for the solver to choose from, and starts with all the
+    part has. On a combined part they belong to the part itself, not to its
+    adc and dac.
 
     Once we have the DAC clock the data rates can be directly evaluated into
     each JESD framer:
@@ -57,17 +99,33 @@ class ad9081_core(converter, metaclass=ABCMeta):
         "HD",
     ]
 
-    # Integrated PLL constants
+    # Dividers of the clock tree. UG-1578, Rev. A, "Clock Multiplier", and
+    # adi_ad9081_device_clk_pll_startup(), which calls m_vco n_div and n_vco
+    # m_div (adi_ad9081_device.c:410-497 at Linux 4b2e305bc496)
     l_available = [1, 2, 3, 4]
-    l = 1  # pylint:  disable=E741
+    _l: Union[int, List[int], None] = None
+    l = _divider(  # pylint:  disable=E741
+        "l", "l: Divider from the DAC clock to the ADC clock, 1 to 4."
+    )
     m_vco_available = [5, 7, 8, 11]  # 8 is nominal
-    m_vco = 8
+    _m_vco: Union[int, List[int], None] = None
+    m_vco = _divider(
+        "m_vco", "m_vco: Prescaler of the PLL feedback: 5, 7, 8 or 11."
+    )
     n_vco_available = [*range(2, 50 + 1)]
-    n_vco = 2
+    _n_vco: Union[int, List[int], None] = None
+    n_vco = _divider("n_vco", "n_vco: Divider of the PLL feedback, 2 to 50.")
     r_available = [1, 2, 3, 4]
-    r = 1
+    _r: Union[int, List[int], None] = None
+    r = _divider("r", "r: Divider of the reference of the PLL, 1 to 4.")
     d_available = [1, 2, 3, 4]
-    d = 1
+    _d: Union[int, List[int], None] = None
+    d = _divider(
+        "d",
+        "d: Divider from the VCO to the DAC clock, 1 to 4. The phase of the"
+        " DAC clock against SYSREF is not fixed when it is more than 1.",
+    )
+    _model_settings = ("l", "d", "m_vco", "n_vco", "r")
     # Integrated PLL limits
     pfd_min = 25e6
     pfd_max = 750e6
@@ -176,6 +234,34 @@ class ad9081_core(converter, metaclass=ABCMeta):
         return [clk, sysref]
 
     @abstractmethod
+    def _dac_clock_limits(self) -> Tuple[float, float]:
+        """Get the limits of the DAC clock, the output of the on-chip PLL.
+
+        Returns:
+            Tuple[float, float]: Lowest and highest rate in hertz.
+
+        Raises:
+            NotImplementedError: Method not implemented
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def _dac_clock_of(self, section: Dict) -> Union[int, float]:
+        """Work out the DAC clock a solution stands for.
+
+        Args:
+            section (Dict): Configuration of the part, from get_config.
+
+        Returns:
+            Union[int, float]: Rate in hertz the converters of the part
+            need.
+
+        Raises:
+            NotImplementedError: Method not implemented
+        """
+        raise NotImplementedError
+
+    @abstractmethod
     def _converter_clock_config(self) -> None:
         """Define source clocking relation based on ADC, DAC, or both.
 
@@ -224,7 +310,27 @@ class ad9081_core(converter, metaclass=ABCMeta):
                 f"{high / 1e9:g} GHz"
             )
 
-    def _pll_config(self, rxtx: bool = False) -> Dict:
+    def _choices(self, name: str) -> List[int]:
+        """Get the values a divider can have, as a list the solver can sort.
+
+        Args:
+            name (str): Name of the divider.
+
+        Returns:
+            List[int]: The values, one for a divider that is set.
+        """
+        value = getattr(self, name)
+        return [*value] if isinstance(value, list) else [value]
+
+    def _clock_dividers(self) -> Dict[str, List[int]]:
+        """Get the values the settings of the clock tree leave.
+
+        Returns:
+            Dict[str, List[int]]: Values by the name of the divider.
+        """
+        return {name: self._choices(name) for name in self._model_settings}
+
+    def _pll_config(self) -> Dict:
         if self.solver != "CPLEX":
             # Said first: no setting of the part changes it
             raise Exception(
@@ -235,16 +341,16 @@ class ad9081_core(converter, metaclass=ABCMeta):
         self._converter_clock_config()  # type: ignore
 
         self.config["ad9081_m_vco"] = self._convert_input(
-            [5, 7, 8, 11], self._variable_name("ad9081_m_vco")
+            self._choices("m_vco"), self._variable_name("ad9081_m_vco")
         )
         self.config["ad9081_n_vco"] = self._convert_input(
-            [*range(2, 51)], self._variable_name("ad9081_n_vco")
+            self._choices("n_vco"), self._variable_name("ad9081_n_vco")
         )
         self.config["ad9081_r"] = self._convert_input(
-            [1, 2, 3, 4], self._variable_name("ad9081_r")
+            self._choices("r"), self._variable_name("ad9081_r")
         )
         self.config["ad9081_d"] = self._convert_input(
-            [1, 2, 3, 4], self._variable_name("ad9081_d")
+            self._choices("d"), self._variable_name("ad9081_d")
         )
 
         self.config["ad9081_ref_clk"] = self._add_intermediate(
@@ -297,6 +403,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
         # else:
         #     raise Exception("Unknown solver: %s" % self.solver)
 
+        low, high = self._dac_clock_limits()
         self._add_equation(
             [
                 self.config["ad9081_vco"] >= self.vco_min,
@@ -307,19 +414,8 @@ class ad9081_core(converter, metaclass=ABCMeta):
                 >= self.pfd_min,
                 self.config["ad9081_ref_clk"] >= int(100e6),
                 self.config["ad9081_ref_clk"] <= int(2e9),
-                # self.config["converter_clk"] <= self.device_clock_max,
-                self.config["converter_clk"]
-                >= (
-                    self.converter_clock_min
-                    if not rxtx
-                    else self.dac.converter_clock_min  # type: ignore
-                ),
-                self.config["converter_clk"]
-                <= (
-                    self.converter_clock_max
-                    if not rxtx
-                    else self.dac.converter_clock_max  # type: ignore
-                ),
+                self.config["converter_clk"] >= low,
+                self.config["converter_clk"] <= high,
             ]
         )
 
@@ -441,6 +537,65 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         assert self.decimation == 8
         super().__init__(*args, **kwargs)
 
+    def _dac_clock_limits(self) -> Tuple[float, float]:
+        """Get the limits of the clock the ADC clock is divided from.
+
+        They are those of the DAC clock, also on a part without DACs: the
+        driver holds every part of the family to them
+        (AD9081_DAC_CLK_FREQ_HZ_MIN and _MAX, adi_ad9081.h:284-285).
+
+        Returns:
+            Tuple[float, float]: Lowest and highest rate in hertz.
+        """
+        return ad9081_tx.converter_clock_min, ad9081_tx.converter_clock_max
+
+    def _dac_clock_of(self, section: Dict) -> Union[int, float]:
+        """Work out the DAC clock a solution stands for.
+
+        Args:
+            section (Dict): Configuration of the part, from get_config.
+
+        Returns:
+            Union[int, float]: The ADC clock times its divider, in hertz.
+        """
+        return self.converter_clock * section["l"]
+
+    def get_config(self, solution: CpoSolveResult = None) -> Dict:
+        """Extract configurations from solver results.
+
+        Args:
+            solution (CpoSolveResult): CPlex solution. Only needed for CPlex solver
+
+        Returns:
+            Dict: Settings of the clock tree, with the divider of the ADC
+            clock as ``l``.
+        """
+        config = super().get_config(solution)
+        config["l"] = self._get_val(self.config["l"])
+        return config
+
+    def _check_adc_clock(self, clk: Any) -> None:  # noqa: ANN401
+        """Hold the ADC clock to its highest rate.
+
+        The lowest one, ``converter_clock_min``, is not checked, as it never
+        was: a new part, with a sample clock of 122.88 MHz, is below it.
+
+        Args:
+            clk (Any): Rate in hertz, or a solver expression of it.
+
+        Raises:
+            ValueError: The rate is beyond the limit.
+        """
+        high = self.converter_clock_max
+        if not isinstance(clk, (int, float)):
+            self._add_equation([clk <= high])
+        elif clk > high:
+            raise ValueError(
+                f"The ADC clock of the {self.name} ends at {high / 1e9:g}"
+                f" GHz. The sample clock and the decimation ask for"
+                f" {clk / 1e9:g} GHz"
+            )
+
     def _converter_clock_config(self) -> None:
         """RX specific configuration of internal PLL config.
 
@@ -448,8 +603,9 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         the RX clocking constraints
         """
         adc_clk = self.decimation * self.sample_clock
+        self._check_adc_clock(adc_clk)
         self.config["l"] = self._convert_input(
-            [1, 2, 3, 4], self._variable_name("l")
+            self._choices("l"), self._variable_name("l")
         )
         self.config["adc_clk"] = self._convert_input(adc_clk)
         self.config["converter_clk"] = self._add_intermediate(
@@ -465,7 +621,7 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
             with a device clock within the limits are left.
         """
         adc_clk = self.decimation * self.sample_clock
-        dividers = [*self.l_available]
+        allowed = dividers = self._choices("l")
         if isinstance(adc_clk, (int, float)):
             dividers = [
                 divider
@@ -475,7 +631,7 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
                 <= self.device_clock_max
             ]
             if not dividers:
-                self._check_direct_clock(adc_clk * max(self.l_available))
+                self._check_direct_clock(adc_clk * max(allowed))
         self.config["l"] = self._convert_input(
             dividers, self._variable_name("l")
         )
@@ -590,6 +746,25 @@ class ad9081_tx(ad9081_tx_draw, dac, ad9081_core):
         self.datapath.fduc_enabled = [True] * 8
         super().__init__(*args, **kwargs)
 
+    def _dac_clock_limits(self) -> Tuple[float, float]:
+        """Get the limits of the DAC clock.
+
+        Returns:
+            Tuple[float, float]: Lowest and highest rate in hertz.
+        """
+        return self.converter_clock_min, self.converter_clock_max
+
+    def _dac_clock_of(self, section: Dict) -> Union[int, float]:
+        """Work out the DAC clock a solution stands for.
+
+        Args:
+            section (Dict): Configuration of the part, from get_config.
+
+        Returns:
+            Union[int, float]: Rate in hertz.
+        """
+        return self.converter_clock
+
     def _converter_clock_config(self) -> None:
         """TX specific configuration of internall PLL config.
 
@@ -666,6 +841,25 @@ class ad9081(ad9081_core):
         )
         return [clk, "ad9081_adc_sysref", "ad9081_dac_sysref"]
 
+    def _dac_clock_limits(self) -> Tuple[float, float]:
+        """Get the limits of the DAC clock.
+
+        Returns:
+            Tuple[float, float]: Lowest and highest rate in hertz.
+        """
+        return self.dac._dac_clock_limits()
+
+    def _dac_clock_of(self, section: Dict) -> Union[int, float]:
+        """Work out the DAC clock a solution stands for.
+
+        Args:
+            section (Dict): Configuration of the part, from get_config.
+
+        Returns:
+            Union[int, float]: Rate in hertz.
+        """
+        return self.dac.converter_clock
+
     def _check_converter_clocks(self) -> Tuple[float, float]:
         """Check that the ADC clock can be made from the DAC clock.
 
@@ -684,9 +878,9 @@ class ad9081(ad9081_core):
             )
         else:
             l = int(round(l))
-        if l not in self.adc.l_available:
+        if l not in self._choices("l"):
             raise Exception(
-                f"ADC clock must be DAC clock/L where L={self.adc.l_available}."
+                f"ADC clock must be DAC clock/L where L={self._choices('l')}."
                 + f" Got {l} ({dac_clk}/{adc_clk})"
             )
         return adc_clk, dac_clk
@@ -788,7 +982,7 @@ class ad9081(ad9081_core):
             clk = self._direct_clock()
             self._check_direct_clock(clk)
         else:
-            clk = self._pll_config(rxtx=True)
+            clk = self._pll_config()
 
         # Objectives
         # self.model.Obj(self.config["sysref"])  # This breaks many searches

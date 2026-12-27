@@ -92,6 +92,35 @@ sys.converter.adc.K = 32
 sys.converter.adc.F = 4
 ```
 
+(converters-clock-dividers)=
+## Dividers of the on-chip PLL
+
+An AD9081, and every part of its family, makes its converter clocks from the device clock with an integer PLL:
+
+- DAC clock = device clock / `r` * `m_vco` * `n_vco` / `d`
+- ADC clock = DAC clock / `l`
+
+A receiver on its own has the same tree: its PLL still runs at the rate of a DAC clock, 2.9 to 12 GHz. The solver chooses the dividers. To have the ones that a driver programs, set them to one value each, or to a list to choose from. `None` gives a divider all its values back.
+
+```{exec_code}
+:caption_output: Clock tree of the receiver
+import adijif
+
+sys = adijif.system("ad9081_rx", "hmc7044", "xilinx", 100e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.converter.set_quick_configuration_mode("10.0", "jesd204c")
+sys.converter.datapath.cddc_decimations = [4] * 4
+sys.converter.datapath.fddc_decimations = [4] * 8
+sys.converter.sample_clock = 250e6
+sys.converter.l = 3  # the PLL runs at 3 * 4 GHz
+sys.converter.r = 1
+config = sys.solve({"AD9081_RX_ref_clk": 375e6})
+print(config["converter_AD9081_RX"])
+```
+
+On a combined part the dividers belong to the part, `sys.converter.r`, and not to its `adc` or `dac`. Its `l` follows from the two converter rates. With the PLL bypassed (`clocking_option = "direct"`), the device clock is the DAC clock and `l` is the only divider. The next solve after a change builds the model again and keeps your clock constraints.
+
 (converters-sysref-source)=
 ## Where a link gets SYSREF from
 

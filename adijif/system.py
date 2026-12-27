@@ -24,6 +24,7 @@ import numpy as np
 
 import adijif.solvers as solvers
 from adijif.clocks.clock import clock as clockc
+from adijif.common import _freeze_setting
 from adijif.converters.converter import converter as convc
 from adijif.optimization import (
     Objective,
@@ -912,7 +913,8 @@ class system(SystemPLL, system_draw):
         """Rebuild the model when a setting it was built from has changed.
 
         Covers converters that track editable profile state, the number
-        of chips of every converter, the source of SYSREF of every link,
+        of chips of every converter and the settings its class lists, the
+        source of SYSREF of every link,
         the FPGA settings, and the settings of a clock chip or PLL that
         lists them: they are read while the model is built, so one changed
         after a solve would otherwise be ignored without notice. An
@@ -968,14 +970,27 @@ class system(SystemPLL, system_draw):
         )
         return {
             "Converter": tuple(
-                (
-                    f"{conv.name}.instances",
+                setting
+                for conv in converters
+                for setting in (
                     (
-                        conv.instances,
-                        *(link.instances for _, link in self._links_of(conv)),
+                        f"{conv.name}.instances",
+                        (
+                            conv.instances,
+                            *(
+                                link.instances
+                                for _, link in self._links_of(conv)
+                            ),
+                        ),
+                    ),
+                    *(
+                        (
+                            f"{conv.name}.{name}",
+                            _freeze_setting(getattr(conv, name)),
+                        )
+                        for name in conv._model_settings
                     ),
                 )
-                for conv in converters
             ),
             "Link": tuple(
                 (f"{name}.sysref_source", link.sysref_source)
