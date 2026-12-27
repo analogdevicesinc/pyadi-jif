@@ -262,31 +262,35 @@ that makes a clock of the converter is not exported. The `error` then says which
 {
   "conv": "AD9081_RX",
   "clk": "HMC7044",
-  "fpga": "XILINX_BF",
+  "fpga": "XILINX",
   "vcxo": {
     "type": "fixed",
     "value": 100000000
   },
   "solver": "CPLEX",
   "converter_properties": {
-    "sample_clock": 1000000000,
-    "jesd_class": "jesd204c",
-    "M": 4,
-    "L": 8,
-    "F": 1
+    "sample_clock": 250000000,
+    "jesd_class": "jesd204b",
+    "M": 8,
+    "L": 4,
+    "F": 4,
+    "S": 1,
+    "Np": 16,
+    "K": 32
   },
-  "clock_properties": {
-    "jesd_class": "jesd204c"
+  "clock_properties": {},
+  "fpga_properties": {
+    "ref_clock_min": 60000000,
+    "ref_clock_max": 670000000,
+    "out_clk_select": "XCVR_REFCLK"
   },
-  "fpga_properties": {},
   "pll_configurations": [
     {
       "type": "inline",
       "name": "ADF4371",
       "target_component": "converter",
       "pll_properties": {
-        "r_divider": 1,
-        "n_divider": 20
+        "rf_div": 32
       }
     }
   ],
@@ -340,17 +344,24 @@ async def main():
         system_config = {
             "conv": "AD9081_RX",
             "clk": "HMC7044",
-            "fpga": "XILINX_BF",
+            "fpga": "XILINX",
             "vcxo": {"type": "fixed", "value": 100000000},
             "solver": "CPLEX",
             "converter_properties": {
-                "sample_clock": 1000000000,
-                "jesd_class": "jesd204c",
-                "M": 4,
-                "L": 8,
-                "F": 1,
+                "sample_clock": 250000000,
+                "jesd_class": "jesd204b",
+                "M": 8,
+                "L": 4,
+                "F": 4,
+                "S": 1,
+                "Np": 16,
+                "K": 32,
             },
-            "clock_properties": {"jesd_class": "jesd204c"},
+            "fpga_properties": {
+                "ref_clock_min": 60000000,
+                "ref_clock_max": 670000000,
+                "out_clk_select": "XCVR_REFCLK",
+            },
         }
         result = await client.call_tool(
             "solve_system", {"system_config_json": json.dumps(system_config)}

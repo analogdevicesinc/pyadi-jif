@@ -1,6 +1,8 @@
 # flake8: noqa
 import inspect
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -16,6 +18,15 @@ from adijif import agent_api, mcp_server
 from adijif.mcp_server import create_mcp_server
 
 from . import common
+
+DOC_PAGE = Path(__file__).parents[1] / "doc" / "source" / "mcp_server.md"
+
+
+def _doc_block(heading, language):
+    """First code block of a language after a heading of the tool page."""
+    page = DOC_PAGE.read_text(encoding="utf-8")
+    section = page.split(f"\n## {heading}\n")[1]
+    return re.search(rf"```{language}\n(.*?)```", section, re.DOTALL)[1]
 
 
 @pytest_asyncio.fixture
@@ -543,3 +554,30 @@ async def test_board_tools_tell_variants_and_carriers_apart(
     result = await mcp_client.call_tool("list_boards", {"carrier": "zc706"})
     listed = [p for b in result.data["boards"] for p in b["presets"]]
     assert {preset["carrier"] for preset in listed} == {"zc706"}
+
+
+@pytest.mark.asyncio
+async def test_documented_system_config_solves(mcp_client: Client):
+    """
+    Tests that the example of the schema section is a system that solves.
+    """
+    common.skip_solver("CPLEX")
+    config = _doc_block("`system_config_json` Schema", "json")
+    result = await mcp_client.call_tool(
+        "solve_system", {"system_config_json": config}
+    )
+    assert "error" not in result.data, result.data.get("error")
+    assert result.data["status"] == "solved"
+
+
+def test_documented_client_example_runs(capsys):
+    """
+    Tests that no part of the Python client example prints an error.
+    """
+    common.skip_solver("CPLEX")
+    code = _doc_block("Python Client Example", "python")
+    exec(compile(code, str(DOC_PAGE), "exec"), {})
+    printed = capsys.readouterr().out
+    assert "Error:" not in printed
+    assert "\nSolution: " in printed
+    assert "\nVerdicts: " in printed
