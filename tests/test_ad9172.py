@@ -733,6 +733,47 @@ def test_the_search_with_a_clock_chip_keeps_to_what_it_can_make():
     assert 368.64e6 <= found["sample_clock"] <= 385e6
 
 
+def test_the_search_with_a_direct_clock():
+    skip_solver("CPLEX")
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zcu102")
+    fpga.ref_clock_constraint = "Unconstrained"
+    device = part(2.95 * GHZ, channel=2, main=6, clocking_option="direct")
+    # The DAC clock starts at 2.91 GHz, and the VCO of the clock chip ends
+    # at 3.2 GHz
+    for sense, low, high in (("min", 2.91e9, 2.91e9), ("max", 3.19e9, 3.2e9)):
+        found = find_extreme_rate(
+            device,
+            target="sample",
+            sense=sense,
+            fpga=fpga,
+            clock=adijif.hmc7044(),
+            vcxo=122.88e6,
+            mode="4",
+        )
+        clock = found["clock_config"]["output_clocks"]["AD9172_ref_clk"]
+        assert clock["rate"] == pytest.approx(12 * found["sample_clock"])
+        assert low <= clock["rate"] <= high
+
+
+@pytest.mark.parametrize("main", [8, 6])
+def test_a_direct_search_keeps_to_the_clock_of_fast_lanes(main):
+    # Mode 4 with 20 bits on a lane: at 11 Gbps the DAC clock is 550 MHz *
+    # 16 or * 12, and above that it ends at 11.79 GHz. The lanes end at
+    # 770 MSPS
+    device = part(4 * GHZ, channel=2, main=main, clocking_option="direct")
+    skip_solver("CPLEX")
+    device._sample_clock = integer_var(
+        250_000_000, 800_000_000, name="sample_clock"
+    )
+    device.get_required_clocks()
+    device.model.maximize(device._sample_clock)
+    solution = device.model.solve(LogVerbosity="Quiet")
+    found = solution.get_value(device._sample_clock)
+    highest = min(11.79e9 / 2 / main, 770e6)
+    assert found == pytest.approx(highest, abs=1e-4 * highest)
+
+
 def test_the_highest_rates_by_channel_count():
     device = adijif.ad9172()
     device.datapath.channel_interpolation = 1

@@ -731,7 +731,10 @@ class ad9172(ad9172_draw, clock_tree, dac):
                 ]
             )
         if self.clocking_option == "direct":
-            clk = _snapped(self.converter_clock, *self._dac_clock_limits())
+            clk = self.converter_clock
+            # The limits of the sample clock hold it in a rate search
+            if _is_known(clk):
+                clk = _snapped(clk, *self._dac_clock_limits())
         else:
             clk = self._pll_config()
         return [clk, self.config.get("sysref")]

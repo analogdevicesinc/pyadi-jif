@@ -140,6 +140,53 @@ def test_a_search_returns_a_rate_that_the_part_takes(name, interpolation):
         assert found[0]["sample_clock"] == limit / interpolation
 
 
+def _searched(device, sense):
+    skip_solver("CPLEX")
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zcu102")
+    # No rule of the transceiver reference bounds the lanes from below
+    fpga.ref_clock_constraint = "Unconstrained"
+    return find_extreme_rate(
+        device,
+        target="sample",
+        sense=sense,
+        mode="4",
+        fpga=fpga,
+        clock=adijif.hmc7044(),
+        vcxo=122.88e6,
+    )
+
+
+@pytest.mark.parametrize("name", ["ad9144", "ad9152", "ad9154"])
+@pytest.mark.parametrize("option", ["direct", "integrated_pll"])
+def test_a_search_with_a_clock_chip(name, option):
+    # The DAC clock over 4, and 1.44 Gbps over 10 bits on a lane. The VCO of
+    # the HMC7044, 2.4 to 3.2 GHz, makes 1.6 GHz and nothing up to 2.25 GHz
+    highest = {"ad9144": 700e6, "ad9152": 562.5e6, "ad9154": 600e6}[name]
+    if (name, option) == ("ad9152", "direct"):
+        highest = 400e6
+    device = part("4", 100e6, 4, name=name, clocking_option=option)
+    for sense, rate in (("max", highest), ("min", 144e6)):
+        found = _searched(device, sense)
+        # The solver stops within 1e-4 of the best rate
+        assert found["sample_clock"] == pytest.approx(rate, rel=2e-4)
+        clocks = found["clock_config"]["output_clocks"]
+        reference = clocks[f"{device.name}_ref_clk"]["rate"]
+        if option == "direct":
+            assert reference == pytest.approx(found["sample_clock"] * 4)
+        else:
+            assert 35e6 <= reference <= 1e9
+
+
+def test_the_search_stays_out_of_the_gap_of_the_on_chip_pll():
+    # The VCO of the AD9152 makes no DAC clock from 1537.5 to 1687.5 MHz
+    device = part("4", 100e6, 4, name="ad9152")
+    device.clocking_option = "integrated_pll"
+    device.converter_clock_max = 1.6e9
+    found = _searched(device, "max")["sample_clock"]
+    assert (1 - 2e-4) * 1537.5e6 / 4 <= found <= 1537.5e6 / 4
+
+
 def test_the_ad9144_goes_further():
     # 2.8 GSPS and 12.4 Gbps. 700 MSPS with an interpolation of 4 are
     # 2.8 GHz

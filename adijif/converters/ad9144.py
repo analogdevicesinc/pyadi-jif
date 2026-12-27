@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Union
 from adijif.converters.ad9144_bf import ad9144_bf
 from adijif.converters.ad9144_draw import ad9144_draw
 from adijif.converters.converter import _ConverterClockLimit
-from adijif.gekko_trans import _exceeds
+from adijif.gekko_trans import _exceeds, _is_known
 
 from ..solvers import CpoSolveResult  # noqa: I202
 
@@ -273,8 +273,12 @@ class ad9144(ad9144_draw, ad9144_bf):
 
     def _pll_config(self) -> Dict:
         dac_clk = self.interpolation * self.sample_clock
-        self.config["dac_clk"] = self._convert_input(
-            dac_clk, self._variable_name("dac_clk")
+        # In a rate search it is an expression of the solver
+        known = _is_known(dac_clk)
+        self.config["dac_clk"] = (
+            self._convert_input(dac_clk, self._variable_name("dac_clk"))
+            if known
+            else dac_clk
         )
 
         self.config["BCount"] = self._convert_input(
@@ -312,9 +316,20 @@ class ad9144(ad9144_draw, ad9144_bf):
             )
 
         self.config["lo_div_mode_p2"] = self._convert_input(
-            2 ** (self._lo_div_mode(dac_clk) + 1),
+            2 ** (self._lo_div_mode(dac_clk) + 1)
+            if known
+            else [2 ** (mode + 1) for mode, _, _ in self._lo_div_modes],
             name=self._variable_name("lo_div_mode_p2"),
         )
+        if not known:
+            for mode, lowest, highest in self._lo_div_modes:
+                chosen = self.config["lo_div_mode_p2"] == 2 ** (mode + 1)
+                self._add_equation(
+                    [
+                        self.model.if_then(chosen, dac_clk >= lowest),
+                        self.model.if_then(chosen, dac_clk <= highest),
+                    ]
+                )
 
         self.config["vco"] = self._add_intermediate(
             self.config["dac_clk"] * self.config["lo_div_mode_p2"]
@@ -365,7 +380,7 @@ class ad9144(ad9144_draw, ad9144_bf):
         if self.clocking_option == "direct":
             clk = self.sample_clock * self.interpolation
             # LaneRate = (20 × DataRate × M)/L
-            assert self._same_rate(
+            assert not _is_known(clk) or self._same_rate(
                 self.bit_clock, (20 * self.sample_clock * self.M) / self.L
             ), f"{self.name} direct clock requirement invalid"
         else:
