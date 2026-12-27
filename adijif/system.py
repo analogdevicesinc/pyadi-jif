@@ -687,7 +687,7 @@ class system(SystemPLL, system_draw):
                 "No solution found"
                 + self._describe_given_rates()
                 + self._describe_sysref_limit()
-                + self._describe_whole_dividers()
+                + self._describe_missing_dividers()
             )
         self._solution = settle_last_objectives(
             self.model,

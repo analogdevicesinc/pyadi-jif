@@ -8,7 +8,10 @@ import pytest
 import adijif as jif
 import adijif.fpgas.xilinx.versal as versal
 from adijif.fpgas.xilinx.ultrascaleplus import UltraScalePlus
-from adijif.sys.verification import check_fpga_pll_dividers
+from adijif.sys.verification import (
+    check_fpga_pll_dividers,
+    check_fpga_pll_rates,
+)
 
 
 @pytest.mark.parametrize(
@@ -227,6 +230,63 @@ def test_versal_rpll_fractional_mode():
     )  # Allow small floating point error
 
 
+# -- the VCO at full rate --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "transceiver_type, speed_grade, highest",
+    [
+        # DS957, "LCPLL line rate range" of a GTY: at CLKOUT_RATE 1 the lanes
+        # end at 28.21, 14.105 and 7.0525 Gbps for D = 1, 2 and 4, and those
+        # of a -1 at 26.5625, 13.28125 and 6.640625 Gbps
+        ("GTYE5", "-2", 14.105e9),
+        ("GTYE5", "-1", 13.28125e9),
+        # DS959 has 16.375 Gbps for D = 2 of a GTYP
+        ("GTYP", "-2", 16.375e9),
+        ("GTYP", "-1", 16.375e9),
+    ],
+)
+def test_the_vco_of_an_lcpll_at_full_rate(
+    transceiver_type, speed_grade, highest
+):
+    model = versal.Versal(
+        transceiver_type=transceiver_type,
+        speed_grade=speed_grade,
+        solver="CPLEX",
+    )
+    lcpll = model.plls["LCPLL"]
+    assert lcpll.vco_max_at(1) == highest
+    assert lcpll.vco_max_at(2) == 16.375e9
+    # 7.5 Gbps is a VCO of 15 GHz with D * CLKOUT_RATE = 4
+    sets = [found[1:] for found in lcpll.vcos(7.5e9)]
+    assert sets == ([(2, 2), (4, 1)] if highest > 15e9 else [(2, 2)])
+
+
+@pytest.mark.parametrize("forced", [False, True])
+def test_the_solver_keeps_the_vco_at_full_rate(forced):
+    # 187.5 MHz * 80 = 15 GHz, with D = 4 and CLKOUT_RATE = 1 7.5 Gbps
+    def model(transceiver_type):
+        part = _versal(transceiver_type)
+        part.force_lcpll = forced
+        part.plls["RPLL"].N = 5
+        lcpll = part.plls["LCPLL"]
+        lcpll.D, lcpll.LCPLL_CLKOUTRATE = 4, 1
+        return part
+
+    def solve(part):
+        link = SimpleNamespace(name="link", bit_clock=7.5e9)
+        config = part.add_constraints({}, 187.5e6, link)
+        part.solve()
+        return part.get_config(config, link, 187.5e6)
+
+    assert solve(model("GTYP"))["vco"] == 15e9
+    with pytest.raises(Exception, match="Solution Not Found"):
+        solve(model("GTYE5"))
+    half = model("GTYE5")
+    half.plls["LCPLL"].D, half.plls["LCPLL"].LCPLL_CLKOUTRATE = 2, 2
+    assert solve(half)["vco"] == 15e9
+
+
 # -- the fraction of the feedback divider ----------------------------------
 
 
@@ -247,8 +307,8 @@ def _solve_pll(model, pll, bit_clock, reference, width=None):
     return model.get_config(config, cnv, reference)
 
 
-def _versal():
-    return versal.Versal(transceiver_type="GTYE5", solver="CPLEX")
+def _versal(transceiver_type="GTYE5"):
+    return versal.Versal(transceiver_type=transceiver_type, solver="CPLEX")
 
 
 def _gth():
@@ -333,7 +393,8 @@ def test_the_fraction_is_as_close_as_the_vco_has_to_be():
 def test_the_whole_part_next_to_a_fraction_is_limited(
     bit_clock, reference, whole
 ):
-    model = _versal()
+    # A GTYE5 ends at 28.21 Gbps
+    model = _versal("GTYP")
     lcpll = model.plls["LCPLL"]
     lcpll.M = [1]
     allowed = whole <= 80 and bit_clock <= 30.5e9 or bit_clock <= 25.78125e9
@@ -393,6 +454,72 @@ def test_the_fpga_allows_a_fraction_per_link(per_link):
     assert link["vco"] == 10e9
 
 
+@pytest.mark.parametrize("allowed", [False, True])
+@pytest.mark.parametrize("pll", [None, "XCVR_LCPLL", "XCVR_RPLL"])
+def test_a_failed_solve_says_that_no_fraction_helps(allowed, pll):
+    """10 GHz from 100.3 MHz is 99.7008973..., and 1003 is no power of 2.
+
+    So no number of 2**24 steps makes it, for any M.
+    """
+    sys = _daq2(reference=100.3e6)
+    sys.fpga.xcvr_pll_fractional_n = allowed
+    sys.fpga.sys_clk_select = pll
+    with pytest.raises(Exception, match="No solution found") as error:
+        sys.solve()
+    text = str(error.value)
+    assert "AD9680 (10 Gbps from 100.3 MHz)" in text
+    assert "whole or with a fraction" in text and "2**24" in text
+    assert "xcvr_pll_fractional_n" not in text
+
+
+def test_a_lane_rate_without_an_rpll_fraction_is_told_too():
+    # 256 MHz makes 10 Gbps with a fraction on the LCPLL only
+    sys = _daq2()
+    sys.fpga.sys_clk_select = "XCVR_RPLL"
+    with pytest.raises(Exception, match="No solution found") as error:
+        sys.solve()
+    assert "whole or with a fraction" in str(error.value)
+    assert "xcvr_pll_fractional_n" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "bit_clock, reference, settings, made",
+    [
+        # 10 GHz / 256 MHz is 39.0625: 1 of 16 steps
+        (10e9, 256e6, {}, True),
+        # 10 GHz / 100.3 MHz has no end in base 2
+        (10e9, 100.3e6, {}, False),
+        # 9.8304 GHz / 491.52 MHz = 20 and / 491.4 MHz = 20.0049
+        (9.8304e9, 491.4e6, {}, False),
+        # 12.375 GHz / 300 MHz is 41.25: a quarter of every width, 2**14 of
+        # the narrowest and 2**22 of the widest. With M = 2 it is a half
+        (24.75e9, 300e6, {"M": 1, "SDMDATA_max": 2**14}, True),
+        (24.75e9, 300e6, {"M": 1, "SDMDATA_max": 2**14 - 1}, False),
+        (24.75e9, 300e6, {"M": 1, "SDMDATA_min": 2**22}, True),
+        (24.75e9, 300e6, {"M": 1, "SDMDATA_min": 2**22 + 1}, False),
+        # An N that is set is the whole part
+        (24.75e9, 300e6, {"M": 1, "N": 41}, True),
+        (24.75e9, 300e6, {"M": 1, "N": 42}, False),
+        # 10 GHz / (312.5 MHz - 312.5 MHz / 2**19) and the next float up
+        (20e9, 10e9 / (32 + 2**-20), {"M": 1}, True),
+        (20e9, 10e9 / (32 + 2**-20) + 1e-3, {"M": 1}, False),
+    ],
+)
+def test_the_model_and_the_message_agree_on_a_fraction(
+    bit_clock, reference, settings, made
+):
+    model = _versal()
+    lcpll = model.plls["LCPLL"]
+    for name, value in settings.items():
+        setattr(lcpll, name, value)
+    assert lcpll.makes(bit_clock, reference, fraction=True) is made
+    if made:
+        assert _solve_pll(model, "LCPLL", bit_clock, reference)["sdm_data"]
+    else:
+        with pytest.raises(Exception, match="Solution Not Found"):
+            _solve_pll(model, "LCPLL", bit_clock, reference)
+
+
 def test_a_failed_solve_names_the_setting():
     sys = _daq2()
     with pytest.raises(Exception, match="No solution found") as error:
@@ -415,9 +542,10 @@ def test_the_setting_is_not_named_where_it_does_not_help():
     sys = _daq2(reference=250e6)
     sys.solve()
     # 250 MHz * 40 is the VCO. The kit takes no reference of 1.1 GHz
-    assert not sys.fpga._needs_fractional_n(sys.converter, 250e6)
-    assert sys.fpga._needs_fractional_n(sys.converter, 256e6)
-    assert not sys.fpga._needs_fractional_n(sys.converter, 1.1e9)
+    assert sys.fpga._missing_divider(sys.converter, 250e6) == ""
+    assert sys.fpga._missing_divider(sys.converter, 256e6) == "fraction"
+    assert sys.fpga._missing_divider(sys.converter, 100.3e6) == "any"
+    assert sys.fpga._missing_divider(sys.converter, 1.1e9) == ""
 
 
 def test_a_given_n_stays_whole():
@@ -449,6 +577,66 @@ def test_the_check_after_a_solve_finds_a_fraction_nobody_allowed():
     ]
     sys.fpga.xcvr_pll_fractional_n = {sys.converter: True}
     assert check_fpga_pll_dividers(sys, cfg) == []
+
+
+@pytest.mark.parametrize(
+    "edit, found",
+    [
+        # 250 MHz * 40 / 1 = 10 GHz, * 2 / (1 * 2) = 10 Gbps
+        ({}, []),
+        # The same rates with another set
+        ({"m": 2, "n": 80, "n_dot_frac": 80}, []),
+        ({"d": 2, "clkout_rate": 1}, []),
+        ({"n": 80}, [("feedback divider", 80, 40)]),
+        ({"n": 80, "n_dot_frac": 80}, [("VCO", 20e9, 10e9)]),
+        ({"m": 2}, [("VCO", 5e9, 10e9)]),
+        ({"d": 2}, [("lane rate", 10e9, 5e9)]),
+        ({"clkout_rate": 1}, [("lane rate", 10e9, 20e9)]),
+        (
+            {"sdm_data": 2**22, "sdm_width": 24},
+            [("feedback divider", 40.25, 40)],
+        ),
+        # A VCO that is off and dividers that agree with it
+        (
+            {"n": 41, "n_dot_frac": 41, "vco": 10.25e9},
+            [("lane rate", 10e9, 10.25e9)],
+        ),
+    ],
+)
+def test_the_check_after_a_solve_works_the_pll_rates_out(edit, found):
+    sys = _daq2(reference=250e6)
+    sys.fpga.xcvr_pll_dividers = {sys.converter: {"m": 1, "n": 40}}
+    cfg = sys.solve()
+    # The solver takes this one or D = 2 at full rate
+    cfg["fpga_AD9680"].update({"d": 1, "clkout_rate": 2, **edit})
+
+    assert check_fpga_pll_rates in sys.solution_checks
+    violations = check_fpga_pll_rates(sys, cfg)
+
+    assert [
+        (item.clock, item.expected, item.actual) for item in violations
+    ] == [
+        (f"{what} of the transceiver PLL of AD9680", expected, actual)
+        for what, expected, actual in found
+    ]
+
+
+@pytest.mark.parametrize("kit", ["zc706", "zcu102", "vcu118"])
+@pytest.mark.parametrize("flag", ["force_cpll", "force_qpll"])
+def test_the_pll_rates_of_the_other_families_are_checked(kit, flag):
+    # 5 Gbps, which every one of these PLLs makes
+    sys = _daq2(kit, reference=250e6)
+    sys.converter.sample_clock = 500e6
+    sys.clock.rates["AD9680_ref_clk"] = 500e6
+    sys.clock.rates["AD9680_sysref"] = 500e6 / 128
+    sys.clock.rates[f"{kit}_AD9680_device_clk"] = 125e6
+    setattr(sys.fpga, flag, True)
+    cfg = sys.solve()
+    assert check_fpga_pll_rates(sys, cfg) == []
+
+    cfg["fpga_AD9680"]["d"] *= 2
+    (item,) = check_fpga_pll_rates(sys, cfg)
+    assert (item.expected, item.actual) == (5e9, 2.5e9)
 
 
 def test_the_rpll_limit_holds_for_a_lane_rate_the_solver_chooses():

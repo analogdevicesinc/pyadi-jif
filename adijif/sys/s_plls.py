@@ -1,6 +1,6 @@
 """Cross part connector methods for system models."""
 
-from typing import Any, List, Tuple, Union
+from typing import Any, Dict, List, Tuple, Union
 
 import numpy as np
 
@@ -253,38 +253,48 @@ class SystemPLL:
             f"which is what {', '.join(links)} can take"
         )
 
-    def _describe_whole_dividers(self) -> str:
-        """Say which links need a fraction, for a solve that found nothing.
+    def _describe_missing_dividers(self) -> str:
+        """Say which links lack a divider, for a solve that found nothing.
 
         Returns:
-            str: A sentence to append, empty unless the reference of a link
+            str: Sentences to append, empty unless the reference of a link
             is given and no whole feedback divider makes its lane rate.
         """
-        needs_fraction = getattr(self.fpga, "_needs_fractional_n", None)
-        if needs_fraction is None:
+        missing_divider = getattr(self.fpga, "_missing_divider", None)
+        if missing_divider is None:
             return ""
         rates = dict(self._given_rates())
         for record in self._clock_constraints:
             if record.kind == "equal_to" and record.is_numeric:
                 rates[record.name] = record.value
-        found = []
+        found: Dict[str, List[str]] = {"fraction": [], "any": []}
         for name, link in self._named_links():
             reference = rates.get(
                 f"{name}_fpga_ref_clk",
                 rates.get(f"{self.fpga.name}_{name}_ref_clk"),
             )
-            if reference and needs_fraction(link, reference):
-                found.append(
-                    f"{name} ({link.bit_clock / 1e9:g} Gbps from "
-                    f"{reference / 1e6:g} MHz)"
+            missing = reference and missing_divider(link, reference)
+            if missing:
+                found[missing].append(
+                    f"{name} ({link.bit_clock / 1e9:.10g} Gbps from "
+                    f"{reference / 1e6:.10g} MHz)"
                 )
-        if not found:
-            return ""
-        return (
-            ". No whole feedback divider of a transceiver PLL makes the lane "
-            f"rate of {', '.join(found)}. The LCPLL can add a fraction to the "
-            "divider: set fpga.xcvr_pll_fractional_n to allow it"
-        )
+        text = ""
+        if found["fraction"]:
+            text += (
+                ". No whole feedback divider of a transceiver PLL makes the "
+                f"lane rate of {', '.join(found['fraction'])}. The LCPLL can "
+                "add a fraction to the divider: set "
+                "fpga.xcvr_pll_fractional_n to allow it"
+            )
+        if found["any"]:
+            text += (
+                ". No feedback divider of a transceiver PLL, whole or with a "
+                f"fraction, makes the lane rate of {', '.join(found['any'])}. "
+                "It has to be exact, and a fraction has up to 2**24 steps. "
+                "Another transceiver reference is needed"
+            )
+        return text
 
     def _can_ask_for_more_than(self, limit: Union[int, float]) -> bool:
         """Say whether a setting can ask the generator for a faster SYSREF.

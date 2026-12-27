@@ -56,10 +56,12 @@ The solver tries to use the CPLL since it is more flexible architecturally. For 
 
 Each transceiver type enforces its serializer line-rate ceiling (max speed
 grade, per the Xilinx family datasheets): GTXE2 12.5, GTHE2 13.1,
-GTHE3/GTHE4 16.375, GTYE3 30.5, GTYE5 28.21, and GTYE4/GTYP 32.75 Gb/s. A solve
-whose JESD lane rate exceeds the configured transceiver's ceiling raises
+GTHE3/GTHE4 16.375, GTYE3 30.5, and GTYE4 32.75 Gb/s. The ceiling of a
+[Versal transceiver](#fpgas-versal) follows `speed_grade`, and it has a lowest
+rate as well. A solve whose JESD lane rate is outside these limits raises
 immediately with a descriptive error rather than emitting a configuration
-the GT wizard would reject.
+the GT wizard would reject. `max_lane_rate` and `min_lane_rate` of the FPGA
+object have the two rates.
 
 ### Current known limitations
 
@@ -79,11 +81,21 @@ Both PLLs use whole feedback dividers, and the LCPLL can have a
 [fraction](#xcvr-pll-fractional-n) if you allow it. Versal also introduces two
 transceiver variants:
 
--   **GTYE5**: the GTY, as in the Versal AI Core part of the VCK190. Max line rate
-    28.21 Gb/s.
--   **GTYP**: as in the Versal Premium part of the VPK180. Max line rate
-    32.75 Gb/s, which the data sheet gives for the fastest speed grade. The -2 of
-    the VPK180 has 32.00 Gb/s, and the model does not tell the grades apart.
+-   **GTYE5**: the GTY, as in the Versal AI Core part of the VCK190
+-   **GTYP**: as in the Versal Premium part of the VPK180
+
+Their lanes run from 1.2 Gb/s up to a rate that depends on the speed grade
+(DS957 and DS959). Both kits have a -2:
+
+| `speed_grade` | GTYE5 | GTYP |
+| --- | --- | --- |
+| -1 | 26.5625 Gb/s | 26.5625 Gb/s |
+| -2 | 28.21 Gb/s | 32 Gb/s |
+| -3 | As a -2, because the data sheet has no -3 | 32.75 Gb/s |
+
+A -1 on its lowest supply voltage ends at 25.78125 Gb/s, which the model doesn't
+check. The LCPLL of a GTYE5 has a further limit: at full rate (`clkout_rate` 1)
+its VCO ends at half the highest lane rate, 14.105 GHz for a -2.
 
 By default the solver selects between RPLL and LCPLL automatically. To force a
 specific PLL use `force_rpll` or `force_lcpll` on the FPGA object, or its name in

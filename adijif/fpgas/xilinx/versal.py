@@ -15,7 +15,7 @@ References:
 - DS959 Versal Premium Data Sheet
 """
 
-from typing import List, Union
+from typing import List, Optional, Union
 
 from docplex.cp.modeler import if_then
 
@@ -24,6 +24,45 @@ from ...converters.converter import converter as conv
 from ...gekko_trans import _is_known, gekko_translation
 from ...solvers import CpoIntVar, GK_Intermediate, GK_Operators, GKVariable
 from .pll import FractionalN, XilinxPLL
+
+MAX_LANE_RATES = {
+    "GTYE5": {-1: 26.5625e9, -2: 28.21e9, -3: 28.21e9},
+    "GTYP": {-1: 26.5625e9, -2: 32e9, -3: 32.75e9},
+}
+"""Highest lane rate in bits per second by transceiver type and speed grade:
+F_GTYMAX of DS957 and F_GTYPMAX of DS959, for a VCCINT of 0.80 V, and 0.88 V
+for the -3. A -2 has the same rate at every voltage. A -1 has 25.78125 Gb/s at
+0.70 V, which a speed grade does not tell. DS957 has no -3 for a GTY, so it is
+taken as a -2. The -3 has 32.75 Gb/s with the LPM equalizer and 32 with DFE."""
+
+MIN_LANE_RATE = 1.2e9
+"""Lowest lane rate in bits per second, F_GTYMIN of DS957 and F_GTYPMIN of
+DS959: one for every speed grade and voltage."""
+
+
+def get_max_lane_rate(
+    transceiver_type: str, speed_grade: Union[int, str]
+) -> float:
+    """Get the highest lane rate of a Versal transceiver.
+
+    Args:
+        transceiver_type (str): "GTYE5" or "GTYP".
+        speed_grade (int, str): Such as -2, "-2" or "-3E".
+
+    Returns:
+        float: Lane rate in bits per second.
+
+    Raises:
+        ValueError: The data sheets have no such speed grade.
+    """
+    rates = MAX_LANE_RATES[transceiver_type]
+    for grade, rate in rates.items():
+        if str(speed_grade)[:2] == str(grade):
+            return rate
+    raise ValueError(
+        f"speed_grade {speed_grade!r} is unknown for a {transceiver_type}. "
+        + f"Choices: {', '.join(str(grade) for grade in rates)}"
+    )
 
 
 class Versal(XilinxPLL, core, gekko_translation):
@@ -67,11 +106,16 @@ class Versal(XilinxPLL, core, gekko_translation):
 
         Returns:
             dict: Updated configuration dictionary.
+
+        Raises:
+            ValueError: Both PLLs are forced.
         """
         assert self.plls, "No PLLs configured. Run the add_plls method"
-        assert not (self.force_rpll and self.force_lcpll), (
-            "Both RPLL and LCPLL enabled"
-        )
+        if self.force_rpll and self.force_lcpll:
+            raise ValueError(
+                "force_rpll and force_lcpll are both set, and a lane runs from"
+                " one of the two"
+            )
         for pll in self.plls:
             config = self.plls[pll].add_constraints(config, fpga_ref, converter)
         # 2-way mutual exclusivity: rpll XOR lcpll
@@ -356,7 +400,8 @@ class RPLL(FractionalN):
 class LCPLL(FractionalN):
     """LC-Tank PLL (LCPLL) for Versal transceivers.
 
-    VCO Range: 8.0 - 16.375 GHz
+    VCO Range: 8.0 - 16.375 GHz, on a GTYE5 at full rate up to half the
+    highest lane rate (14.105 GHz for a -2)
     Input Divider M: [1, 2, 3, 4]
     Feedback Divider N:
         - Integer mode: [13, 14, ..., 160]
@@ -393,6 +438,32 @@ class LCPLL(FractionalN):
         raise Exception(
             f"Unknown vco_max for transceiver type {self.parent.transceiver_type}"
         )
+
+    @property
+    def _full_rate_lane_max(self) -> Optional[float]:
+        """Limit of ``2 * f_VCO / LCPLL_CLKOUTRATE``, None without one.
+
+        DS957, "LCPLL line rate range" of a GTY: at a CLKOUT_RATE of 1 every
+        output divider D ends at F_GTYMAX / D. The VCO is then at most half of
+        F_GTYMAX, 14.105 GHz for a -2, and not 16.375 GHz. At a CLKOUT_RATE of
+        2 the VCO ends first. DS959 has no such limit for a GTYP.
+        """
+        if self.parent.transceiver_type != "GTYE5":
+            return None
+        return get_max_lane_rate("GTYE5", self.parent.speed_grade)
+
+    def vco_max_at(self, clkout_rate: int) -> Union[int, float]:
+        """Get the highest VCO rate at an output rate.
+
+        Args:
+            clkout_rate (int): LCPLL_CLKOUTRATE.
+
+        Returns:
+            int, float: Rate in hertz.
+        """
+        if self._full_rate_lane_max is None:
+            return self.vco_max
+        return min(self.vco_max, self._full_rate_lane_max * clkout_rate / 2)
 
     M_available = [1, 2, 3, 4]
     _M = [1, 2, 3, 4]
@@ -615,5 +686,16 @@ class LCPLL(FractionalN):
                 ),
             ]
         )
+        if self._full_rate_lane_max is not None:
+            self._add_equation(
+                [
+                    if_then(
+                        config[converter.name + f"_use_{pname}"] == 1,
+                        2 * config[converter.name + f"_vco_{pname}"]
+                        <= self._full_rate_lane_max
+                        * config[converter.name + f"_clkout_rate_{pname}"],
+                    )
+                ]
+            )
 
         return config

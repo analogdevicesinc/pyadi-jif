@@ -2,6 +2,7 @@
 
 import copy
 import math
+from fractions import Fraction
 from itertools import product
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -318,9 +319,10 @@ class FractionalN(PLLCommon):
     lane rate in bits per second, and the lowest and the highest whole part
     of N up to it. None above the last one."""
 
-    max_fraction_error = 0.25
-    """Largest offset in hertz of the VCO a fraction makes from the one the
-    lane rate needs."""
+    _VCO_NOISE = 1e-3
+    """Offset in hertz of a VCO that is float arithmetic. A fraction has to
+    make the lane rate exactly: the two ends of a link run from one clock, and
+    a lane that is off by a hertz slips against its device clock."""
 
     N_available: List[int]
     """Numbers N can have without a fraction."""
@@ -414,11 +416,22 @@ class FractionalN(PLLCommon):
         """
         if self.force_integer_mode:
             return []
+        return self._whole_parts(converter.bit_clock)
+
+    def _whole_parts(self, bit_clock: Any) -> List[int]:  # noqa: ANN401
+        """List the whole parts of N the PLL takes with a fraction.
+
+        Args:
+            bit_clock (Any): Lane rate in bits per second, a number or an
+                expression of the solver.
+
+        Returns:
+            List[int]: The numbers, for a lane rate that is not known those
+            of any lane rate.
+        """
         limits = self.fraction_limits
-        if _is_known(converter.bit_clock):
-            limits = [
-                at for at in limits if not _exceeds(converter.bit_clock, at[0])
-            ][:1]
+        if _is_known(bit_clock):
+            limits = [at for at in limits if not _exceeds(bit_clock, at[0])][:1]
         found = {n for _, low, high in limits for n in range(low, high + 1)}
         given = _items(self.N)
         if set(given) != set(self.N_available):
@@ -427,6 +440,17 @@ class FractionalN(PLLCommon):
 
     clkout_rates: Union[int, List[int]] = 1
     """Divider between the VCO and the output of the PLL."""
+
+    def vco_max_at(self, clkout_rate: int) -> Union[int, float]:
+        """Get the highest VCO rate at an output rate.
+
+        Args:
+            clkout_rate (int): Divider between the VCO and the output.
+
+        Returns:
+            int, float: Rate in hertz.
+        """
+        return self.vco_max
 
     def vcos(self, bit_clock: Union[int, float]) -> List[Tuple[Any, int, int]]:
         """List the VCO rates that make a lane rate.
@@ -444,7 +468,7 @@ class FractionalN(PLLCommon):
             (bit_clock * d * rate / 2, d, rate)
             for d, rate in product(_items(self.D), _items(self.clkout_rates))
             if not _exceeds(self.vco_min, bit_clock * d * rate / 2)
-            and not _exceeds(bit_clock * d * rate / 2, self.vco_max)
+            and not _exceeds(bit_clock * d * rate / 2, self.vco_max_at(rate))
         ]
 
     def makes(
@@ -459,27 +483,52 @@ class FractionalN(PLLCommon):
             bit_clock (int, float): Lane rate in bits per second.
             reference (int, float): Reference in hertz.
             fraction (bool): With a feedback divider that has a fraction,
-                instead of a whole one.
+                instead of a whole one. The model takes the same ones: a
+                number of steps of a modulator width, from
+                ``SDMDATA_min`` to ``SDMDATA_max``, that makes the rate
+                exactly.
 
         Returns:
             bool: Whether a set of the dividers the PLL has now does.
         """
-        ranges = [
-            (low, high + 1)
-            for highest, low, high in self.fraction_limits
-            if not _exceeds(bit_clock, highest)
-        ][:1]
+        partial = self._whole_parts(bit_clock) if fraction else []
         for vco, _, _ in self.vcos(bit_clock):
             for m in _items(self.M):
                 n = vco * m / reference
                 if fraction:
-                    if any(low < n < high for low, high in ranges):
+                    if int(n) in partial and self._has_fraction(
+                        vco * m, reference
+                    ):
                         return True
                 elif any(
                     math.isclose(n, whole, rel_tol=RATE_TOLERANCE)
                     for whole in _items(self.N)
                 ):
                     return True
+        return False
+
+    def _has_fraction(
+        self, rate: Union[int, float], reference: Union[int, float]
+    ) -> bool:
+        """Whether a setting of the modulator makes a rate exactly.
+
+        Args:
+            rate (int, float): VCO times M in hertz.
+            reference (int, float): Reference in hertz.
+
+        Returns:
+            bool: Whether the part of the divider behind the point is a
+            number of steps the modulator has.
+        """
+        ratio = Fraction(rate) / Fraction(reference)
+        for width in _items(self.SDMWIDTH):
+            data = round((ratio - int(ratio)) * 2**width)
+            highest = min(self.SDMDATA_max, 2**width - 1)
+            if not max(1, self.SDMDATA_min) <= data <= highest:
+                continue
+            made = (int(ratio) + Fraction(data, 2**width)) * Fraction(reference)
+            if abs(made - Fraction(rate)) <= self._VCO_NOISE:
+                return True
         return False
 
     def _add_feedback_divider(
@@ -578,11 +627,12 @@ class FractionalN(PLLCommon):
         converter: conv,
         vco: Any,  # noqa: ANN401
     ) -> None:
-        """Keep a fraction to the lane rate, closer than the solver does.
+        """Keep a fraction to the lane rate exactly.
 
-        One step of ``sdm_data`` moves the VCO by a few hertz. That is
+        One step of ``sdm_data`` moves the VCO by a few hertz. That can be
         within the tolerance of the solver for an equation of two rates, and
-        not for their difference.
+        not for their difference. What is left is float arithmetic, so
+        ``makes`` and the model agree on the fractions there are.
 
         Args:
             config (dict): Configuration of the link.
@@ -596,8 +646,8 @@ class FractionalN(PLLCommon):
         offset = config[f"{link}_vco_{pname}"] - vco
         self._add_equation(
             [
-                if_then(fractional == 1, offset <= self.max_fraction_error),
-                if_then(fractional == 1, offset >= -self.max_fraction_error),
+                if_then(fractional == 1, offset <= self._VCO_NOISE),
+                if_then(fractional == 1, offset >= -self._VCO_NOISE),
             ]
         )
 

@@ -950,8 +950,31 @@ def test_both_versal_force_flags_are_an_error():
     system = _versal_at_10_gbps()
     system.fpga.force_lcpll = system.fpga.force_rpll = True
 
-    with pytest.raises(AssertionError, match="LCPLL|RPLL"):
+    with pytest.raises(ValueError) as error:
         system.initialize()
+    text = str(error.value)
+    assert "force_lcpll" in text and "force_rpll" in text
+    assert "AD9680" in text
+
+
+@pytest.mark.parametrize(
+    "kit, flags",
+    [
+        ("zc706", ("force_cpll", "force_qpll")),
+        ("zcu102", ("force_cpll", "force_qpll1")),
+        ("zcu102", ("force_qpll", "force_qpll1")),
+    ],
+)
+def test_two_force_flags_are_an_error_that_names_them(kit, flags):
+    system = _ad9680(kit)
+    for flag in flags:
+        setattr(system.fpga, flag, {system.converter: True})
+
+    with pytest.raises(ValueError) as error:
+        system.initialize()
+    text = str(error.value)
+    assert flags[0] in text and flags[1] in text
+    assert system.converter.name in text
 
 
 @pytest.mark.parametrize(

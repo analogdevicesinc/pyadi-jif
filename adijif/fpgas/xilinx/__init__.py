@@ -20,6 +20,8 @@ from .bf import CPLLConfigurationError, xilinx_bf
 from .sevenseries import SevenSeries as SSTransceiver
 from .shared_quads import xilinx_shared_quads
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
+from .versal import MAX_LANE_RATES as VERSAL_MAX_LANE_RATES
+from .versal import MIN_LANE_RATE, get_max_lane_rate
 from .versal import Versal as VersalTransceiver
 from .xilinx_draw import xilinx_draw
 
@@ -192,7 +194,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
     # Serializer line-rate ceilings per transceiver type (max speed grade),
     # from the Xilinx family datasheets (DS181/DS191 7-series, DS892/DS925
-    # UltraScale(+), DS957/DS959 Versal). The PLL models only bound the VCO, which
+    # UltraScale(+)). Those of a Versal part follow its speed grade, see
+    # versal.MAX_LANE_RATES. The PLL models only bound the VCO, which
     # permits line rates the SERDES itself cannot do (e.g. a GTHE4 QPLL VCO
     # of 11.9625 GHz with D=1 implies 23.925 Gbps, beyond GTH's 16.375).
     _max_lane_rates = {
@@ -202,13 +205,14 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "GTHE4": 16.375e9,
         "GTYE3": 30.5e9,
         "GTYE4": 32.75e9,
-        "GTYE5": 28.21e9,
-        "GTYP": 32.75e9,
     }
 
     @property
     def max_lane_rate(self) -> float:
         """Maximum serializer line rate for the configured transceiver type.
+
+        On a Versal part it is that of ``speed_grade``. On any other part it
+        is that of the fastest speed grade.
 
         Returns:
             float: Line-rate ceiling in bits/second.
@@ -216,12 +220,26 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         Raises:
             Exception: If the transceiver type has no known ceiling.
         """
+        if self.transceiver_type in VERSAL_MAX_LANE_RATES:
+            return get_max_lane_rate(self.transceiver_type, self.speed_grade)
         if self.transceiver_type not in self._max_lane_rates:
             raise Exception(
                 "Unknown max lane rate for transceiver type "
                 f"{self.transceiver_type}"
             )
         return self._max_lane_rates[self.transceiver_type]
+
+    @property
+    def min_lane_rate(self) -> float:
+        """Minimum serializer line rate for the configured transceiver type.
+
+        Returns:
+            float: Lowest line rate in bits/second of a Versal part, and 0
+            for any other part, where the model has no limit but the PLLs.
+        """
+        if self.transceiver_type in VERSAL_MAX_LANE_RATES:
+            return MIN_LANE_RATE
+        return 0.0
 
     def trx_gen(self) -> int:
         """Get transceiver generation (2,3,4,5).
@@ -1614,10 +1632,10 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         lcpll = self._transceiver_models[converter.name].plls["LCPLL"]
         lcpll.force_integer_mode = not self._allows_fractional_n(converter)
 
-    def _needs_fractional_n(
+    def _missing_divider(
         self, converter: conv, fpga_ref: Union[int, float]
-    ) -> bool:
-        """Whether only a fraction makes a lane rate from a reference.
+    ) -> str:
+        """Tell which feedback divider a lane rate needs and does not have.
 
         For the message of a solve that found nothing.
 
@@ -1626,30 +1644,35 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             fpga_ref (int, float): Reference of the transceiver in hertz.
 
         Returns:
-            bool: True when no whole feedback divider of a PLL the link can
-                use makes its lane rate, and xcvr_pll_fractional_n would
-                help. False when that cannot be told.
+            str: "fraction" when no whole feedback divider of a PLL the
+                link can use makes its lane rate, and xcvr_pll_fractional_n
+                would help. "any" when a fraction does not make it either.
+                Empty when a divider the link may have does, or when that
+                cannot be told.
         """
         model = self._transceiver_models.get(converter.name)
         plls = self._link_plls.get(converter.name, [])
         dividers = self._get_for_converter("xcvr_pll_dividers", converter)
         if (
             self.fpga_generation() != "Versal"
-            or "lcpll" not in plls
             or "n" in (dividers or {})
-            or self._allows_fractional_n(converter)
             or not _is_known(converter.bit_clock)
             or not self.ref_clock_min <= fpga_ref <= self.ref_clock_max
         ):
-            return False
-        if any(
-            model.plls[pll.upper()].makes(converter.bit_clock, fpga_ref)
-            for pll in plls
+            return ""
+        candidates = [model.plls[pll.upper()] for pll in plls]
+        lane_rate = converter.bit_clock
+        if not any(pll.vcos(lane_rate) for pll in candidates) or any(
+            pll.makes(lane_rate, fpga_ref) for pll in candidates
         ):
-            return False
-        return model.plls["LCPLL"].makes(
-            converter.bit_clock, fpga_ref, fraction=True
-        )
+            return ""
+        # A lane never runs from an RPLL with a fraction
+        if "lcpll" in plls and model.plls["LCPLL"].makes(
+            lane_rate, fpga_ref, fraction=True
+        ):
+            allowed = self._allows_fractional_n(converter)
+            return "" if allowed else "fraction"
+        return "any"
 
     def _check_converter_keys(
         self, name: str, value: Dict, links: Optional[List[conv]] = None
@@ -1835,6 +1858,12 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
                     + "force_ flag each: "
                     + ", ".join(f"force_{found}" for found in available)
                 )
+        both = [f"force_{pll}" for pll in available if force[pll]]
+        if len(both) > 1:
+            raise ValueError(
+                f"{' and '.join(both)} are both set for {converter.name}, and "
+                + "a link runs from one PLL. Set one of them"
+            )
 
         allowed = list(available)
         select = self._get_for_converter("sys_clk_select", converter)
@@ -2658,12 +2687,12 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
         Raises:
             Exception: Unsupported solver, or the converter's lane rate
-                exceeds the transceiver's line-rate ceiling.
+                is outside the line rates of the transceiver.
         """
         # The GT wizard rejects out-of-range line rates; fail the solve
         # early with a clear message instead of emitting an unbuildable
         # configuration. In rate-search flows bit_clock is a solver
-        # expression, so the ceiling becomes a solver constraint there.
+        # expression, so the limits become solver constraints there.
         if isinstance(converter.bit_clock, (int, float)):
             if _exceeds(converter.bit_clock, self.max_lane_rate):
                 raise Exception(
@@ -2672,8 +2701,17 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
                     f"{self.transceiver_type} maximum of "
                     f"{self.max_lane_rate / 1e9} Gbps"
                 )
+            if _exceeds(self.min_lane_rate, converter.bit_clock):
+                raise Exception(
+                    f"Lane rate {converter.bit_clock / 1e9:.4f} Gbps for "
+                    f"converter {converter.name} is below the "
+                    f"{self.transceiver_type} minimum of "
+                    f"{self.min_lane_rate / 1e9} Gbps"
+                )
         else:
             self._add_equation([converter.bit_clock <= self.max_lane_rate])
+            if self.min_lane_rate:
+                self._add_equation([converter.bit_clock >= self.min_lane_rate])
 
         # Add reference clock constraints
         self._check_given_ref_clock(converter, fpga_ref)

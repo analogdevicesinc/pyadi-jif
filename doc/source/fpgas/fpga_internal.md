@@ -215,8 +215,9 @@ print({key: link[key] for key in keys})
 - **Whole dividers first**: the solver takes a fraction only where no whole divider makes the lane rate from a reference that fits. This comes before every other objective.
 - **Result**: the VCO runs at **ref clock** × (`n` + `sdm_data` / 2^`sdm_width`) / `m`. `n` is the whole part, `frac` the fraction and `n_dot_frac` the two together. Without a fraction, `n_dot_frac` is `n` and the solution has no `sdm_data`, `sdm_width` or `frac`.
 - **Limits**: `n` is 16 to 160 with a fraction for lane rates up to 25.78125 Gbps and 16 to 80 up to 30.5 Gbps. Above that, the LCPLL has none (AM002).
+- **Exact**: the fraction has to make the lane rate exactly, because the two ends of a JESD204 link run from one clock. A reference of 100.3 MHz, for example, has no fraction of 2^24 steps for 10 Gbps.
 - **RPLL**: it always has a whole divider here. AM002 allows a fraction only for a clock to the FPGA fabric, not for a PLL that drives lanes.
-- **Without the setting**: a solve that fails because the lane rate needs a fraction names the link and the setting, if the reference of the link is given.
+- **Without the setting**: a solve that fails because the lane rate needs a fraction names the link and the setting, if the reference of the link is given. If no fraction makes the rate either, the message says so, with and without the setting.
 
 (shared-quads)=
 ### Links in One Quad

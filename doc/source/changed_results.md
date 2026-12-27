@@ -9,7 +9,11 @@ A script written for an earlier version can get other results for the parts on t
 | The feedback divider of a Versal PLL is a whole number. A solve that needs a fraction fails and names [`xcvr_pll_fractional_n`](#xcvr-pll-fractional-n), which allows one | The solver could add a fraction to any divider, also one of 65536 / 65536, which can't be programmed |
 | `n` of a solution is the whole part of the divider, and `n_dot_frac` the divider with its fraction | Both had the fraction |
 | An RPLL drives lanes up to 12.5 Gbps | Up to 16 Gbps |
-| The highest lane rate of a GTYE5 is 28.21 Gbps, and the reference of the VCK190 ends at 820 MHz | 32.75 Gbps and 875 MHz |
+| The highest lane rate of a Versal transceiver [follows the speed grade](#fpgas-versal): 28.21 Gbps for the VCK190 and 32 Gbps for the VPK180 | 32.75 Gbps |
+| The lowest lane rate of a Versal transceiver is 1.2 Gbps | No limit but the PLLs |
+| The VCO of the LCPLL in a GTYE5 ends at 14.105 GHz with a `clkout_rate` of 1 | 16.375 GHz |
+| The reference of the VCK190 ends at 820 MHz | 875 MHz |
+| `force_lcpll` and `force_rpll` together, or two **force_** flags on another carrier, raise a `ValueError` | `AssertionError` |
 | `sys_clk_select` takes `XCVR_LCPLL` and `XCVR_RPLL` on a Versal part | It refused them |
 | A **force_** flag for a PLL that the transceiver doesn't have is an error, on every carrier | It had no effect |
 

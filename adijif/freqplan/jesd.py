@@ -69,12 +69,15 @@ class FpgaLimits:
         transceiver: Xilinx transceiver type, e.g. ``"GTYE4"``.
         max_lane_rate_hz: Highest lane rate the transceiver supports.
         max_lanes: Lanes available to the converter.
+        min_lane_rate_hz: Lowest lane rate the transceiver supports, 0
+            where the FPGA model has no limit.
     """
 
     name: str
     transceiver: str
     max_lane_rate_hz: float
     max_lanes: int
+    min_lane_rate_hz: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -261,12 +264,12 @@ def tx_link(plan: TxPlan, result: TxResult) -> LinkRequirement:
 
 
 @functools.lru_cache(maxsize=None)
-def _xcvr_max_rate(transceiver: str) -> float:
+def _xcvr_rates(transceiver: str) -> tuple[float, float]:
     from adijif.fpgas.xilinx import xilinx
 
     f = xilinx()
     f.transceiver_type = transceiver
-    return float(f.max_lane_rate)
+    return float(f.min_lane_rate), float(f.max_lane_rate)
 
 
 def _transceivers() -> tuple[str, ...]:
@@ -302,6 +305,7 @@ def fpga_from_devkit(name: str) -> FpgaLimits:
         transceiver=str(f.transceiver_type),
         max_lane_rate_hz=float(f.max_lane_rate),
         max_lanes=int(f.max_serdes_lanes),
+        min_lane_rate_hz=float(f.min_lane_rate),
     )
 
 
@@ -330,7 +334,8 @@ def fpga_custom(transceiver: str, lanes: int) -> FpgaLimits:
         raise ValueError(
             f"lanes must be an integer from 1 to {MAX_FPGA_LANES}, got {lanes!r}"
         )
-    return FpgaLimits("custom", transceiver, _xcvr_max_rate(transceiver), lanes)
+    lowest, highest = _xcvr_rates(transceiver)
+    return FpgaLimits("custom", transceiver, highest, lanes, lowest)
 
 
 def fpga_from_choice(choice: dict | None) -> FpgaLimits | None:
@@ -564,6 +569,11 @@ def _check(
             why.append(
                 f"over {fpga.transceiver} max "
                 f"{fpga.max_lane_rate_hz / 1e9:.5g} Gbps"
+            )
+        if lane < fpga.min_lane_rate_hz * (1 - _REL_TOL):
+            why.append(
+                f"under {fpga.transceiver} min "
+                f"{fpga.min_lane_rate_hz / 1e9:.5g} Gbps"
             )
         if int(cfg["L"]) > fpga.max_lanes:
             why.append(f"L={cfg['L']} > {fpga.max_lanes} FPGA lanes")
