@@ -122,6 +122,36 @@ def test_per_link_dict_changed_in_place_after_a_solve_is_applied():
     assert cfg["fpga_dac"]["sys_clk_select"] == "XCVR_CPLL"
 
 
+@pytest.mark.parametrize(
+    "setting, first, wrong, right",
+    [
+        ("sys_clk_select", "XCVR_QPLL0", "XCVR_QPLL9", "XCVR_QPLL1"),
+        ("qpll_clkout_rate", 2, 7, None),
+        ("xcvr_pll_dividers", {"n": 40}, {"q": 40}, {"n": 80, "m": 2}),
+        ("device_clock_source", "external", "clock", "fabric"),
+        ("device_clock_source", "fabric", ["external", "fabric"], "external"),
+        ("link_clock_source", "out_clk", "outclk", "device_clock"),
+        ("sysref_period", 128, 1024, 256),
+    ],
+)
+def test_entry_of_a_per_link_dict_changed_in_place_is_checked(
+    setting, first, wrong, right
+):
+    # A setter checks each entry. The dict it keeps is handed out, and an
+    # entry changed in it has to be as good
+    skip_solver("CPLEX")
+    system = _ad9680(unconstrained=True)
+    system.converter.sysref_source = "fabric"
+    setattr(system.fpga, setting, {system.converter: first})
+    system.solve()
+
+    getattr(system.fpga, setting)[system.converter] = wrong
+    with pytest.raises(ValueError, match="Invalid"):
+        system.solve()
+    getattr(system.fpga, setting)[system.converter] = right
+    assert system.solve()
+
+
 def test_qpll_clkout_rate_set_after_a_solve_is_applied():
     # A GTY at 10 Gbps: HALF with D = 1 unpinned, FULL needs D = 2
     skip_solver("CPLEX")

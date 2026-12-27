@@ -348,6 +348,18 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         has when nothing is set. out_clk_select is not one: its dict names
         every link """
 
+    _per_converter_checks = {
+        "sys_clk_select": "_check_sys_clk_select",
+        "qpll_clkout_rate": "_check_qpll_clkout_rate",
+        "xcvr_pll_dividers": "_check_xcvr_pll_dividers",
+        "device_clock_source": "_check_device_clock_source",
+        "link_clock_source": "_check_link_clock_source",
+        "sysref_period": "_check_sysref_counter",
+    }
+    """ Method that checks what one link gets from a setting. The setter
+        calls it for every entry, and the build for the entry it reads: a
+        dict is kept, and can be changed in place after it was set """
+
     _selection_settings = (
         "out_clk_select",
         "device_clock_source",
@@ -566,23 +578,23 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             List[str]: The names, as a new list.
 
         Raises:
-            Exception: Invalid device clock source selection.
+            ValueError: Invalid device clock source selection.
         """
         names = list(value) if isinstance(value, (list, tuple)) else [value]
         if not names:
             # Nothing for the link to choose from
-            raise Exception(
+            raise ValueError(
                 "Invalid device clock source [], "
                 + f"options are {self._device_clock_source_options}"
             )
         for item in names:
             if item not in self._device_clock_source_options:
-                raise Exception(
+                raise ValueError(
                     f"Invalid device clock source {item}, "
                     + f"options are {self._device_clock_source_options}"
                 )
         if "fabric" in names and set(names) != {"fabric"}:
-            raise Exception(
+            raise ValueError(
                 f"Invalid device clock source {names}: a link with a clock "
                 + "generator in the fabric has no other source to choose. "
                 + "Give 'fabric' alone"
@@ -670,12 +682,27 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             self._check_converter_keys("link_clock_source", value)
             given = value = dict(value)
         for item in given.values() if isinstance(given, dict) else [given]:
-            if item is not None and item not in self._link_clock_source_options:
-                raise ValueError(
-                    f"Invalid link_clock_source {item!r}, options are "
-                    + f"{self._link_clock_source_options} and None"
-                )
+            self._check_link_clock_source(item)
         self._link_clock_source = value
+
+    def _check_link_clock_source(self, value: Optional[str]) -> Optional[str]:
+        """Check one link_clock_source value.
+
+        Args:
+            value (None, str): Link clock source.
+
+        Returns:
+            None, str: The value.
+
+        Raises:
+            ValueError: Invalid link_clock_source.
+        """
+        if value is not None and value not in self._link_clock_source_options:
+            raise ValueError(
+                f"Invalid link_clock_source {value!r}, options are "
+                + f"{self._link_clock_source_options} and None"
+            )
+        return value
 
     @property
     def sysref_period(self) -> Union[int, Dict[conv, int]]:
@@ -718,17 +745,32 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             self._check_converter_keys("sysref_period", value)
             given = value = dict(value)
         for item in given.values() if isinstance(given, dict) else [given]:
-            if (
-                isinstance(item, bool)
-                or not isinstance(item, int)
-                or item % 2
-                or not 2 <= item <= self._sysref_period_max
-            ):
-                raise ValueError(
-                    f"Invalid sysref_period {item!r}: the counter takes an "
-                    f"even number from 2 to {self._sysref_period_max}"
-                )
+            self._check_sysref_counter(item)
         self._sysref_period = value
+
+    def _check_sysref_counter(self, value: int) -> int:
+        """Check that the counter for SYSREF can have a period.
+
+        Args:
+            value (int): Period in cycles of the device clock.
+
+        Returns:
+            int: The value.
+
+        Raises:
+            ValueError: The counter cannot have the period.
+        """
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value % 2
+            or not 2 <= value <= self._sysref_period_max
+        ):
+            raise ValueError(
+                f"Invalid sysref_period {value!r}: the counter takes an "
+                f"even number from 2 to {self._sysref_period_max}"
+            )
+        return value
 
     def _check_sysref_period(self, converter: conv) -> None:
         """Check the SYSREF the FPGA makes against the multiframe of a link.
@@ -1173,9 +1215,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             ValueError: The transceiver has no QPLL output rate setting, or
                 none of the selected rates.
         """
-        rate = self._check_qpll_clkout_rate(
-            self._get_for_converter("qpll_clkout_rate", converter)
-        )
+        rate = self._get_for_converter("qpll_clkout_rate", converter)
         if rate is None:
             return
         transceiver = self._transceiver_models[converter.name]
@@ -1354,9 +1394,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         Raises:
             ValueError: None of the candidates can have the dividers.
         """
-        dividers = self._check_xcvr_pll_dividers(
-            self._get_for_converter("xcvr_pll_dividers", converter)
-        )
+        dividers = self._get_for_converter("xcvr_pll_dividers", converter)
         if dividers is None:
             return []
         plls = self._transceiver_models[converter.name].plls
@@ -1476,13 +1514,15 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         Returns:
             Any: The setting itself when it is not a dict, else the entry
                 of the converter. A converter the dict leaves out gets the
-                value _per_converter_settings has for the setting.
+                value _per_converter_settings has for the setting. Checked
+                as the setter does, and copied when it is a list or a dict.
         """
         value = getattr(self, name)
-        if not isinstance(value, dict):
-            return value
-        self._check_converter_keys(name, value)
-        return value.get(converter, self._per_converter_settings[name])
+        if isinstance(value, dict):
+            self._check_converter_keys(name, value)
+            value = value.get(converter, self._per_converter_settings[name])
+        check = self._per_converter_checks.get(name)
+        return getattr(self, check)(value) if check else value
 
     def _freeze_model_setting(
         self, name: str, links: Optional[List[conv]] = None
@@ -1565,9 +1605,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         }
 
         allowed = list(available)
-        select = self._check_sys_clk_select(
-            self._get_for_converter("sys_clk_select", converter)
-        )
+        select = self._get_for_converter("sys_clk_select", converter)
         if select is not None:
             if isinstance(select, str):
                 select = [select]
