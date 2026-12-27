@@ -79,8 +79,18 @@ The device tree gives a divider for each SYSREF output, but that isn't always th
 | Rule | Clock chip | SYSREF rate |
 | --- | --- | --- |
 | `dt_divider` | AD9523-1 | The driver has no JESD204 code, so the divider of the device tree stays |
-| `hmc7044` | HMC7044 | The greatest common divisor of the LMFC or LEMC rates of all links. The desired rate in the device tree replaces it if it divides evenly. Otherwise it's halved until it's within the limit in the device tree. If no divider gives the rate, the divider of the device tree stays |
-| `ad9528` | AD9528 | The same steps. The SYSREF generator then divides half the VCXO rate |
+| `hmc7044` | HMC7044 | The common rate of the links and the PLL2 output. If no output divider gives that rate, the divider of the device tree stays |
+| `ad9528` | AD9528 | The common rate of the links and the input of the SYSREF generator. That input is the VCXO rate, doubled if the doubler is on, divided by twice R1. The divider K is the input over the common rate, rounded. The K of the device tree isn't kept |
 | `adf4030` | ADF4030 | The LMFC or LEMC rate of the link |
 
-These rules were read from the drivers in Linux commit `4b2e305bc496`. A test works the rule out for every entry and compares it with the stored rate.
+The HMC7044 and AD9528 drivers find the common rate in the same steps:
+
+1. Take the greatest common divisor of the clock that SYSREF is divided from (the PLL2 output or the generator input) and the LMFC or LEMC rates of the links.
+2. If the device tree has a desired SYSREF rate and it divides the result evenly, use that.
+3. Otherwise halve the result until it's within the limit in the device tree.
+
+Use exact rates when you follow these steps by hand. The drivers calculate with rounded rates and allow for the rounding. On `daq3`, for example, the generator input is 100 MHz / (2 × 3) = 16.67 MHz and the LMFC of both links is 38.54 MHz. Their greatest common divisor is 1.0417 MHz, so K is 16.
+
+The AD9528 driver leaves a subclass 0 link out if it can't find a common rate with it.
+
+These rules were read from the drivers in Linux commit `4b2e305bc496`. A test works the rule out for every entry that has a reference and compares it with the stored rate.
