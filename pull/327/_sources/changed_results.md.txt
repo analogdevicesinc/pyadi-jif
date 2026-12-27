@@ -1,0 +1,44 @@
+# Changed results
+
+A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.
+
+## Transceiver PLLs
+
+| Now | Before |
+| --- | --- |
+| The feedback divider of a Versal PLL is a whole number. A solve that needs a fraction fails and names [`xcvr_pll_fractional_n`](#xcvr-pll-fractional-n), which allows one | The solver could add a fraction to any divider, also one of 65536 / 65536, which can't be programmed |
+| `n` of a solution is the whole part of the divider, and `n_dot_frac` the divider with its fraction | Both had the fraction |
+| An RPLL drives lanes up to 12.5 Gbps | Up to 16 Gbps |
+| The highest lane rate of a Versal transceiver [follows the speed grade](#fpgas-versal): 28.21 Gbps for the VCK190 and 32 Gbps for the VPK180 | 32.75 Gbps |
+| The lowest lane rate of a Versal transceiver is 1.2 Gbps | No limit but the PLLs |
+| The VCO of the LCPLL in a GTYE5 ends at 14.105 GHz with a `clkout_rate` of 1 | 16.375 GHz |
+| The reference of the VCK190 ends at 820 MHz | 875 MHz |
+| `force_lcpll` and `force_rpll` together, or two **force_** flags on another carrier, raise a `ValueError` | `AssertionError` |
+| `sys_clk_select` takes `XCVR_LCPLL` and `XCVR_RPLL` on a Versal part | It refused them |
+| A **force_** flag for a PLL that the transceiver doesn't have is an error, on every carrier | It had no effect |
+
+## AD9081 and AD9082
+
+- **Dividers**: `l`, `d`, `m_vco`, `n_vco`, and `r` are [settings](#converters-clock-dividers) that the solver keeps to. A value that a script set before had no effect and now has one. A divider that isn't set reads as a list of all its values.
+- **VCO**: it starts at 5.8 GHz instead of 6 GHz, for every part of the family. A combined or transmit part with a DAC clock of 5.8 to 6 GHz can now come out with a `d` of 1 instead of 2, and half the `n_vco`. The rates are the same. This is so for the examples `ad9081_rxtx_hmc7044.py`, `ad9081_rxtx_adf4030.py`, `ad9081_zcu102_xgt_wizard.py`, `ad9082_rxtx_hmc7044.py`, and `ad9081_rxtx_hmc7044_vck190.py`. Set `d` to 2 to keep the old one.
+- **Receivers with the on-chip PLL**: the output of the PLL is held to the 2.9 to 12 GHz that the part needs. `ad9081_rx` and `ad9082_rx` can come out with other dividers and another device clock, also if a script sets none of them. An ADC clock of 2 GHz, for example, now has an `l` of 2 or more.
+- **ADC clock**: an ADC clock faster than the part allows, 4 GHz or 6 GHz on an AD9082, raises a `ValueError` that says so, also in a combined part and with `clocking_option = "direct"`. Those two gave a solution before. A receiver with the on-chip PLL gave `No solution found`.
+- **Settings without an effect**: a clock divider set on the `adc` or `dac` of a combined part raises a `ValueError`. So does `bit_clock_min` on any part with several links.
+- **AD9082**: `ad9082_rx` takes sample rates up to 6 GSPS instead of 4 GSPS, so a search for the highest rate can return more.
+- **Solution**: a part that only receives or only transmits has a `datapath_<name>` section, and the converter section of a receiver has `l`.
+
+## AD9084 and AD9088
+
+- **Framing**: `K`, `N`, and `HD` of a mode are [worked out from `F` and `Np`](#adijif-converters-ad9084). `K` was 4, `N` 12, and `HD` 1 for every mode.
+- **LEMC and SYSREF**: both follow from `K`, so they are lower than before. Mode 47 at 2.5 GSPS has a `K` of 256 and an LEMC of 9.765625 MHz. It was 625 MHz, and the solver could choose a SYSREF that the link can't use.
+- **Export to pyadi-dt**: with the lower LEMC, SYSREF is often not a whole number of hertz, and the [rate in the export is rounded](#export-to-pyadi-dt).
+- **A `K` that doesn't fit `F`**: it raises a `ValueError`.
+- **Changes after a solve**: another sample rate, clocking option, JESD204 mode, `K`, or data path rate builds the model again, and drops clock constraints that aren't persistent.
+- **Device profiles**: [versions 9.1.0 and 10.1.x](converter_profiles.md) are read, and `K`, `N`, `CS`, and `HD` of the profile are applied. A profile for JESD204B raises a `ValueError`. The fine transmit paths and their crossbar are those of the profile. All eight paths were on before.
+- **Fine transmit paths**: the solution has their crossbar as `fduc.sources`. A path that is on and has a source of 0 raises a `ValueError`.
+- **Solution**: a part that only receives or only transmits has a `datapath_<name>` section.
+
+(export-to-pyadi-dt)=
+## Export to pyadi-dt
+
+For every converter, a SYSREF from a channel divider that isn't a whole number of hertz can be exported. The export refused it before. The [`adi.jif-dt` contract](jif_dt.md) has the nearest whole number as its rate, next to the exact divider, and the solved rate in the `metadata`. A `UserWarning` gives both rates.
