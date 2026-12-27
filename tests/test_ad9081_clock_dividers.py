@@ -5,7 +5,7 @@ UG-1578, Rev. A, "Clock Multiplier"::
     DAC clock = device clock / R * M * N / D      ADC clock = DAC clock / L
 
 with M 5, 7, 8 or 11, N 2 to 50, and R, D and L 1 to 4. The phase detector
-runs at 25 to 750 MHz, the VCO ends at 12 GHz, the DAC clock runs from 2.9 to
+runs at 25 to 750 MHz, the VCO at 5.8 to 12 GHz, the DAC clock runs from 2.9 to
 12 GHz (adi_ad9081.h:284-285 at Linux 4b2e305bc496, for every part of the
 family) and the ADC clock ends at 4 GHz, on an AD9082 at 6 GHz.
 """
@@ -173,6 +173,17 @@ def test_a_transmitter_has_the_pll_and_no_adc_clock():
         "clocking_option": "integrated_pll",
         "pll_config": {"m_vco": 5, "n_vco": 5, "r": 1, "d": 1},
     }
+
+
+@pytest.mark.parametrize(
+    "dac_clock, makes", [(5.76e9, False), (5.8e9, True), (12e9, True)]
+)
+def test_the_vco_starts_at_5p8_ghz(dac_clock, makes):
+    skip_solver("CPLEX")
+    device = adijif.ad9081_tx()
+    device.sample_clock = dac_clock / 24
+    device.d = 1
+    assert (solve(device) is not None) == makes
 
 
 def transceiver(**settings):

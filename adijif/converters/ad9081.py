@@ -129,7 +129,9 @@ class ad9081_core(converter, metaclass=ABCMeta):
     # Integrated PLL limits
     pfd_min = 25e6
     pfd_max = 750e6
-    vco_min = 6e9
+    # UG-1578 and the data sheets (AD9081 Rev. 0 table 6, AD9082 Rev. C,
+    # AD9209 Rev. 0 table 5); adi_ad9081_device.c:434 takes 5.8 GHz as well
+    vco_min = 5.8e9
     vco_max = 12e9
 
     # JESD parameters
