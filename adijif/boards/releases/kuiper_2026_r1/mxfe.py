@@ -83,7 +83,7 @@ def _entry(
         carrier,
         variant,
         reference,
-        tuple(f"{_GAPS[gap]} [{gap}]" for gap in gaps),
+        tuple(_GAPS[gap] for gap in gaps),
     )
 
 

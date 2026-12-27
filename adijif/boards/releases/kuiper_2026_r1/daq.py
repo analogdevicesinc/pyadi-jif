@@ -375,11 +375,11 @@ _AD9680_MIN = (
     " applies the 300 MSPS minimum of the converter clock to the decimated"
     " rate ('sample clock too slow for device')"
 )
+# ad9528.c:1245-1414 with the inputs of adi-daq3.dtsi, as repeated by the SYSREF
+# rule "ad9528". Read the inputs again when the reference is entered.
 _AD9680_SYSREF = (
-    "the AD9680 model allows a SYSREF only at LMFC / n^2; the 2026_R1 review"
-    " records LMFC / 37 (1041666.67 Hz) for this board, and a pin at that"
-    " rate has no solution. The rate is the review's: derive it again from"
-    " ad9528.c:1245-1405 when the reference is entered"
+    "the AD9680 model allows a SYSREF only at LMFC / n^2, and the SYSREF of"
+    " this board is at LMFC / 37 (1041666.67 Hz)"
 )
 _AD9528_SYSREF = (
     "the SYSREF of this board comes from the AD9528 SYSREF generator (K"

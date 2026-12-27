@@ -5,6 +5,7 @@ import dataclasses
 import importlib
 import json
 import pkgutil
+import re
 import subprocess
 import sys
 
@@ -209,6 +210,15 @@ def test_blocked_entry_says_why(boot_dir):
         boards.build(preset.board.name, preset.carrier, preset.variant)
     assert info.value.blockers == preset.blockers
     assert preset.blockers[0] in str(info.value)
+
+
+@pytest.mark.parametrize("boot_dir", manifest.BLOCKED)
+def test_blockers_are_written_for_users(boot_dir):
+    # The documentation, the explorer and BoardNotBuildable show them as
+    # they are: no "[issue-id]" and no note about how the entry was made
+    for text in boards.from_kuiper(boot_dir).blockers:
+        assert not re.search(r"\[[a-z0-9]+(-[a-z0-9]+)+\]", text), text
+        assert not re.search(r"\breview", text), text
 
 
 def test_ready_entries_cannot_be_demoted_quietly():
