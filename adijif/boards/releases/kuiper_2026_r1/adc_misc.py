@@ -23,12 +23,19 @@ Which source wins:
 Derived from source, not observed on hardware.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. Each was seen in a solve with a stand-in for the
-converter that adijif lacks, a model of the AD9680 with the framing of the
-board. With a stand-in for what is missing, the clocks and links of
-ad9083_evb, ad9695_fmc and ad6676evb came out as their references state
-them, but for the SYSREF outputs of ad9083_evb and ad6676evb. When the model
+registry cannot find by itself. The two about SYSREF follow from what the
+builder and :func:`adijif.boards.reference.gaps` do with the entry. The
+others were seen in a solve with a stand-in for the converter that adijif
+lacks, a model of the AD9680 with the framing of the board. When the model
 changes, test them again and remove what no longer holds.
+
+With a stand-in for what is missing, the clocks and links of ad9083_evb,
+ad9695_fmc and ad6676evb came out as their references state them, but for
+the SYSREF outputs of ad9083_evb and ad6676evb. The stand-in for the
+oscillator of ad6676evb gave its 200 MHz, undivided, to everything but
+SYSREF. That has a solution only with the device clock taken from the
+transceivers, as the design says. The same was seen for the transmit link of
+fmcomms11, solved on its own with ``XCVR_REFCLK_DIV2``.
 """
 
 from adijif.boards.releases.kuiper_2026_r1 import RELEASE
@@ -42,14 +49,20 @@ from adijif.boards.types import (
 )
 
 _GAPS: dict[str, str] = {
-    # The model asks for no SYSREF on this board, so no value that is
-    # compared depends on it
-    "clk-ad9528-system-sysref-kdiv": (
-        "The two SYSREF outputs of this board run at 390.625 kHz from the"
-        " SYSREF generator of the AD9528 (VCXO / 2 over a K divider of 128)."
-        " In a system adijif makes SYSREF with a channel divider, which goes"
-        " to 256 and would have to be 2560. The link of the board is"
-        " subclass 0 and does not use them"
+    # The registry reports it for a converter adijif has, so it goes from an
+    # entry when the models of its converters are added
+    "core-subclass0-sysref-request": (
+        "Every link of this board is subclass 0 and needs no SYSREF from the"
+        " clock chip, and adijif has no way to turn the SYSREF request of a"
+        " link off"
+    ),
+    # The rule "ad9528" of SysrefPolicy repeats what the driver does. An
+    # output is compared with it when it has a SYSREF role.
+    "data-ad9083-sysref-not-compared": (
+        "Nothing compares the four SYSREF values of this board, the rate and"
+        " the K divider of DEV_SYSREF and of FMC_SYSREF: its link is subclass"
+        " 0, so adijif has no clock for these outputs, and the design states"
+        " no rule for their rate"
     ),
     "bug-jesd204b-12g5-ceiling": (
         "The link runs at 13 Gbps, and adijif refuses a JESD204B link above"
@@ -301,7 +314,10 @@ _AD9695_ZCU102 = Reference(
                 ),
                 "jesd_class": Val("jesd204b", "hdl", cite=f"{_AD9695_DOC}:77"),
                 # A sample of 16 bits does not fit in the one octet a lane
-                # has per frame. No source states the bit.
+                # has per frame, so the link has HD = 1. The tree does not
+                # state the bit. The driver then holds 0 for it
+                # (ad9208.c:1297-1298) and does not write it to the converter
+                # (ad9208_jesd_api.c:164-288).
                 "HD": Val(1, "derived"),
             },
             sample_rate_hz=Val(1300e6, "dt", cite=f"{_AD9695_DTS}:139"),
@@ -450,13 +466,14 @@ _FMCOMMS11_ZC706 = Reference(
                 "M": Val(1, "hdl", cite=f"{_FMCOMMS11_DOC}:170"),
                 "L": Val(8, "hdl", cite=f"{_FMCOMMS11_DOC}:169"),
                 "S": Val(4, "hdl", cite=f"{_FMCOMMS11_DOC}:172"),
+                "N": Val(16, "hdl", {"runtime": 12}, f"{_FMCOMMS11_DOC}:174"),
                 "Np": Val(16, "hdl", cite=f"{_FMCOMMS11_DOC}:174"),
                 "jesd_class": Val(
                     "jesd204b", "hdl", cite=f"{_FMCOMMS11_DOC}:168"
                 ),
-                # The width of the project is N and Np in one. The driver
-                # gives samples of 12 bits and sets no N, so N is open.
-                "N": Val(16, "derived"),
+                # No source states them. N = 16 leaves no bit of Np = 16 for
+                # CS; see the conflict about N.
+                "CS": Val(0, "derived"),
                 "HD": Val(1, "derived"),
             },
             sample_rate_hz=Val(
@@ -563,7 +580,27 @@ _FMCOMMS11_ZC706 = Reference(
     ),
     # The transceivers make them: 122.88 MHz and 245.76 MHz
     model_only=("rx.fpga-link", "tx.fpga-link"),
+    conflicts=(
+        Conflict(
+            path="rx.jesd.N",
+            chosen="hdl",
+            values={"hdl": 16, "runtime": 12},
+            cites={
+                "hdl": f"{_FMCOMMS11_DOC}:174 and"
+                f" {_FMCOMMS11_HDL}/common/fmcomms11_bd.tcl:22",
+                "runtime": f"{_AD9467}:714-728,794",
+            },
+            note="The HDL project states one width for N and Np. The driver"
+            " gives the samples 12 bits, the resolution of the AD9625, and"
+            f" its setup states no N or CS for the link ({_AD9467}:895-984)."
+            " A model of the AD9625 has to settle both with the mode table"
+            " of the part.",
+        ),
+    ),
     evidence=(
+        f"{_FMCOMMS11_DTSI}:61-62 and {_ADF5355}:524-528,698-704 (outputs A"
+        " and B of the PLL are both on and share one frequency; the kernel"
+        " has one clock for them, adf4355_pll)",
         f"{_FMCOMMS11_DTSI}:48,76,110 (the kernel holds the outputs of the"
         " PLL and of the HMC361 at half their rate)",
         f"{_FMCOMMS11_DTS}:83,108 (the device clocks are transceiver outputs)",
@@ -629,7 +666,8 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9083-fmc-ebz",
         "ad9083_evb",
         "default",
-        "clk-ad9528-system-sysref-kdiv",
+        "core-subclass0-sysref-request",
+        "data-ad9083-sysref-not-compared",
         reference=_AD9083_ZCU102,
     ),
     # A model of the AD9695 has to allow SYSREF at LMFC / 8. That of the
@@ -660,6 +698,7 @@ ENTRIES = (
         "fmcomms11",
         "default",
         "fpga-outclk-pma",
+        "core-subclass0-sysref-request",
         reference=_FMCOMMS11_ZC706,
     ),
 )

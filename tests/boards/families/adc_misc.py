@@ -6,6 +6,7 @@ in from the decompiled trees.
 """
 
 from adijif import boards
+from adijif.boards.reference import gaps
 
 SPOT_CHECKS = {}
 
@@ -51,6 +52,58 @@ def check_fmcomms11_waits_for_three_models():
     assert preset.status == "blocked"
     for part in ("ad9625", "ad9162", "fixed_clock"):
         assert any(repr(part) in text for text in preset.blockers), part
+
+
+def check_the_subclass_0_boards_say_that_sysref_cannot_be_turned_off():
+    for boot_dir in (_AD9083, _AD9695, _AD6676, _FMCOMMS11):
+        preset = boards.from_kuiper(boot_dir)
+        # adi,subclass of the two trees with subclass 0
+        subclass0 = boot_dir in (_AD9083, _FMCOMMS11)
+        for link in preset.design.links:
+            assert (link.subclass == 0) == subclass0, boot_dir
+        said = [text for text in preset.blockers if "SYSREF request" in text]
+        assert len(said) == subclass0, boot_dir
+
+
+def check_the_ad9083_sysref_is_compared_with_nothing():
+    preset = boards.from_kuiper(_AD9083)
+    # What the blocker says. When a rule or a role is added, both go.
+    assert {path for path in gaps(preset) if "SYSREF" in path} == {
+        "outputs.DEV_SYSREF.rate_hz",
+        "outputs.DEV_SYSREF.divider",
+        "outputs.FMC_SYSREF.rate_hz",
+        "outputs.FMC_SYSREF.divider",
+    }
+    assert any("Nothing compares" in text for text in preset.blockers)
+
+
+def check_what_makes_the_device_clocks():
+    # device_clk of the link core: a transceiver output on the two boards
+    # with an oscillator, a clock chip output on the other two
+    for boot_dir, inside in (
+        (_AD9083, False),
+        (_AD9695, False),
+        (_AD6676, True),
+        (_FMCOMMS11, True),
+    ):
+        preset = boards.from_kuiper(boot_dir)
+        settings = {item.key: item.value for item in preset.design.deviations}
+        found = settings.get("fpga.device_clock_source")
+        assert found == ("link_clock" if inside else None), boot_dir
+        roles = {f"{link.name}.fpga-link" for link in preset.reference.links}
+        only = set(preset.reference.model_only)
+        assert (roles & only) == (roles if inside else set()), boot_dir
+
+
+def check_the_fmcomms11_receive_resolution():
+    # The project has one width of 16 for N and Np, the driver 12 bits
+    reference = _reference(_FMCOMMS11)
+    rx = reference.links[0].jesd
+    assert (rx["N"].value, rx["N"].source) == (16, "hdl")
+    assert dict(rx["N"].alt) == {"runtime": 12}
+    assert (rx["CS"].value, rx["CS"].source) == (0, "derived")
+    (conflict,) = reference.conflicts
+    assert conflict.path == "rx.jesd.N"
 
 
 def check_the_adc_misc_links():
