@@ -2131,9 +2131,9 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             converter (conv): Converter object connected to FPGA
 
         Returns:
-            Tuple: Rate of the device clock, samples per device clock, both
-                a solver expression when the sample clock is one, and
-                whether the gearbox is used.
+            Tuple: Rate of the device clock, a solver expression when the
+                sample clock is one, samples per device clock, which follow
+                from the framing alone, and whether the gearbox is used.
         """
         size = self._get_link_size(converter)
         L, M, Np = size["L"], size["M"], converter.Np
@@ -2151,7 +2151,9 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             * data_path_width
             / tpl_data_path_width
         )
-        return rate, converter.sample_clock / rate, True
+        # As above for the width behind the gearbox: the coding takes the
+        # same part of the lane rate in the 40 or 66 bits of a link clock
+        return rate, L * 8 * tpl_data_path_width / (M * Np), True
 
     def _check_link_clock_from_device_clock(
         self, converter: conv, sources: List[str], use_gearbox: bool

@@ -178,6 +178,42 @@ def test_clock_chain_search_skips_a_mode_a_setting_does_not_fit(monkeypatch):
     assert result["bit_clock"] == 10.3125e9
 
 
+# -- a gearbox in the link layer ---------------------------------------------
+
+
+@pytest.mark.parametrize("mode, octets", [("2", 8), ("24", 3)])
+def test_clock_chain_search_checks_a_sysref_of_the_fpga_behind_a_gearbox(
+    mode, octets
+):
+    # The samples per device clock were still a solver expression in the
+    # check of the solved mode, which ended the search with a TypeError
+    skip_solver("CPLEX")
+    conv, clock, fpga = adijif.adrv9009_rx(), *_parts()[1:]
+    conv.sysref_source = "fabric"
+    fpga.ref_clock_constraint = "Unconstrained"
+    fpga.sysref_period = 192 if octets == 3 else 128
+    result = adijif.utils.find_extreme_rate(
+        conv,
+        target="sample",
+        mode=mode,
+        jesd_class="jesd204b",
+        clock=clock,
+        fpga=fpga,
+        vcxo=125e6,
+    )
+    assert result["F"] == octets
+    config = result["fpga_config"]["fpga_ADRV9009_RX"]
+    assert config["use_gearbox"]
+    # 8 * L * width of the transport layer / (M * Np), F octets or 2 * F
+    width = {8: 8, 3: 6}[octets]
+    samples = 8 * result["L"] * width / (result["M"] * result["Np"])
+    assert config["transport_samples_per_clock"] == samples
+    device_clock = result["sample_clock"] / samples
+    assert config["sysref_rate"] == pytest.approx(
+        device_clock / fpga.sysref_period
+    )
+
+
 # -- a mode the solver cannot solve is still skipped -------------------------
 
 
