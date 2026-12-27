@@ -213,7 +213,6 @@ After completing the quick start:
 
 ### Supported FPGAs
 - **Xilinx:** 7-series, UltraScale, UltraScale+
-- **Intel (Altera):** Arria, Stratix
 
 ### Common Development Kits
 - ZC706, ZCU102 (Xilinx)

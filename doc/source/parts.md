@@ -1,5 +1,10 @@
 # Supported Parts
 
+## Boards
+
+[Board presets](boards/index.md) build whole evaluation boards from these parts.
+[Kuiper Linux 2026_R1](boards/kuiper_2026_r1.md) lists each board, its carriers, and its status.
+
 ## Data Converters
 
 - [AD9081](#adijif-converters-ad9081)

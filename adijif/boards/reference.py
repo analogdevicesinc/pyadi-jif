@@ -1,0 +1,1325 @@
+"""Compare a solved system with the values a release ships.
+
+Every expected value carries its source. A value whose source is
+``derived`` is reported next to the solved one and not compared; every other
+value is compared:
+
+- JESD parameters, dividers, counts and names: exactly;
+- rates: within :data:`TOLERANCE_HZ`. The link rates and the rate of an
+  output are rates whatever their type. Among the values of a chip, which
+  are stated by key, a float or a ``Fraction`` is a rate and an integer a
+  count;
+- sequences (the decimations of a datapath): item by item;
+- transceiver PLL names: after spelling ``XCVR_QPLL`` as ``XCVR_QPLL0``.
+
+What the solver has no value for is held against a rule where there is
+one, and the row says ``rule`` instead of ``match``:
+
+- E of a 204C link: ``F * K = 256 * E``, unless the converter model has E;
+- the divider of a SYSREF output that divides a stated rate, on a chip
+  whose driver sets it (K of the AD9528): the SYSREF rule of the design;
+- rate and divider of an output the model has no clock for
+  (``board_only``): the solved parent over the divider. This holds the
+  product of the two: half the rate with twice the divider agrees as well.
+
+A JESD parameter the mode table of the part has no column for (often K, N
+and CS) and the subclass are set from the design and come back as they
+were set. Such a row says ``design``: the reference agrees with the design
+and the model has not confirmed either.
+
+An asserted value with neither is ``not_compared``. :func:`gaps` finds
+those without a solver, together with what every reference has to state
+and one does not. A preset with a gap is ``partial``, and the reference
+declares the gap in ``not_modelled``.
+
+Several sets of transceiver dividers (N, M, D, the clock output rate) give
+the same clocks. A reference that lists them (``RefLink.fpga``) asserts
+only those the design pins and gives the others the source ``derived``.
+
+A value has one path, the one :func:`iter_values` gives it
+(``outputs.ADC_SYSREF.rate_hz``). The report has one row per value, except
+for a clock output: each role an output serves is another clock of the
+model, so the output has one row per role
+(``outputs.ADC_SYSREF.rx.sysref.rate_hz``). ``ReportRow.value_path`` leads
+from a row back to its value. A waiver or a ``not_modelled`` item may use
+either form, and :func:`known_paths` lists both.
+
+Under ``pin="topology"`` the solver is free to choose another clock tree
+and transceiver PLL, so a difference there gets the verdict ``differs``
+instead of ``mismatch``. Framing and link rates must match at both levels,
+except where an override replaced them: a row whose design input an
+override names (``<link>.sample_rate``, ``<link>.jesd``, ``vcxo``) and
+whose value differs gets the verdict ``overridden``, which is not a
+failure. The reference describes the release; the override asks for
+something else.
+"""
+
+from __future__ import annotations
+
+import functools
+from fractions import Fraction
+from typing import Any, Iterable, Iterator, Mapping
+
+from adijif.boards import roles, sysref_policy
+from adijif.boards.types import (
+    FPGA_CHIP,
+    Preset,
+    Reference,
+    ReferenceReport,
+    RefOut,
+    ReportRow,
+    Val,
+)
+from adijif.registry import COMPONENT_REGISTRY
+
+TOLERANCE_HZ = 1.0
+"""Largest accepted difference between an expected and a solved rate."""
+
+REQUIRED_JESD = (
+    "M",
+    "L",
+    "F",
+    "S",
+    "K",
+    "Np",
+    "N",
+    "jesd_class",
+    "subclass",
+)
+"""JESD parameters a reference states and asserts for every link."""
+
+_JESD_OF_THE_DESIGN = ("K", "N", "CS", "HD")
+_JESD_FROM_CONFIG = ("M", "L", "F", "S", "Np", "jesd_class")
+
+
+def _is_rate(value: Any) -> bool:
+    """Whether an expected value of a chip is a rate.
+
+    Args:
+        value: Expected value.
+
+    Returns:
+        bool: True for a float or a ``Fraction``. Integers are counts and
+        dividers.
+    """
+    return isinstance(value, (float, Fraction))
+
+
+def _equal(expected: Any, actual: Any, rate: bool | None = None) -> bool:
+    """Compare an expected value with a solved one.
+
+    Args:
+        expected: Value of the reference.
+        actual: Value of the solved system.
+        rate: True for a rate, compared within :data:`TOLERANCE_HZ`, and
+            False for a count, a divider or a name, compared exactly:
+            the caller knows what the row holds. ``None`` where it does
+            not (the values of a chip, by key): a float or a ``Fraction``
+            is then a rate and an integer a count.
+
+    Returns:
+        bool: True when they agree under the rules of this module.
+    """
+    if actual is None:
+        return False
+    if isinstance(expected, str) or isinstance(actual, str):
+        return str(expected) == str(actual)
+    if isinstance(expected, (list, tuple)):
+        return (
+            isinstance(actual, (list, tuple))
+            and len(expected) == len(actual)
+            and all(
+                _equal(a, b, rate)
+                for a, b in zip(expected, actual, strict=True)
+            )
+        )
+    if rate is None:
+        rate = _is_rate(expected)
+    if rate:
+        return abs(Fraction(expected) - Fraction(actual)) <= TOLERANCE_HZ
+    return expected == actual
+
+
+CHIP_KINDS = (
+    "clock",
+    "pll",
+    "mirror",
+    "solved",
+    "named",
+    "converter",
+    "fpga",
+)
+"""What the chip of an output can be. See :func:`chip_kind`."""
+
+CHIPS_OF_THE_MODEL = ("clock", "pll", "mirror", "solved")
+"""The kinds whose clocks adijif solves. A clock of any other chip has no
+counterpart in a solution."""
+
+
+def chip_kind(preset: Preset, chip: str) -> str:
+    """Say what the chip of an output is on a preset.
+
+    Args:
+        preset: The preset.
+        chip: ``RefOut.chip``, or a key of ``Reference.upstream``.
+
+    Returns:
+        str: One of :data:`CHIP_KINDS`:
+
+        - ``clock``: the clock chip (``""``);
+        - ``pll``: a PLL node;
+        - ``mirror``: an upstream chip with ``mirrors_clock``;
+        - ``solved``: an upstream chip that states outputs and is solved on
+          its own;
+        - ``named``: any other upstream chip. Recorded, not solved;
+        - ``converter``: a converter slot;
+        - ``fpga``: the FPGA.
+
+    Raises:
+        ValueError: The preset has no chip of that name.
+    """
+    if chip == "":
+        return "clock"
+    if chip == FPGA_CHIP:
+        return "fpga"
+    if any(node.name == chip for node in preset.plls):
+        return "pll"
+    for node in preset.board.upstream:
+        if node.name == chip:
+            if node.mirrors_clock:
+                return "mirror"
+            return "solved" if node.outputs else "named"
+    if any(slot.slot == chip for slot in preset.converters):
+        return "converter"
+    names = [node.name for node in preset.plls]
+    names += [node.name for node in preset.board.upstream]
+    names += [slot.slot for slot in preset.converters]
+    raise ValueError(
+        f"{preset.name} has no chip {chip!r}. Choices: '' (the clock chip),"
+        f" {', '.join(names)}, {FPGA_CHIP}"
+    )
+
+
+def chip_values(
+    reference: Reference, preset: Preset, chip: str
+) -> Mapping[str, Val]:
+    """Expected values of a chip, where the parent of an output is found.
+
+    Args:
+        reference: Expected values of the preset.
+        preset: The preset.
+        chip: ``RefOut.chip``.
+
+    Returns:
+        Mapping[str, Val]: ``Reference.clock`` for the clock chip, the
+        entry of ``Reference.plls`` for a PLL node, of
+        ``Reference.upstream`` for an upstream chip, of
+        ``Reference.converters`` for a converter slot, and an empty
+        mapping for the FPGA.
+    """
+    kind = chip_kind(preset, chip)
+    if kind == "clock":
+        return reference.clock
+    if kind == "pll":
+        return reference.plls.get(chip, {})
+    if kind in ("mirror", "solved", "named"):
+        return reference.upstream.get(chip, {})
+    if kind == "converter":
+        return reference.converters.get(chip, {})
+    return {}
+
+
+def parent_rate(
+    reference: Reference, preset: Preset, output: RefOut
+) -> Fraction | None:
+    """Rate the divider of an output divides.
+
+    Args:
+        reference: Expected values of the preset.
+        preset: The preset.
+        output: The output.
+
+    Returns:
+        Fraction | None: The rate, ``None`` when ``parent`` names no
+        expected value of the output's chip.
+    """
+    parent = output.parent
+    if isinstance(parent, Val):
+        return Fraction(parent.value)
+    found = chip_values(reference, preset, output.chip).get(parent)
+    return None if found is None else Fraction(found.value)
+
+
+def iter_values(reference: Reference) -> Iterator[tuple[str, Val]]:
+    """Walk every expected value of a reference with its report path.
+
+    Args:
+        reference: Expected values of a preset.
+
+    Yields:
+        tuple[str, Val]: Path and value. An output is listed once, under
+        ``outputs.<label>``, whatever roles it serves.
+    """
+    for link in reference.links:
+        for key, value in link.jesd.items():
+            yield f"{link.name}.jesd.{key}", value
+        yield f"{link.name}.sample_rate_hz", link.sample_rate_hz
+        yield f"{link.name}.lane_rate_hz", link.lane_rate_hz
+        if link.xcvr_pll is not None:
+            yield f"{link.name}.xcvr_pll", link.xcvr_pll
+        if link.out_clk is not None:
+            yield f"{link.name}.out_clk", link.out_clk
+        for section in ("converter", "fpga", "fpga_jesd"):
+            for key, value in getattr(link, section).items():
+                yield f"{link.name}.{section}.{key}", value
+    for name, values in reference.converters.items():
+        for key, value in values.items():
+            yield f"converters.{name}.{key}", value
+    for key, value in reference.clock.items():
+        yield f"clock.{key}", value
+    for name, values in reference.plls.items():
+        for key, value in values.items():
+            yield f"pll.{name}.{key}", value
+    for name, values in reference.upstream.items():
+        for key, value in values.items():
+            yield f"upstream.{name}.{key}", value
+    for output in reference.outputs:
+        yield f"outputs.{output.label}.rate_hz", output.rate_hz
+        if output.divider is not None:
+            yield f"outputs.{output.label}.divider", output.divider
+        if isinstance(output.parent, Val):
+            yield f"outputs.{output.label}.parent", output.parent
+
+
+def _is_generated(preset: Preset, output: RefOut) -> bool:
+    """Whether a SYSREF generator of the clock chip makes an output.
+
+    Args:
+        preset: Preset with a design.
+        output: The output.
+
+    Returns:
+        bool: True for a SYSREF output that divides a stated rate, on a
+        board whose SYSREF rule is one of
+        :data:`adijif.boards.sysref_policy.GENERATOR_RULES`.
+    """
+    policy = preset.design.sysref if preset.design else None
+    return (
+        policy is not None
+        and policy.rule in sysref_policy.GENERATOR_RULES
+        and isinstance(output.parent, Val)
+        and any(role.endswith("sysref") for role in output.roles)
+        and chip_kind(preset, output.chip) in ("clock", "mirror")
+    )
+
+
+def incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
+    """Stated values that neither the solver nor a rule has an answer for.
+
+    Args:
+        reference: Expected values.
+        preset: Preset with a design.
+
+    Returns:
+        dict[str, str]: Reason by value path, whether the value is asserted
+        or not.
+    """
+    found: dict[str, str] = {}
+    for output in reference.outputs:
+        base = f"outputs.{output.label}"
+        try:
+            kind = chip_kind(preset, output.chip)
+        except ValueError:
+            # A mistake of the reference, which the static tests report
+            continue
+        served = any(roles.is_modelled(role) for role in output.roles)
+        why = ""
+        if kind not in CHIPS_OF_THE_MODEL:
+            who = "the FPGA" if kind == "fpga" else repr(output.chip)
+            why = f"{who} makes it, which adijif solves no clock of"
+            names = ("rate_hz", "divider", "parent")
+        elif kind == "solved" or _is_generated(preset, output):
+            continue
+        elif isinstance(output.parent, Val):
+            why = "it divides a stated rate, which the model has no value for"
+            names = ("divider", "parent")
+            if not served:
+                names = ("rate_hz", *names)
+        elif not served and (
+            output.divider is None
+            or output.parent not in chip_values(reference, preset, output.chip)
+        ):
+            why = (
+                "the model has no clock for it, and no divider and parent"
+                " rate it follows from are stated"
+            )
+            names = ("rate_hz", "divider")
+        if not why:
+            continue
+        for name in names:
+            stated = name == "rate_hz" or isinstance(getattr(output, name), Val)
+            if stated:
+                found[f"{base}.{name}"] = why
+    for name, values in reference.upstream.items():
+        try:
+            named = chip_kind(preset, name) == "named"
+        except ValueError:
+            continue
+        for key in values if named else ():
+            found[f"upstream.{name}.{key}"] = (
+                f"{name!r} is only named and not solved"
+            )
+    return found
+
+
+def _served(reference: Reference, role: str, *others: str) -> bool:
+    """Whether an output of the reference serves a role.
+
+    Args:
+        reference: Expected values.
+        role: Role id.
+        others: Other ids of the same clock.
+
+    Returns:
+        bool: True when one does.
+    """
+    wanted = {role, *others}
+    return any(wanted & set(output.roles) for output in reference.outputs)
+
+
+def required_roles(preset: Preset) -> dict[str, tuple[str, ...]]:
+    """Clocks every board has, by the role an output of it states.
+
+    Args:
+        preset: Preset with a design.
+
+    Returns:
+        dict[str, tuple[str, ...]]: The converter clock of each slot, and
+        the transceiver reference and, for subclass 1, the SYSREF of each
+        link. The value lists other ids of the same clock: the SYSREF of
+        the one link of a slot can be stated as that of the slot.
+    """
+    links = preset.design.links if preset.design else ()
+    found: dict[str, tuple[str, ...]] = {
+        f"{slot.slot}.device-clock": () for slot in preset.converters
+    }
+    slots = [link.slot for link in links]
+    for link in links:
+        if link.subclass:
+            alone = slots.count(link.slot) == 1
+            found[f"{link.name}.sysref"] = (
+                (f"{link.slot}.sysref",) if alone else ()
+            )
+        found[f"{link.name}.fpga-ref"] = ()
+    return found
+
+
+def _mode_columns(preset: Preset, link: Any) -> set[str]:
+    """Columns of the mode table a link of the design is looked up in.
+
+    Args:
+        preset: Preset with a design.
+        link: Link of the design.
+
+    Returns:
+        set[str]: Names of the columns. Empty when adijif has no model of
+        the part or no such table.
+    """
+    parts = {slot.slot: slot.part.lower() for slot in preset.converters}
+    return _columns(parts.get(link.slot, ""), link.path, link.jesd_class)
+
+
+@functools.lru_cache(maxsize=None)
+def _columns(part: str, path: str, jesd_class: str) -> frozenset[str]:
+    """Columns of a mode table of a part.
+
+    Args:
+        part: Registry name of the converter.
+        path: Attribute of the converter that holds the link, or ``""``.
+        jesd_class: ``"jesd204b"`` or ``"jesd204c"``.
+
+    Returns:
+        frozenset[str]: Names of the columns, empty without such a table.
+    """
+    model = COMPONENT_REGISTRY["converter"].get(part)
+    # A part with several links holds them on an instance only
+    held: Any = model() if model else None
+    for name in filter(None, path.split(".")):
+        held = getattr(held, name, None)
+    tables = getattr(held, "quick_configuration_modes", None) or {}
+    rows = tables.get(jesd_class, {}).values()
+    return frozenset(name for row in rows for name in row)
+
+
+def _stated_paths(preset: Preset) -> list[str]:
+    """Paths of the values a reference has to state, asserted or derived.
+
+    Args:
+        preset: Preset with a design.
+
+    Returns:
+        list[str]: CS and HD of every link whose mode table has them. Not
+        every release states them, and left out in silence a difference
+        would go unseen.
+    """
+    return [
+        f"{link.name}.jesd.{key}"
+        for link in (preset.design.links if preset.design else ())
+        for key in ("CS", "HD")
+        if key in _mode_columns(preset, link)
+    ]
+
+
+PLL_SETTINGS = ("vcxo_doubler", "r1", "r2", "n2")
+"""Settings between the reference and the VCO of a clock chip, those its
+model has. Other settings make the same VCO rate, so the rate alone does
+not tell them. The doubler of a chip that does not report it follows from
+these and the rates."""
+
+
+def _required_paths(reference: Reference, preset: Preset) -> list[str]:
+    """Paths of the values a reference has to assert.
+
+    Args:
+        reference: Expected values.
+        preset: Preset with a design.
+
+    Returns:
+        list[str]: Framing and rates of every link; the transceiver PLL and
+        output clock the design pins; the rate into the clock chip, its
+        PLL settings and the rate its channel dividers divide; rate and
+        divider of every output with a role.
+    """
+    found = []
+    design = preset.design
+    for link in design.links if design else ():
+        found += [f"{link.name}.jesd.{key}" for key in REQUIRED_JESD]
+        found += [f"{link.name}.sample_rate_hz", f"{link.name}.lane_rate_hz"]
+        if link.xcvr_pll is not None:
+            found.append(f"{link.name}.xcvr_pll")
+        if link.out_clk is not None:
+            found.append(f"{link.name}.out_clk")
+    clock = preset.board.clock
+    clocks = COMPONENT_REGISTRY["clock"]
+    model = clocks.get(clock.part.lower()) if clock else None
+    if clock and design and (clock.vcxo_hz or design.vcxo_hz):
+        found.append("clock.vcxo")
+    m1_out = reference.clock.get("m1_out")
+    if hasattr(model, "vco_min") and not (m1_out and m1_out.asserted):
+        found.append("clock.vco")
+    if hasattr(model, "vco_min"):
+        found += [
+            f"clock.{name}" for name in PLL_SETTINGS if hasattr(model, name)
+        ]
+    parts = {node.name: node.part.lower() for node in preset.plls}
+    for output in reference.outputs:
+        if not any(roles.is_modelled(role) for role in output.roles):
+            continue
+        found.append(f"outputs.{output.label}.rate_hz")
+        try:
+            kind = chip_kind(preset, output.chip)
+        except ValueError:
+            continue
+        if kind == "pll":
+            pll = COMPONENT_REGISTRY["pll"].get(parts[output.chip])
+            divides = any(hasattr(pll, name) for name in ("o", "rf_div"))
+        else:
+            divides = kind in ("clock", "mirror") and hasattr(model, "d")
+        if divides:
+            found.append(f"outputs.{output.label}.divider")
+    return found
+
+
+def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:
+    """Find what a reference leaves uncompared, without a solver.
+
+    Args:
+        preset: The preset.
+        reference: Expected values. The reference of the preset when
+            omitted.
+
+    Returns:
+        dict[str, str]: Reason by path: an asserted value nothing is
+        compared with, a value every reference asserts that this one lacks
+        or only derives, and ``roles.<role>`` for a clock every board has
+        that no output states. Empty for a preset without a reference or a
+        design.
+    """
+    if reference is None:
+        reference = preset.reference
+    if reference is None or preset.design is None:
+        return {}
+    values = dict(iter_values(reference))
+    found = {
+        path: why
+        for path, why in incomparable(reference, preset).items()
+        if values[path].asserted
+    }
+    for path in _required_paths(reference, preset):
+        if path not in values:
+            found.setdefault(path, "the reference does not state it")
+        elif not values[path].asserted:
+            found.setdefault(path, "it is derived and never asserted")
+    for path in _stated_paths(preset):
+        if path not in values:
+            found.setdefault(path, "the reference does not state it")
+    for role, others in required_roles(preset).items():
+        if not _served(reference, role, *others):
+            found[f"roles.{role}"] = "no output of the reference states it"
+    return found
+
+
+def known_paths(reference: Reference) -> set[str]:
+    """Every path a waiver, a ``not_modelled`` item or a conflict can use.
+
+    Args:
+        reference: Expected values of a preset.
+
+    Returns:
+        set[str]: The value paths of :func:`iter_values`, and the row
+        paths of the report: ``outputs.<label>``, ``outputs.<label>.<role>``
+        and below it ``rate_hz`` and ``divider``, and ``model_only``.
+    """
+    found = {path for path, _ in iter_values(reference)}
+    found.add("model_only")
+    for output in reference.outputs:
+        base = f"outputs.{output.label}"
+        found.add(base)
+        for role in output.roles:
+            found.add(f"{base}.{role}")
+            found.add(f"{base}.{role}.rate_hz")
+            if output.divider is not None:
+                found.add(f"{base}.{role}.divider")
+    return found
+
+
+def _under(path: str, item: str) -> bool:
+    """Whether a path is an item or lies below it.
+
+    Args:
+        path: Row or value path.
+        item: Declared path or prefix.
+
+    Returns:
+        bool: True for the path itself and for anything below it.
+    """
+    return path == item or path.startswith(item + ".")
+
+
+def is_not_modelled(reference: Reference, *paths: str) -> bool:
+    """Whether a value or its row is under a ``not_modelled`` item.
+
+    Args:
+        reference: Expected values of a preset.
+        paths: Row path and value path of the value.
+
+    Returns:
+        bool: True when an item is one of the paths or a prefix of one.
+    """
+    return any(
+        _under(path, item) for item in reference.not_modelled for path in paths
+    )
+
+
+def is_waived(reference: Reference, *paths: str) -> bool:
+    """Whether a value or its row is waived.
+
+    Args:
+        reference: Expected values of a preset.
+        paths: Row path and value path of the value.
+
+    Returns:
+        bool: True when a waiver names one of the paths.
+    """
+    return any(path in reference.waived for path in paths)
+
+
+def overridden_paths(
+    overrides: Mapping[str, Any], reframed: Iterable[str] = ()
+) -> set[str]:
+    """Row paths whose design input a set of overrides replaces.
+
+    Args:
+        overrides: Override values by key, as given to ``build``.
+        reframed: Links that have another framing than the design.
+
+    Returns:
+        set[str]: ``<link>.sample_rate_hz`` and ``<link>.lane_rate_hz`` for
+        a rate override, the named ``<link>.jesd.<key>`` and
+        ``<link>.fpga_jesd.<key>`` rows, E and HD where they follow from
+        them, and the lane rate for a framing override, and ``clock.vcxo`` for ``vcxo``.
+    """
+    found = set()
+    for key, value in overrides.items():
+        link, _, rest = str(key).partition(".")
+        if key == "vcxo":
+            found.add("clock.vcxo")
+        elif rest == "sample_rate":
+            found |= {f"{link}.sample_rate_hz", f"{link}.lane_rate_hz"}
+        elif rest == "jesd" and isinstance(value, Mapping):
+            found.add(f"{link}.lane_rate_hz")
+            names = set(value)
+            if names & {"F", "K"}:
+                names.add("E")
+            if link in set(reframed):
+                # The mode table has another one for another framing
+                names.add("HD")
+            for name in names:
+                found |= {f"{link}.jesd.{name}", f"{link}.fpga_jesd.{name}"}
+    return found
+
+
+def stale(report: ReferenceReport, reference: Reference) -> tuple[str, ...]:
+    """List the declared gaps of a reference that no longer exist.
+
+    A waiver or a ``not_modelled`` item hides a difference. When the model
+    is fixed the item has to go, or it would hide the next regression.
+
+    Args:
+        report: Report of a solved preset.
+        reference: The reference the report was made with.
+
+    Returns:
+        tuple[str, ...]: One sentence per stale item: a waived path whose
+        value now matches or that names no row, and a ``not_modelled`` item
+        the model now reports a value for or that names no row.
+    """
+    values = {path for path, _ in iter_values(reference)}
+
+    def _has_value(row: ReportRow) -> bool:
+        """Whether a row is about a value, not about the lists of outputs."""
+        return row.value_path in values or not row.path.startswith("outputs.")
+
+    found = []
+    for path in reference.waived:
+        rows = [r for r in report.rows if path in (r.path, r.value_path)]
+        if not rows:
+            found.append(f"waived {path!r} names no reported value")
+        elif not any(row.verdict == "waived" for row in rows):
+            found.append(f"waived {path!r} now is {rows[0].verdict}")
+    for item in reference.not_modelled:
+        rows = [
+            row
+            for row in report.rows
+            if _under(row.path, item) or _under(row.value_path, item)
+        ]
+        if not rows:
+            found.append(f"not_modelled {item!r} names no reported value")
+        elif any(row.actual is not None for row in rows if _has_value(row)):
+            found.append(f"not_modelled {item!r} now has a value in the model")
+    return tuple(found)
+
+
+class _Rows:
+    """Collects report rows and applies the waivers of a reference."""
+
+    def __init__(
+        self,
+        reference: Reference,
+        preset: Preset,
+        free: bool,
+        overridden: set[str],
+    ) -> None:
+        self.reference = reference
+        self.preset = preset
+        self.free = free
+        self.overridden = overridden
+        self.incomparable = incomparable(reference, preset)
+        self.rows: list[ReportRow] = []
+
+    def add(
+        self,
+        path: str,
+        expected: Val,
+        actual: Any,
+        *,
+        tree: bool = False,
+        same: bool | None = None,
+        agrees: str = "match",
+        value_path: str = "",
+        rate: bool | None = None,
+    ) -> None:
+        """Add the row of one value.
+
+        Args:
+            path: Row path.
+            expected: Expected value with its source.
+            actual: Solved value, ``None`` when the model reports none.
+            tree: The value belongs to the clock tree or the transceiver
+                choice, which a free solve may change.
+            same: Outcome of the comparison when the caller has made it.
+            agrees: Verdict when the two agree: ``match``, ``rule`` when
+                ``actual`` comes from a rule and not from the model,
+                ``design`` when the model repeats what the design set.
+            value_path: Path of the value in the reference, when it is not
+                the row path.
+            rate: Whether the value is a rate, see :func:`_equal`.
+        """
+        value = expected.value
+        paths = (path, value_path or path)
+        if same is None:
+            same = _equal(value, actual, rate)
+        if is_not_modelled(self.reference, *paths):
+            verdict = "not_modelled"
+        elif not expected.asserted:
+            verdict = "reported"
+        elif paths[1] in self.incomparable:
+            verdict = "not_compared"
+        elif same:
+            verdict = agrees
+        elif path in self.overridden:
+            verdict = "overridden"
+        elif is_waived(self.reference, *paths):
+            verdict = "waived"
+        elif tree and self.free:
+            verdict = "differs"
+        else:
+            verdict = "mismatch"
+        self.rows.append(
+            ReportRow(path, value, actual, expected.source, verdict, paths[1])
+        )
+
+    def add_gaps(self) -> None:
+        """Add a row for each gap that has none: what is not stated."""
+        seen = {row.value_path for row in self.rows}
+        for path, why in gaps(self.preset, self.reference).items():
+            if path not in seen:
+                hidden = is_not_modelled(self.reference, path)
+                verdict = "not_modelled" if hidden else "not_compared"
+                self.rows.append(ReportRow(path, why, None, "", verdict))
+
+
+_MISSING = object()
+
+
+def _lookup(sections: Any, key: str) -> Any:
+    """Find a dotted key in the first section that has it.
+
+    Args:
+        sections: Sections of a solved configuration, in search order.
+            Anything that is not a mapping is skipped.
+        key: Key; a dot goes one level down.
+
+    Returns:
+        Any: The value, ``None`` when no section has the key.
+    """
+    for section in sections:
+        found = section
+        for part in key.split("."):
+            if not isinstance(found, Mapping) or part not in found:
+                found = _MISSING
+                break
+            found = found[part]
+        if found is not _MISSING:
+            return found
+    return None
+
+
+def _mode_row(binding: Any, jesd: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Row of the mode table a link was solved with.
+
+    Args:
+        binding: Link binding of the system.
+        jesd: JESD section of the link in the solved configuration.
+
+    Returns:
+        Mapping[str, Any]: Values by column, empty when the mode is not in
+        the table.
+    """
+    tables = binding.link.quick_configuration_modes
+    table = tables.get(jesd.get("jesd_class"), {})
+    return table.get(jesd.get("jesd_mode"), {})
+
+
+def _jesd_value(
+    key: str, binding: Any, jesd: Mapping[str, Any]
+) -> tuple[Any, str]:
+    """Value of a JESD parameter of a link, and where it comes from.
+
+    Args:
+        key: Parameter name.
+        binding: Link binding.
+        jesd: JESD section of the link in the solved configuration.
+
+    Returns:
+        tuple[Any, str]: The value, ``None`` when there is none, and the
+        verdict of a value that agrees with it: ``match`` for one of the
+        model, ``rule`` for E worked out from F and K, ``design`` for a
+        parameter the mode table of the part does not have, or has with
+        another value (a deviation of the design).
+    """
+    if key in _JESD_OF_THE_DESIGN:
+        # N is an attribute of the link and not in the configuration
+        value = binding.link.N if key == "N" else jesd.get(key)
+        confirmed = _equal(value, _mode_row(binding, jesd).get(key), False)
+        return value, "match" if confirmed else "design"
+    if key in _JESD_FROM_CONFIG:
+        return jesd.get(key), "match"
+    if key == "E" and getattr(binding.link, key, None) is not None:
+        return binding.link.E, "match"
+    if key == "E" and jesd.get("jesd_class") == "jesd204c":
+        # A multiblock is 256 octets of a lane, and an extended multiblock
+        # holds E of them and K frames of F octets
+        return _whole(Fraction(jesd["F"] * jesd["K"], 256)), "rule"
+    return None, "match"
+
+
+def _whole(value: Fraction) -> Any:
+    """Write a fraction as an integer when it is one.
+
+    Args:
+        value: The value.
+
+    Returns:
+        Any: An integer or the fraction.
+    """
+    return int(value) if value.denominator == 1 else value
+
+
+def _extra_link_rows(
+    rows: _Rows, ref: Any, binding: Any, config: Mapping[str, Any]
+) -> None:
+    """Add the converter, transceiver and FPGA link rows of one link.
+
+    Args:
+        rows: Row collector.
+        ref: Expected values of the link.
+        binding: Link binding, ``None`` when the system has no such link.
+        config: Solved configuration.
+    """
+    prefix = binding.prefix if binding else ""
+    jesd = config.get(f"jesd_{prefix}", {})
+    sections = (
+        jesd,
+        config.get(f"datapath_{prefix}"),
+        config.get(f"converter_{prefix}"),
+    )
+    for key, expected in ref.converter.items():
+        actual = _lookup(sections, key) if binding else None
+        rows.add(f"{ref.name}.converter.{key}", expected, actual, tree=True)
+    fpga = (config.get(f"fpga_{prefix}"),)
+    for key, expected in ref.fpga.items():
+        actual = _lookup(fpga, key) if binding else None
+        rows.add(f"{ref.name}.fpga.{key}", expected, actual, tree=True)
+    instances = 1
+    if binding:
+        slots = rows.preset.converters
+        instances = next(s.instances for s in slots if s.slot == binding.slot)
+    for key, expected in ref.fpga_jesd.items():
+        actual, agrees = None, "match"
+        if binding:
+            actual, agrees = _jesd_value(key, binding, jesd)
+        if actual is not None and key in ("M", "L"):
+            # One FPGA link over the chips of the slot
+            actual *= instances
+        rows.add(
+            f"{ref.name}.fpga_jesd.{key}",
+            expected,
+            actual,
+            agrees=agrees,
+            rate=False,
+        )
+
+
+def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
+    """Add the rows of the JESD links.
+
+    Args:
+        rows: Row collector.
+        system: Solved system.
+        config: Solved configuration.
+    """
+    board = system.board
+    for ref in rows.reference.links:
+        binding = board.links.get(ref.name)
+        if binding is None:
+            for key, expected in ref.jesd.items():
+                rows.add(f"{ref.name}.jesd.{key}", expected, None)
+            rows.add(f"{ref.name}.sample_rate_hz", ref.sample_rate_hz, None)
+            rows.add(f"{ref.name}.lane_rate_hz", ref.lane_rate_hz, None)
+            _extra_link_rows(rows, ref, None, config)
+            continue
+        jesd = config.get(f"jesd_{binding.prefix}", {})
+        fpga = config.get(f"fpga_{binding.prefix}", {})
+        for key, expected in ref.jesd.items():
+            if key == "subclass":
+                sysref = f"{binding.prefix}_sysref" in board.clocks
+                actual, agrees = (1 if sysref else 0), "design"
+            else:
+                actual, agrees = _jesd_value(key, binding, jesd)
+            rows.add(
+                f"{ref.name}.jesd.{key}",
+                expected,
+                actual,
+                agrees=agrees,
+                rate=False,
+            )
+        _extra_link_rows(rows, ref, binding, config)
+        rows.add(
+            f"{ref.name}.sample_rate_hz",
+            ref.sample_rate_hz,
+            jesd.get("sample_clock"),
+            rate=True,
+        )
+        rows.add(
+            f"{ref.name}.lane_rate_hz",
+            ref.lane_rate_hz,
+            jesd.get("bit_clock"),
+            rate=True,
+        )
+        if ref.xcvr_pll is not None:
+            actual = fpga.get("sys_clk_select")
+            wanted = roles.normalize_xcvr_pll(ref.xcvr_pll.value)
+            rows.add(
+                f"{ref.name}.xcvr_pll",
+                ref.xcvr_pll,
+                actual,
+                tree=True,
+                same=actual == wanted,
+            )
+        if ref.out_clk is not None:
+            rows.add(
+                f"{ref.name}.out_clk",
+                ref.out_clk,
+                fpga.get("out_clk_select"),
+                tree=True,
+            )
+
+
+def _pll_section(system: Any, config: Mapping[str, Any], name: str) -> Any:
+    """Section of a PLL in the solved configuration.
+
+    Args:
+        system: Solved system.
+        config: Solved configuration.
+        name: Name of the PLL node.
+
+    Returns:
+        Any: The section, empty when there is none.
+    """
+    part = getattr(system.board.plls.get(name), "name", name)
+    section = config.get(f"clock_ext_pll_{part}")
+    if section is None:
+        section = config.get(f"clock_ext_pll_sysref_{part}", {})
+    return section
+
+
+def _generator(preset: Preset) -> tuple[Fraction, Fraction, Any]:
+    """SYSREF of the generator of the clock chip, as its driver sets it.
+
+    Args:
+        preset: Preset whose SYSREF rule is one of a generator.
+
+    Returns:
+        tuple[Fraction, Fraction, Any]: Rate into the divider, SYSREF rate
+        and divider.
+
+    Raises:
+        ValueError: The preset has no such rule.
+    """
+    design = preset.design
+    policy = design.sysref if design else None
+    source = sysref_policy.source_hz(policy) if policy else None
+    if design is None or policy is None or source is None:
+        raise ValueError(f"{preset.name} has no SYSREF generator rule")
+    rate = sysref_policy.evaluate(policy, design.links)
+    return source, rate, _whole(source / rate)
+
+
+def _rule_rows(
+    rows: _Rows,
+    output: RefOut,
+    section: Mapping[str, Any],
+    served: bool,
+) -> None:
+    """Add the rows of an output's values that a rule gives.
+
+    Args:
+        rows: Row collector.
+        output: The output.
+        section: Solved configuration of the chip that makes it.
+        served: The model has a clock for the output: its rate has a row
+            already, and its divider too unless a SYSREF generator makes
+            it.
+    """
+    base = f"outputs.{output.label}"
+    source = rate = divider = None
+    if _is_generated(rows.preset, output):
+        source, rate, divider = _generator(rows.preset)
+    elif f"{base}.rate_hz" not in rows.incomparable:
+        # The solved parent over the divider, and the other way round
+        parent = section.get(output.parent)
+        if parent is not None and output.divider is not None:
+            rate = Fraction(parent) / output.divider.value
+            divider = round(Fraction(parent) / Fraction(output.rate_hz.value))
+    if not served:
+        actual = None if rate is None else float(rate)
+        rows.add(
+            f"{base}.rate_hz",
+            output.rate_hz,
+            actual,
+            tree=True,
+            agrees="rule",
+            rate=True,
+        )
+        if output.divider is not None:
+            rows.add(
+                f"{base}.divider",
+                output.divider,
+                divider,
+                tree=True,
+                agrees="rule",
+                rate=False,
+            )
+    if isinstance(output.parent, Val):
+        rows.add(
+            f"{base}.parent",
+            output.parent,
+            None if source is None else _whole(source),
+            tree=True,
+            agrees="rule",
+            rate=True,
+        )
+
+
+def _output_rows(
+    rows: _Rows,
+    system: Any,
+    config: Mapping[str, Any],
+    upstream: Mapping[str, Any],
+) -> None:
+    """Add the rows of the clock outputs and of the ``model_only`` list.
+
+    Args:
+        rows: Row collector.
+        system: Solved system.
+        config: Solved configuration.
+        upstream: Configuration of the solved upstream chips, by name.
+    """
+    reference = rows.reference
+    preset = system.board.preset
+    clocks = system.board.clocks
+
+    covered = set()
+    for output in reference.outputs:
+        kind = chip_kind(preset, output.chip)
+        base = f"outputs.{output.label}"
+        # Only the chip that makes the output on the board is asked for it
+        section: Mapping[str, Any] = {}
+        if kind in ("clock", "mirror"):
+            section = config.get("clock", {})
+        elif kind == "pll":
+            section = _pll_section(system, config, output.chip)
+        elif kind == "solved":
+            section = upstream.get(output.chip, {})
+        made = section.get("output_clocks")
+        made = made if isinstance(made, Mapping) else {}
+        if kind == "solved":
+            # An output of a chip that is solved on its own: found by its
+            # label in the configuration of that chip
+            found = made.get(output.label, {})
+            rows.add(
+                f"{base}.rate_hz",
+                output.rate_hz,
+                found.get("rate"),
+                tree=True,
+                rate=True,
+            )
+            if output.divider is not None:
+                rows.add(
+                    f"{base}.divider",
+                    output.divider,
+                    found.get("divider"),
+                    tree=True,
+                    rate=False,
+                )
+            continue
+        listed = output.label in reference.board_only
+        served = False
+        if not output.roles:
+            rows.add(
+                base,
+                Val("a role, or the label in board_only", "dt"),
+                "no role",
+                same=listed,
+            )
+        generated = _is_generated(preset, output)
+        for role in output.roles:
+            path = f"{base}.{role}"
+            try:
+                name = clocks.solution_name(roles.clock_key(role, system))
+            except roles.RoleNotModelled:
+                rows.add(
+                    path,
+                    Val("a model clock, or the label in board_only", "dt"),
+                    "no model clock",
+                    same=listed,
+                )
+                continue
+            served = True
+            covered.add(role)
+            found = made.get(name, {})
+            rows.add(
+                f"{path}.rate_hz",
+                output.rate_hz,
+                found.get("rate"),
+                tree=True,
+                value_path=f"{base}.rate_hz",
+                rate=True,
+            )
+            if output.divider is None:
+                continue
+            divider, agrees = found.get("divider"), "match"
+            if generated:
+                # K of the AD9528: the channel divider the model has for
+                # this clock is another divider of another rate
+                divider, agrees = _generator(preset)[2], "rule"
+            elif isinstance(output.parent, Val):
+                divider = None
+            rows.add(
+                f"{path}.divider",
+                output.divider,
+                divider,
+                tree=True,
+                agrees=agrees,
+                value_path=f"{base}.divider",
+                rate=False,
+            )
+        _rule_rows(rows, output, section, served)
+
+    extra = sorted(
+        role for role in roles.model_roles(system) if role not in covered
+    )
+    declared = sorted(reference.model_only)
+    rows.add(
+        "model_only",
+        Val(tuple(declared), "hdl"),
+        tuple(extra),
+        same=extra == declared,
+    )
+
+
+def _chip_rows(
+    rows: _Rows,
+    system: Any,
+    config: Mapping[str, Any],
+    upstream: Mapping[str, Any],
+) -> None:
+    """Add the rows of the converters, the clock chip and the other chips.
+
+    Args:
+        rows: Row collector.
+        system: Solved system.
+        config: Solved configuration.
+        upstream: Configuration of the solved upstream chips, by name.
+    """
+    slots = roles.slot_objects(system, system.board.preset)
+    for name, values in rows.reference.converters.items():
+        part = getattr(slots.get(name), "name", "")
+        # A part with one link has a section of its own; a part that holds
+        # its links in parts has the section "converter"
+        sections = (config.get(f"converter_{part}"), config.get("converter"))
+        for key, expected in values.items():
+            rows.add(
+                f"converters.{name}.{key}",
+                expected,
+                _lookup(sections, key),
+                tree=True,
+            )
+    clock = config.get("clock", {})
+    for key, expected in rows.reference.clock.items():
+        rows.add(f"clock.{key}", expected, clock.get(key), tree=True)
+    for name, values in rows.reference.plls.items():
+        section = _pll_section(system, config, name)
+        for key, expected in values.items():
+            rows.add(f"pll.{name}.{key}", expected, section.get(key), tree=True)
+    for name, values in rows.reference.upstream.items():
+        kind = chip_kind(system.board.preset, name)
+        # A mirror is set up like the clock chip and compared with it
+        section = clock if kind == "mirror" else upstream.get(name, {})
+        for key, expected in values.items():
+            rows.add(
+                f"upstream.{name}.{key}",
+                expected,
+                section.get(key),
+                tree=True,
+            )
+
+
+def _needs_upstream(reference: Reference, preset: Preset) -> bool:
+    """Whether a reference states a value of a solved upstream chip.
+
+    Args:
+        reference: Expected values.
+        preset: The preset.
+
+    Returns:
+        bool: True when an output or a chip value has to be compared with
+        the configuration of an upstream chip.
+    """
+    chips = [output.chip for output in reference.outputs]
+    chips += list(reference.upstream)
+    return any(chip_kind(preset, chip) == "solved" for chip in chips)
+
+
+def check(
+    system: Any,
+    config: Mapping[str, Any],
+    *,
+    reference: Reference | None = None,
+    upstream: Mapping[str, Any] | None = None,
+) -> ReferenceReport:
+    """Compare a solved preset with a reference.
+
+    Args:
+        system: System returned by ``adijif.boards.build``, solved.
+        config: Configuration ``system.solve()`` returned.
+        reference: Expected values. The reference of the system's preset
+            when omitted.
+        upstream: Configuration of the upstream clock chips, as
+            :func:`adijif.boards.solve_upstream` returns it. When omitted
+            and the reference states a value of such a chip, the chips are
+            solved here.
+
+    Returns:
+        ReferenceReport: One row per expected value. Empty when the preset
+        has no reference.
+
+    Raises:
+        ValueError: The system was not built by ``adijif.boards.build``,
+            or an output names a chip the preset does not have.
+    """
+    board = getattr(system, "board", None)
+    if board is None:
+        raise ValueError(
+            "check() needs a system built by adijif.boards.build: it has no"
+            " 'board' attribute"
+        )
+    if reference is None:
+        reference = board.preset.reference
+    if reference is None:
+        return ReferenceReport()
+    if upstream is None:
+        upstream = {}
+        if _needs_upstream(reference, board.preset):
+            from adijif.boards.builder import solve_upstream
+
+            upstream = solve_upstream(
+                board.preset, getattr(system, "solver", "CPLEX")
+            )
+    rows = _Rows(
+        reference,
+        board.preset,
+        free=board.pin == "topology",
+        # An override only restates a pin under pin="reference"
+        overridden=(
+            overridden_paths(board.overrides, board.reframed)
+            if board.pin == "topology"
+            else set()
+        ),
+    )
+    _link_rows(rows, system, config)
+    _chip_rows(rows, system, config, upstream)
+    _output_rows(rows, system, config, upstream)
+    rows.add_gaps()
+    return ReferenceReport(tuple(rows.rows))

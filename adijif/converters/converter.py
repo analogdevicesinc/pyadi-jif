@@ -1,7 +1,8 @@
 """Converter base meta class for all converter clocking models."""
 
+import inspect
 from abc import ABCMeta, abstractmethod
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 
 from ..common import core
 from ..draw import Layout, Node
@@ -20,6 +21,36 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
     """Nested device with multiple dependent converters. Includes MxFE and
     transceivers"""
     _nested = False
+
+    @property
+    def nested_links(self) -> List[str]:
+        """Names of the attributes that hold the links of the part.
+
+        A part with several links (an MxFE, a transceiver) keeps each one
+        in an object of its own, such as ``adc`` and ``dac``.
+
+        Returns:
+            List[str]: Attribute names in the order the part lists them.
+            Empty for a part that is its own link.
+        """
+        return list(self._nested or [])
+
+    @classmethod
+    def link_parts(cls) -> Optional[List[str]]:
+        """Names of the link parts, as far as the class states them.
+
+        The same names as :attr:`nested_links`, without an object of the
+        part.
+
+        Returns:
+            Optional[List[str]]: Attribute names, empty for a part that is
+            its own link. ``None`` for a part whose links are known on an
+            object only.
+        """
+        nested = inspect.getattr_static(cls, "_nested", False)
+        if isinstance(nested, (list, tuple)):
+            return list(nested)
+        return None if nested else []
 
     """DSP data path of device"""
     datapath = None
@@ -391,17 +422,17 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
         """Get current JESD mode settings.
 
         Returns:
-            Dict: Current JESD mode settings
-            str: Current JESD mode
+            Dict: Every setting ``set_quick_configuration_mode`` sets, also
+            those the mode check skips, so that a caller can restore the
+            converter with them.
         """
         k = next(iter(self.quick_configuration_modes[self.jesd_class]))
         attrs = self.quick_configuration_modes[self.jesd_class][k].keys()
-        current_config = {}
-        for attr in attrs:
-            if attr in self._jesd_params_to_skip_check:
-                continue
-            current_config[attr] = getattr(self, attr)
-        return current_config
+        return {
+            attr: getattr(self, attr)
+            for attr in attrs
+            if attr not in self._jesd_params_to_skip and hasattr(self, attr)
+        }
 
     @property
     @abstractmethod

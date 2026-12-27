@@ -212,7 +212,14 @@ class SystemConfigurator(Page):
                 default=adijif.xilinx.sys_clk_selections,
                 key="system_fpga_sys_clk_multiselect",
             )
-            sys.fpga.sys_clk_select = sys_clk_select
+            # The FPGA model honours this. Every source selected (the
+            # default) or none selected leaves the choice to the solver;
+            # only a narrower pick restricts it. Versal has none of these
+            # PLLs, so the default must not reach the model there.
+            if sys_clk_select and set(sys_clk_select) != set(
+                adijif.xilinx.sys_clk_selections
+            ):
+                sys.fpga.sys_clk_select = sys_clk_select
 
             # Read off the configured FPGA instance, since
             # `setup_by_dev_kit_name` may have removed options that the
@@ -225,7 +232,11 @@ class SystemConfigurator(Page):
                 default=fpga_out_clk_options,
                 key="system_fpga_out_clk_multiselect",
             )
-            sys.fpga.out_clk_select = out_clk_select
+            # The FPGA model refuses an empty selection. Like the PLL
+            # sources above, nothing selected leaves the board's own
+            # options to the solver.
+            if out_clk_select:
+                sys.fpga.out_clk_select = out_clk_select
 
             # sys.fpga.force_qpll = 1
             force_qpll_options = [

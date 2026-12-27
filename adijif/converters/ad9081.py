@@ -49,6 +49,13 @@ class ad9081_core(converter, metaclass=ABCMeta):
 
     name = "AD9081"
 
+    # HD follows from the other parameters in the mode tables, and the driver
+    # writes the HD it is given, so another one does not make a mode invalid
+    _jesd_params_to_skip_check = [
+        *converter._jesd_params_to_skip_check,
+        "HD",
+    ]
+
     # Integrated PLL constants
     l_available = [1, 2, 3, 4]
     l = 1  # pylint:  disable=E741

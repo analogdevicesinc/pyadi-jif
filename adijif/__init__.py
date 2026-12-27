@@ -6,6 +6,7 @@ __version__ = "0.1.8"
 
 import adijif.solvers
 import adijif.utils
+from adijif import boards
 from adijif.clocks.ad9523 import ad9523_1
 from adijif.clocks.ad9528 import ad9528
 from adijif.clocks.ad9545 import ad9545
@@ -51,6 +52,7 @@ from adijif.jif_dt import (
 from adijif.plls.adf4030 import adf4030
 from adijif.plls.adf4371 import adf4371
 from adijif.plls.adf4382 import adf4382
+from adijif.sys.verification import SolutionVerificationError
 from adijif.system import system
 from adijif.types import range
 

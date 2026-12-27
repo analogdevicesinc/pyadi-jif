@@ -86,19 +86,24 @@ def test_gekko_restricted_output_dividers_are_detected(clock_type, message):
         clock.set_requested_clocks(100_000_000, [10_000_000], ["out"])
 
 
-@pytest.mark.parametrize("transceiver_type", ["GTHE4", "GTYE4"])
-def test_ultrascale_qpll_clkout_rate_can_be_set(transceiver_type):
-    """Valid GTH and GTY clock-output-rate selections must be retained."""
+@pytest.mark.parametrize(
+    "transceiver_type, rate", [("GTHE4", 2), ("GTYE4", 2), ("GTYE4", 1)]
+)
+def test_ultrascale_qpll_clkout_rate_can_be_set(transceiver_type, rate):
+    """Valid GTH and GTY clock-output-rate selections must be retained.
+
+    GTH has the HALF rate (2) only; GTY has FULL (1) as well.
+    """
     qpll = object.__new__(QPLL)
     qpll.parent = SimpleNamespace(transceiver_type=transceiver_type)
 
-    qpll.QPLL_CLKOUTRATE = 1
+    qpll.QPLL_CLKOUTRATE = rate
 
-    assert qpll.QPLL_CLKOUTRATE == 1
+    assert qpll.QPLL_CLKOUTRATE == rate
 
 
 def test_ultrascale_qpll_clkout_rate_rejects_unavailable_value():
-    """GTHE4 supports rate selections one and two only."""
+    """Rate selections are one (FULL) and two (HALF) only."""
     qpll = object.__new__(QPLL)
     qpll.parent = SimpleNamespace(transceiver_type="GTHE4")
 

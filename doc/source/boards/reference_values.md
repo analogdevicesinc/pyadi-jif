@@ -1,0 +1,99 @@
+# Reference values
+
+The reference of a preset lists what a release ships for it: the framing and rates of each link, the transceiver settings, the settings of the clock chips and PLLs, and every clock output with its rate and divider. Each value says where it comes from.
+
+```{exec_code}
+:caption_output: "A value of a reference"
+from adijif import boards
+
+reference = boards.reference("daq2", "zcu102")
+rx = reference.links[0]
+print(rx.xcvr_pll.value)
+print("source:", rx.xcvr_pll.source)
+print("read from:", rx.xcvr_pll.cite)
+print("other sources:", dict(rx.xcvr_pll.alt))
+```
+
+```{admonition} Not checked on hardware
+:class: warning
+All values were read from source files. None was measured on a board.
+```
+
+## Sources
+
+| Source | What it is |
+| --- | --- |
+| `dt` | The device tree that the release ships |
+| `runtime` | A value that a Linux driver works out when it starts or when the links start, read from the driver source |
+| `hdl` | A parameter of the HDL project or its build |
+| `profile` | A device profile file |
+| `derived` | Worked out from the other values. It's shown and never compared |
+
+When sources disagree, the reference uses the one that decides what the chip is programmed with:
+
+1. The driver, for a value that it computes itself or changes when the links start. Dividers the driver solves for and most SYSREF rates are of this kind.
+2. The device tree, for what the driver takes from it unchanged.
+3. The HDL project, for what is fixed when the FPGA image is built and that no driver changes, such as the JESD204 class.
+
+## Conflicts
+
+A value that lost is kept next to the one that won, in `Val.alt`. The reference also has a list of conflicts, each with both values, both places they were read from, and the reason for the choice:
+
+```{exec_code}
+from adijif import boards
+
+for conflict in boards.reference("daq2", "zcu102").conflicts:
+    print(conflict.path, dict(conflict.values), "-> uses", conflict.chosen)
+```
+
+## Comparison and tolerance
+
+- A rate matches within 1 Hz (`boards.TOLERANCE_HZ`). Rates that aren't a whole number of hertz are stored as exact fractions. Under `pin="reference"` a clock rate is also fixed within 1 Hz.
+- Dividers, counts, JESD204 parameters, and names must be equal.
+- `XCVR_QPLL` in a device tree is the same PLL as `XCVR_QPLL0` in the FPGA model.
+
+The report has one row per value. A clock output has one set of rows for each clock of the model that it serves.
+
+| Verdict | Meaning |
+| --- | --- |
+| `match` | The solved value is the expected one |
+| `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
+| `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. Examples are the K divider of an AD9528 SYSREF output, and an output listed in `board_only` |
+| `design` | The model only repeats this value from the design of the preset, such as the subclass, or a high density bit that differs from the mode table. It agrees with the reference, but the solver didn't work it out |
+| `reported` | Shown and not compared: a derived value |
+| `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
+| `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
+| `overridden` | An override of `vcxo`, `<link>.sample_rate`, or `<link>.jesd` replaced the setting behind the value |
+| `waived` | The value is known to differ. The reference gives the reason |
+| `not_modelled` | The models have no such value. The reference gives the reason |
+
+Framing, sample rates, and lane rates have to match at both pin levels, unless you override them.
+
+Two kinds of rows compare the clock tree of the model with the one of the board, and not a number:
+
+- `model_only` lists clocks that the model asks the clock chip for and that the board doesn't have. An example is a link clock that the board takes from the transceiver.
+- An output that the board has and the model doesn't ask for is listed in `board_only`. Its row matches when the model indeed has no clock for it.
+
+(board-sysref-rules)=
+## SYSREF
+
+The device tree gives a divider for each SYSREF output, but that isn't always the rate the board runs at. Some clock drivers take part in the JESD204 state machine of the kernel and set SYSREF again when the links start. The reference states the rate the driver ends up with. `adijif.boards.sysref_policy` repeats the arithmetic of each driver:
+
+| Rule | Clock chip | SYSREF rate |
+| --- | --- | --- |
+| `dt_divider` | AD9523-1 | The driver has no JESD204 code, so the divider of the device tree stays |
+| `hmc7044` | HMC7044 | The common rate of the links and the PLL2 output. If no output divider gives that rate, the divider of the device tree stays |
+| `ad9528` | AD9528 | The common rate of the links and the input of the SYSREF generator. That input is the VCXO rate, doubled if the doubler is on, divided by twice R1. The divider K is the input over the common rate, rounded. The K of the device tree isn't kept |
+| `adf4030` | ADF4030 | The LMFC or LEMC rate of the link |
+
+The HMC7044 and AD9528 drivers find the common rate in the same steps:
+
+1. Take the greatest common divisor of the clock that SYSREF is divided from (the PLL2 output or the generator input) and the LMFC or LEMC rates of the links.
+2. If the device tree has a desired SYSREF rate and it divides the result evenly, use that.
+3. Otherwise halve the result until it's within the limit in the device tree.
+
+Use exact rates when you follow these steps by hand. The drivers calculate with rounded rates and allow for the rounding. On `daq3`, for example, the generator input is 100 MHz / (2 × 3) = 16.67 MHz and the LMFC of both links is 38.54 MHz. Their greatest common divisor is 1.0417 MHz, so K is 16.
+
+The AD9528 driver leaves a subclass 0 link out if it can't find a common rate with it.
+
+These rules were read from the drivers in Linux commit `4b2e305bc496`. A test works the rule out for every entry that has a reference and compares it with the stored rate.

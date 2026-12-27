@@ -1,5 +1,8 @@
 # flake8: noqa
+import inspect
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -11,9 +14,19 @@ import pytest_asyncio
 from fastmcp import Client
 from inline_snapshot import snapshot
 
+from adijif import agent_api, mcp_server
 from adijif.mcp_server import create_mcp_server
 
 from . import common
+
+DOC_PAGE = Path(__file__).parents[1] / "doc" / "source" / "mcp_server.md"
+
+
+def _doc_block(heading, language):
+    """First code block of a language after a heading of the tool page."""
+    page = DOC_PAGE.read_text(encoding="utf-8")
+    section = page.split(f"\n## {heading}\n")[1]
+    return re.search(rf"```{language}\n(.*?)```", section, re.DOTALL)[1]
 
 
 @pytest_asyncio.fixture
@@ -36,9 +49,12 @@ async def test_list_tools(mcp_client: Client):
     assert tool_names == snapshot(
         [
             "export_xgt_wizard",
+            "get_board",
             "get_component_info",
+            "list_boards",
             "list_components",
             "query_jesd_modes",
+            "solve_board",
             "solve_system",
         ]
     )
@@ -417,3 +433,151 @@ async def test_export_xgt_wizard_invalid_json(mcp_client: Client):
     )
     assert "error" in result.data
     assert "Invalid JSON string" in result.data["error"]
+
+
+@pytest.mark.asyncio
+async def test_list_boards(mcp_client: Client):
+    """
+    Tests the 'list_boards' tool with and without a valid filter.
+    """
+    result = await mcp_client.call_tool("list_boards", {"converter": "ad9680"})
+    assert "daq2" in [board["name"] for board in result.data["boards"]]
+
+    result = await mcp_client.call_tool("list_boards", {"status": "nope"})
+    assert "Choices: ready, partial, blocked" in result.data["error"]
+
+
+@pytest.mark.asyncio
+async def test_get_board(mcp_client: Client):
+    """
+    Tests the 'get_board' tool with a Kuiper boot directory as the name.
+    """
+    result = await mcp_client.call_tool(
+        "get_board", {"board": "zynqmp-zcu102-rev10-fmcdaq2"}
+    )
+    assert "error" not in result.data
+    assert result.data["preset"]["name"] == "daq2/zcu102/default"
+    assert result.data["reference"]["clock"]["m1_out"]["source"] == "dt"
+
+
+@pytest.mark.asyncio
+async def test_solve_board(mcp_client: Client):
+    """
+    Tests the 'solve_board' tool against the reference of daq2.
+    """
+    common.skip_solver("CPLEX")
+    result = await mcp_client.call_tool(
+        "solve_board", {"board": "daq2", "carrier": "zcu102"}
+    )
+    assert "error" not in result.data, result.data.get("error")
+    assert result.data["status"] == "solved"
+    assert result.data["report"]["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_solve_board_passes_every_argument_on(mcp_client: Client):
+    """
+    Tests that the 'solve_board' tool applies pin, overrides and export.
+    """
+    common.skip_solver("CPLEX")
+    arguments = {"board": "daq2", "carrier": "zcu102", "variant": "default"}
+    solved = await mcp_client.call_tool(
+        "solve_board",
+        {
+            **arguments,
+            "pin": "topology",
+            "overrides_json": '{"rx.sample_rate": 5e8, "tx.sample_rate": 5e8}',
+        },
+    )
+    assert solved.data["pin"] == "topology"
+    assert solved.data["solution"]["jesd_AD9680"]["bit_clock"] == 5e9
+
+    refused = await mcp_client.call_tool(
+        "solve_board", {**arguments, "export_format": "adi.jif-dt"}
+    )
+    assert "cannot be exported" in refused.data["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool, names",
+    [
+        ("list_boards", ["carrier", "converter", "status"]),
+        ("get_board", ["board", "carrier", "variant"]),
+        (
+            "solve_board",
+            [
+                "board",
+                "carrier",
+                "variant",
+                "pin",
+                "overrides_json",
+                "export_format",
+            ],
+        ),
+    ],
+)
+async def test_board_tools_forward_each_argument(
+    mcp_client: Client, monkeypatch, tool, names
+):
+    """
+    Tests that no argument of a board tool is dropped or swapped.
+    """
+    operation = getattr(agent_api, tool)
+    calls = []
+
+    def record(*args, **kwargs):
+        bound = inspect.signature(operation).bind(*args, **kwargs)
+        calls.append(dict(bound.arguments))
+        return {}
+
+    monkeypatch.setattr(mcp_server, f"_{tool}", record)
+    arguments = {name: f"value of {name}" for name in names}
+    await mcp_client.call_tool(tool, arguments)
+
+    assert calls == [arguments]
+
+
+@pytest.mark.asyncio
+async def test_board_tools_tell_variants_and_carriers_apart(
+    mcp_client: Client,
+):
+    """
+    Tests 'get_board' with a variant and 'list_boards' with a carrier.
+    """
+    result = await mcp_client.call_tool(
+        "get_board",
+        {"board": "daq2", "carrier": "zcu102", "variant": "m4_l4"},
+    )
+    assert result.data["preset"]["name"] == "daq2/zcu102/m4_l4"
+
+    result = await mcp_client.call_tool("list_boards", {"carrier": "zc706"})
+    listed = [p for b in result.data["boards"] for p in b["presets"]]
+    assert {preset["carrier"] for preset in listed} == {"zc706"}
+
+
+@pytest.mark.asyncio
+async def test_documented_system_config_solves(mcp_client: Client):
+    """
+    Tests that the example of the schema section is a system that solves.
+    """
+    common.skip_solver("CPLEX")
+    config = _doc_block("`system_config_json` Schema", "json")
+    result = await mcp_client.call_tool(
+        "solve_system", {"system_config_json": config}
+    )
+    assert "error" not in result.data, result.data.get("error")
+    assert result.data["status"] == "solved"
+
+
+def test_documented_client_example_runs(capsys):
+    """
+    Tests that no part of the Python client example prints an error.
+    """
+    common.skip_solver("CPLEX")
+    code = _doc_block("Python Client Example", "python")
+    exec(compile(code, str(DOC_PAGE), "exec"), {})
+    printed = capsys.readouterr().out
+    assert "Error:" not in printed
+    assert "\nSolution: " in printed
+    assert "\nVerdicts: " in printed

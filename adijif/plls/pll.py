@@ -88,12 +88,11 @@ class pll(core, gekko_translation, metaclass=ABCMeta):
 
     def _solve_cplex(self) -> CpoSolveResult:
         apply_objectives(self.model, self.solver, self._objectives)
-        self.model.export_model()
         self._solution = self.model.solve(
             # Workers=1,
             # agent="local",
             # SearchType="DepthFirst",
-            LogVerbosity="Verbose",
+            LogVerbosity="Quiet",
             # OptimalityTolerance=1e-12,
             # RelativeOptimalityTolerance=1e-12,
         )

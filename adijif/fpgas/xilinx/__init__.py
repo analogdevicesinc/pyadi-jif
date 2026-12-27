@@ -1,6 +1,6 @@
 """Xilinx FPGA clocking model."""
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from docplex.cp.modeler import if_then
 
@@ -12,6 +12,8 @@ from ...solvers import (
     GK_Operators,
     GKVariable,
 )
+from ..carriers import get_carrier, list_carriers
+from ..fpga import _freeze_setting
 from .bf import CPLLConfigurationError, xilinx_bf
 from .sevenseries import SevenSeries as SSTransceiver
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
@@ -26,6 +28,31 @@ class xilinx(xilinx_bf, xilinx_draw):
     PLLs and interfaces used for JESD.
 
     Currently only Zynq 7000 devices have been fully tested.
+
+    The transceiver PLL of each link is left to the solver unless it is
+    pinned. All of these take one value for every link, or a dict keyed by
+    the converter object of a link (``sys.converter``, or
+    ``sys.converter.adc`` for a part with several links); links left out of
+    a dict are not pinned, and a key that is not a link of the system is an
+    error:
+
+    - ``force_cpll``, ``force_qpll``, ``force_qpll1``: use that PLL.
+    - ``sys_clk_select``: the PLL, or list of PLLs to choose from, by name
+      ("XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1").
+    - ``disable_qpll1``: never use QPLL1. ADI HDL designs wire only QPLL0
+      on several boards.
+
+    ``qpll_clkout_rate`` pins the output rate of the UltraScale and
+    UltraScale+ QPLLs in the same way: 2 for HALF (lane rate = VCO / D, the
+    rate ADI HDL designs are built with), 1 for FULL (GTY only). Unpinned,
+    a GTY uses FULL only where HALF cannot make the lane rate.
+
+    ``out_clk_select`` pins the link clock mux in the same way, except that
+    a dict has to name every link.
+
+    The settings are read when a system builds its solver model. A system
+    that is solved again after one of them changed builds the model again,
+    so the change is applied and checked.
     """
 
     name = "Xilinx-FPGA"
@@ -42,16 +69,16 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._use_gearbox = {}
         self._sps = {}
 
+    force_separate_device_clock: bool = False
     """Force generation of separate device clock from the clock chip. In many
     cases, the ref clock and device clock can be the same."""
-    force_separate_device_clock: bool = False
 
+    _ref_clock_constraint = "CORE_CLOCK"
     """Constrain reference clock to be specific values. Options:
     - CORE_CLOCK: Make reference clock the same as the core clock (LR/40 or LR/66)
     - CORE_CLOCK_DIV2: Make reference clock the same as the core clock divided by 2
     - Unconstrained: No constraints on reference clock. Simply meet PLL constraints
     """
-    _ref_clock_constraint = "CORE_CLOCK"
 
     max_serdes_lanes = 24
 
@@ -187,7 +214,29 @@ class xilinx(xilinx_bf, xilinx_draw):
         "XCVR_QPLL0",
         "XCVR_QPLL1",
     ]
-    sys_clk_select = "XCVR_QPLL1"
+    """Names of the transceiver PLLs that sys_clk_select accepts."""
+
+    _sys_clk_select_aliases = {"XCVR_QPLL": "XCVR_QPLL0"}
+    """Other spellings sys_clk_select accepts. XCVR_QPLL is the device tree
+    (adxcvr) name of QPLL0."""
+
+    _sys_clk_select_versal = ("XCVR_RPLL", "XCVR_LCPLL")
+    """Names a solve reports for the PLLs of a Versal transceiver.
+    sys_clk_select does not take them yet."""
+
+    _sys_clk_select_plls = {
+        "XCVR_CPLL": "cpll",
+        "XCVR_QPLL0": "qpll",
+        "XCVR_QPLL1": "qpll1",
+    }
+    """Transceiver PLL behind each sys_clk_select name, spelled as in the
+    force_<pll> flags and in the reported PLL type."""
+
+    _sys_clk_select = None
+
+    _qpll_clkout_rates = {1: "FULL", 2: "HALF"}
+    """QPLL_CLKOUTRATE values qpll_clkout_rate accepts, with the spelling
+    of the QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE attribute."""
 
     _out_clk_selections = [
         # "XCVR_OUTCLK_PCS",
@@ -204,40 +253,116 @@ class xilinx(xilinx_bf, xilinx_draw):
         "XCVR_PROGDIV_CLK",
     ]
 
-    """ Force use of QPLL for transceiver source """
     force_qpll = False
+    """ Force use of QPLL for transceiver source.
+        Like force_qpll1 and force_cpll: True for every link, or a dict
+        {converter: bool} keyed by the converter object of each link """
 
-    """ Force use of QPLL1 for transceiver source (GTHE3,GTHE4,GTYE4)"""
     force_qpll1 = False
+    """ Force use of QPLL1 for transceiver source (GTHE3,GTHE4,GTYE4)"""
 
-    """ Force use of CPLL for transceiver source """
     force_cpll = False
+    """ Force use of CPLL for transceiver source """
 
+    disable_qpll1 = False
+    """ Keep QPLL1 out of the PLLs the solver may choose (GTHE3,GTHE4,GTYE4).
+        ADI HDL designs wire only QPLL0 on several boards. True for every
+        link, or a dict {converter: bool} like the force_* flags """
+
+    _qpll_clkout_rate = None
+    """ QPLL output rate (QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE) of GTHE3,
+        GTHE4, GTYE3 and GTYE4: 2 is HALF, 1 is FULL, None (default) leaves
+        the solver every rate the transceiver has. See the qpll_clkout_rate
+        property """
+
+    _per_converter_settings = {
+        "force_cpll": False,
+        "force_qpll": False,
+        "force_qpll1": False,
+        "disable_qpll1": False,
+        "sys_clk_select": None,
+        "qpll_clkout_rate": None,
+    }
+    """ Settings that take a {converter: value} dict in which a link may be
+        left out, each with the value such a link gets: the one that pins
+        nothing. out_clk_select is not one: its dict names every link """
+
+    _selection_settings = (
+        "out_clk_select",
+        "device_clock_source",
+        "sys_clk_select",
+        "qpll_clkout_rate",
+    )
+    """ Settings that take one item or a list of items to choose from. The
+        build tests what is in the list and how long it is, never the
+        order, and reads one item as a list of one """
+
+    _link_not_named = "<link not named>"
+    """ Stands in the signature for a link that an out_clk_select dict
+        leaves out """
+
+    _model_settings = (
+        # Set by setup_by_dev_kit_name
+        "name",
+        "transceiver_type",
+        "fpga_family",
+        "fpga_package",
+        "speed_grade",
+        "ref_clock_min",
+        "ref_clock_max",
+        "max_serdes_lanes",
+        "_out_clk_selections",
+        # Link clock and reference clock rules
+        "ref_clock_constraint",
+        "out_clk_select",
+        "device_clock_source",
+        "device_clock_and_ref_clock_relation",
+        "requires_separate_link_layer_out_clock",
+        "request_device_clock",
+        "force_single_quad_tile",
+        # Transceiver PLL of each link
+        "force_cpll",
+        "force_qpll",
+        "force_qpll1",
+        "disable_qpll1",
+        "sys_clk_select",
+        "qpll_clkout_rate",
+    )
+    """Every setting that is read while the solver model is built, by the
+    system (name, lane count, link keys) and by this class. A system
+    rebuilds its model when one of them changes between two solves. A
+    setting the build starts to read has to be added here, and to
+    _selection_settings when it is a selection.
+    requires_separate_link_layer_out_clock is listed although the build
+    does not read it at present: the system asks for a separate link
+    layer output clock for every link."""
+
+    force_single_quad_tile = False
     """ Force all transceiver sources to be from a single PLL quad.
         This will try to leverage the output dividers of the PLLs
     """
-    force_single_quad_tile = False
 
+    request_device_clock = False
     """ Request that clock chip generated device clock
         device clock == LMFC/40
         NOTE: THIS IS NOT FPGA REF CLOCK
     """
-    request_device_clock = False
 
     _clock_names: List[str] = []
 
-    """When PROGDIV, this will be set to the value of the divider"""
     _used_progdiv = {}
+    """When PROGDIV, this will be set to the value of the divider"""
 
-    """FPGA target Fmax rate use to determine link layer output rate"""
     target_Fmax = 500e6
+    """FPGA target Fmax rate use to determine link layer output rate"""
 
-    """Device and reference clock relation"""
     _device_clock_and_ref_clock_relation_options = [
         "NA",
         "ref_clock_2x_device_clock",
         "ref_clock_eq_device_clock",
     ]
+    """Device and reference clock relation"""
+
     _device_clock_and_ref_clock_relation = "NA"
 
     @property
@@ -279,8 +404,8 @@ class xilinx(xilinx_bf, xilinx_draw):
     # """Require generation of separate clock specifically for link layer"""
     # requires_separate_link_layer_out_clock = True
 
-    """Require generation of separate core clock (LR/40 or LR/66)"""
     requires_core_clock_from_device_clock = False
+    """Require generation of separate core clock (LR/40 or LR/66)"""
 
     _device_clock_source_options = ["external", "link_clock", "ref_clock"]
     _device_clock_source = ["external"]
@@ -372,55 +497,583 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._ref_clock_constraint = value
 
     @property
-    def out_clk_select(self) -> Union[int, float]:
+    def out_clk_select(
+        self,
+    ) -> Union[str, List[str], Dict[conv, Union[str, List[str]]]]:
         """Get current PLL clock output mux options for link layer clock.
 
         Valid options are: "XCVR_REFCLK", "XCVR_REFCLK_DIV2", "XCVR_PROGDIV_CLK"
         If a list of these is provided, the solver will determine one to use.
+        A dict {converter: name or list} sets this per link and has to name
+        every link.
+
+        The value reads back in the form it was set: a name set as a string
+        is returned as that string, not as a one-item list. Each link
+        treats a string as a list of one.
 
         Returns:
-            str, list(str): Mux selection for link layer clock.
+            str, list(str), dict: Mux selection for link layer clock.
         """
         return self._out_clk_select
 
     @out_clk_select.setter
-    def out_clk_select(self, value: Union[str, List[str]]) -> None:
+    def out_clk_select(
+        self, value: Union[str, List[str], Dict[conv, Union[str, List[str]]]]
+    ) -> None:
         """Set current PLL clock output mux options for link layer clock.
 
         Valid options are: "XCVR_REFCLK", "XCVR_REFCLK_DIV2", "XCVR_PROGDIV_CLK"
         If a list of these is provided, the solver will determine one to use.
+        A dict {converter: name or list} sets this per link and has to name
+        every link.
+
+        Every name is checked against the selections of the configured
+        board and a copy of the value is kept.
 
         Args:
-            value (str, List[str]): Mux selection for link layer clock.
+            value (str, List[str], dict): Mux selection for link layer clock.
 
         Raises:
             Exception: Invalid out_clk_select selection.
         """
-        if isinstance(value, list):
-            for item in value:
-                if item not in self._out_clk_selections:
-                    raise Exception(
-                        f"Invalid out_clk_select {item}, "
-                        + f"options are {self._out_clk_selections}"
-                    )
-        elif isinstance(value, dict):
+        if isinstance(value, dict):
             for converter in value:
                 if not isinstance(converter, conv):
                     raise Exception(
                         "Keys of out_clk_select but be of type converter"
                     )
-                if value[converter] not in self._out_clk_selections:
-                    raise Exception(
-                        f"Invalid out_clk_select {value[converter]}, "
-                        + f"options are {self._out_clk_selections}"
-                    )
-        elif value not in self._out_clk_selections:  # str
+            value = {
+                converter: self._check_out_clk_select(item)
+                for converter, item in value.items()
+            }
+        else:
+            value = self._check_out_clk_select(value)
+
+        self._out_clk_select = value
+
+    def _check_out_clk_select(
+        self, value: Union[str, List[str]]
+    ) -> Union[str, List[str]]:
+        """Check one out_clk_select value: a name or a list of names.
+
+        Args:
+            value (str, List[str]): Mux selection for link layer clock.
+
+        Returns:
+            str, List[str]: The value, copied when it is a list.
+
+        Raises:
+            Exception: Invalid out_clk_select selection.
+        """
+        is_list = isinstance(value, (list, tuple))
+        if is_list and not value:
+            # Nothing for the link to choose from
             raise Exception(
                 f"Invalid out_clk_select {value}, "
                 + f"options are {self._out_clk_selections}"
             )
+        for item in value if is_list else [value]:
+            if item not in self._out_clk_selections:
+                raise Exception(
+                    f"Invalid out_clk_select {item}, "
+                    + f"options are {self._out_clk_selections}"
+                )
+        return list(value) if is_list else value
 
-        self._out_clk_select = value
+    def _get_out_clk_select(self, converter: conv) -> List[str]:
+        """Get the link clock mux selections allowed for one converter.
+
+        This is the one place that turns out_clk_select, whatever form it
+        was given in, into a list of names. Test membership on the result,
+        never on a string.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            List[str]: Allowed mux selections, as a new list.
+
+        Raises:
+            Exception: Link layer output clock select invalid
+        """
+        out_clk_select = self._out_clk_select
+        if isinstance(out_clk_select, dict):
+            if converter not in out_clk_select:
+                raise Exception(
+                    "Link layer out_clk_select invalid for converter "
+                    + converter.name
+                )
+            out_clk_select = out_clk_select[converter]
+        if isinstance(out_clk_select, str):
+            return [out_clk_select]
+        return list(out_clk_select)
+
+    @property
+    def sys_clk_select(
+        self,
+    ) -> Union[None, str, List[str], Dict[conv, Union[None, str, List[str]]]]:
+        """Get the transceiver PLL selection for the SERDES clock.
+
+        Valid options are: "XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1".
+        "XCVR_QPLL", the device tree name of QPLL0, is accepted as well and
+        reads back as "XCVR_QPLL0".
+
+        - None (default): the solver chooses among the transceiver's PLLs.
+        - One name: every link uses that PLL. This is the same pin as
+          force_cpll, force_qpll or force_qpll1.
+        - A list of names: the solver chooses among them. Names of PLLs
+          the transceiver does not have are skipped.
+        - A dict {converter: name or list}: per link, keyed by the
+          converter object of the link. Links left out are not restricted.
+
+        A selection none of whose PLLs exists on the transceiver, or which
+        contradicts a force flag or disable_qpll1, is an error when the
+        model is built. The PLL each link ends up on is reported as
+        ``sys_clk_select`` in the solved FPGA configuration.
+
+        Versal transceivers have an RPLL and an LCPLL, reported as
+        "XCVR_RPLL" and "XCVR_LCPLL". These cannot be selected through
+        this setting yet: both names are refused, and any selection is an
+        error when the model of a Versal part is built. Leave it at None
+        there.
+
+        Returns:
+            None, str, list(str), dict: PLL selection, in the form it was
+                set.
+        """
+        return self._sys_clk_select
+
+    @sys_clk_select.setter
+    def sys_clk_select(
+        self,
+        value: Union[
+            None, str, List[str], Dict[conv, Union[None, str, List[str]]]
+        ],
+    ) -> None:
+        """Set the transceiver PLL selection for the SERDES clock.
+
+        Valid options are: "XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1", with
+        "XCVR_QPLL" accepted for "XCVR_QPLL0". See the getter for the forms
+        the value can take.
+
+        Args:
+            value (None, str, List[str], dict): PLL selection.
+        """
+        if isinstance(value, dict):
+            self._check_converter_keys("sys_clk_select", value)
+            value = {
+                converter: self._check_sys_clk_select(item)
+                for converter, item in value.items()
+            }
+        else:
+            value = self._check_sys_clk_select(value)
+
+        self._sys_clk_select = value
+
+    def _check_sys_clk_select(
+        self, value: Union[None, str, List[str]]
+    ) -> Union[None, str, List[str]]:
+        """Check one sys_clk_select value: None, a name or a list of names.
+
+        Args:
+            value (None, str, List[str]): PLL selection.
+
+        Returns:
+            None, str, List[str]: The value with "XCVR_QPLL" spelled
+                "XCVR_QPLL0", copied when it is a list.
+
+        Raises:
+            ValueError: Invalid sys_clk_select selection.
+        """
+        if value is None:
+            return None
+        is_list = isinstance(value, (list, tuple))
+        names = []
+        for item in value if is_list else [value]:
+            name = item
+            if isinstance(item, str):
+                name = self._sys_clk_select_aliases.get(item, item)
+            if name in self._sys_clk_select_versal:
+                raise ValueError(
+                    f"Invalid sys_clk_select {item!r}: this is how a solve "
+                    + "reports the PLL of a Versal transceiver, but Versal "
+                    + "PLLs cannot be selected through sys_clk_select yet. "
+                    + "Leave it at None and the solver chooses between "
+                    + "the RPLL and the LCPLL. Options elsewhere are "
+                    + f"{self.sys_clk_selections} "
+                    + f"(also {list(self._sys_clk_select_aliases)})"
+                )
+            if not isinstance(name, str) or name not in self.sys_clk_selections:
+                raise ValueError(
+                    f"Invalid sys_clk_select {item!r}, options are "
+                    + f"{self.sys_clk_selections} "
+                    + f"(also {list(self._sys_clk_select_aliases)})"
+                )
+            names.append(name)
+        if not names:
+            raise ValueError(
+                "Invalid sys_clk_select []: name at least one of "
+                + f"{self.sys_clk_selections}, or use None for no restriction"
+            )
+        return names if is_list else names[0]
+
+    @property
+    def qpll_clkout_rate(
+        self,
+    ) -> Union[None, int, List[int], Dict[conv, Union[None, int, List[int]]]]:
+        """Get the QPLL output rate of UltraScale/UltraScale+ transceivers.
+
+        This is the QPLL0CLKOUT_RATE / QPLL1CLKOUT_RATE attribute of the
+        GTHE3, GTHE4, GTYE3 and GTYE4 COMMON primitives. The value is the
+        QPLL_CLKOUTRATE factor of the user guide equations (UG576 and UG578
+        Table 2-13), which is also what the solved FPGA configuration
+        reports as ``clkout_rate``:
+
+        - 2: HALF rate. The QPLL output is the VCO divided by two and
+          lane rate = VCO / D. The only rate GTH transceivers have, and
+          the rate ADI HDL builds GTHE4 and GTYE4 designs with.
+        - 1: FULL rate. The QPLL output is the VCO itself and
+          lane rate = 2 * VCO / D. GTY transceivers only; needed for lane
+          rates above 16.375 Gbps. Pinned to FULL, every D is open.
+        - None (default): the solver chooses among the rates the
+          transceiver has: HALF on GTH. On GTY, HALF wherever HALF can
+          make the lane rate and FULL, with D = 1, where it cannot. FULL
+          with a larger D is the same VCO as HALF with D / 2 and is
+          reported as that, which is what the Linux driver programs.
+        - A list of rates: the solver chooses among them, in the same
+          way. Rates the transceiver does not have are skipped.
+        - A dict {converter: any of the above}: per link, keyed by the
+          converter object of the link. Links left out are not pinned.
+
+        A rate that the transceiver does not have, or any rate on a
+        transceiver without the setting (GTXE2, Versal), is an error when
+        the model is built.
+
+        Returns:
+            None, int, list(int), dict: QPLL output rate, in the form it
+                was set.
+        """
+        return self._qpll_clkout_rate
+
+    @qpll_clkout_rate.setter
+    def qpll_clkout_rate(
+        self,
+        value: Union[
+            None, int, List[int], Dict[conv, Union[None, int, List[int]]]
+        ],
+    ) -> None:
+        """Set the QPLL output rate of UltraScale/UltraScale+ transceivers.
+
+        2 is HALF, 1 is FULL, None leaves the choice to the solver. See
+        the getter for the forms the value can take.
+
+        Args:
+            value (None, int, List[int], dict): QPLL output rate.
+        """
+        if isinstance(value, dict):
+            self._check_converter_keys("qpll_clkout_rate", value)
+            value = {
+                converter: self._check_qpll_clkout_rate(item)
+                for converter, item in value.items()
+            }
+        else:
+            value = self._check_qpll_clkout_rate(value)
+
+        self._qpll_clkout_rate = value
+
+    def _check_qpll_clkout_rate(
+        self, value: Union[None, int, List[int]]
+    ) -> Union[None, int, List[int]]:
+        """Check one qpll_clkout_rate value: None, a rate or a list of rates.
+
+        Args:
+            value (None, int, List[int]): QPLL output rate.
+
+        Returns:
+            None, int, List[int]: The value, copied when it is a list.
+
+        Raises:
+            ValueError: Invalid qpll_clkout_rate.
+        """
+        if value is None:
+            return None
+        is_list = isinstance(value, (list, tuple))
+        rates = list(value) if is_list else [value]
+        for rate in rates:
+            if type(rate) is not int or rate not in self._qpll_clkout_rates:
+                raise ValueError(
+                    f"Invalid qpll_clkout_rate {rate!r}, options are "
+                    + ", ".join(
+                        f"{option} ({name})"
+                        for option, name in self._qpll_clkout_rates.items()
+                    )
+                )
+        if not rates:
+            raise ValueError(
+                "Invalid qpll_clkout_rate []: give at least one rate, or use "
+                + "None for no restriction"
+            )
+        return rates if is_list else rates[0]
+
+    def _pin_qpll_clkout_rate(self, converter: conv) -> None:
+        """Apply qpll_clkout_rate to the transceiver model of a converter.
+
+        The transceiver model is created for each link when the model is
+        built, so this is the only place the pin can reach its QPLLs.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Raises:
+            ValueError: The transceiver has no QPLL output rate setting, or
+                none of the selected rates.
+        """
+        rate = self._check_qpll_clkout_rate(
+            self._get_for_converter("qpll_clkout_rate", converter)
+        )
+        if rate is None:
+            return
+        transceiver = self._transceiver_models[converter.name]
+        qplls = [
+            pll
+            for pll in transceiver.plls.values()
+            if hasattr(pll, "QPLL_CLKOUTRATE")
+        ]
+        if not qplls:
+            raise ValueError(
+                f"qpll_clkout_rate {rate} for {converter.name} cannot be "
+                + f"applied: {self.transceiver_type} has no QPLL output "
+                + "rate setting. Leave it at None"
+            )
+        rates = rate if isinstance(rate, list) else [rate]
+        for pll in qplls:
+            available = pll.QPLL_CLKOUTRATE_available
+            selection = [item for item in rates if item in available]
+            if not selection:
+                raise ValueError(
+                    f"qpll_clkout_rate {rate} for {converter.name} is not "
+                    + f"available on {self.transceiver_type}, which has "
+                    + ", ".join(
+                        f"{option} ({self._qpll_clkout_rates[option]})"
+                        for option in available
+                    )
+                )
+            pll.QPLL_CLKOUTRATE = selection
+
+    def _check_converter_keys(
+        self, name: str, value: Dict, links: Optional[List[conv]] = None
+    ) -> None:
+        """Check that a per-converter setting is keyed by link converters.
+
+        The model handles one link at a time and looks a setting up by the
+        converter object of that link. A key of any other kind never
+        matches, so the setting would be ignored without notice.
+
+        Args:
+            name (str): Name of the setting, for the error message.
+            value (Dict): Setting keyed by converter.
+            links (List[conv]): Converter objects of the links of the
+                system, when they are known. Every key then has to be one
+                of them.
+
+        Raises:
+            ValueError: A key is not a converter object, is a part that
+                has several links, or is not a link of the system.
+        """
+        valid = ""
+        if links is not None:
+            valid = ". The links of this system are: " + ", ".join(
+                link.name for link in links
+            )
+        for key in value:
+            if not isinstance(key, conv):
+                raise ValueError(
+                    f"{name} key {key!r} is not a converter object. Key the "
+                    + "dict by the converter itself: sys.converter, or "
+                    + "sys.converter.adc for one link of a part with several"
+                    + valid
+                )
+            if key._nested:
+                nested = ", ".join(
+                    f"{link} ({getattr(key, link).name})"
+                    for link in key._nested
+                )
+                raise ValueError(
+                    f"{name} key {key.name} is a part with several links. "
+                    + f"Key the dict by a link of it instead: {nested}"
+                )
+            if links is not None and not any(key is link for link in links):
+                raise ValueError(
+                    f"{name} key {key.name} is another converter object, "
+                    + "not one this system has a link for. Key the dict by "
+                    + "the converters of the system itself"
+                    + valid
+                )
+
+    def _check_link_settings(self, links: List[conv]) -> None:
+        """Check the per-converter settings against the links of a system.
+
+        A setting keyed by a converter object that is not one of the links
+        would be left out of every link without notice.
+
+        Args:
+            links (List[conv]): Converter object of every link of the
+                system, the sub-converters of a part with several links.
+
+        Raises:
+            ValueError: A per-converter setting has a key that is not one
+                of the links.
+        """
+        for name in self._per_converter_settings:
+            value = getattr(self, name)
+            if isinstance(value, dict):
+                self._check_converter_keys(name, value, links)
+
+    def _get_for_converter(self, name: str, converter: conv) -> Any:
+        """Get a setting that can be given per converter, for one converter.
+
+        Args:
+            name (str): Name of the setting: one of the names in
+                _per_converter_settings.
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            Any: The setting itself when it is not a dict, else the entry
+                of the converter. A converter the dict leaves out gets the
+                value _per_converter_settings has for the setting.
+        """
+        value = getattr(self, name)
+        if not isinstance(value, dict):
+            return value
+        self._check_converter_keys(name, value)
+        return value.get(converter, self._per_converter_settings[name])
+
+    def _freeze_model_setting(
+        self, name: str, links: Optional[List[conv]] = None
+    ) -> Any:
+        """Freeze one setting for the configuration signature.
+
+        A selection is frozen without the order of its list, and one item
+        as a list of one. With the links of the system known, a setting
+        that can be given per converter is frozen as what each link gets
+        from it, which is how the build reads it: ``False``, ``{}`` and
+        ``{converter: False}`` are then the same force flag. The keys that
+        are no link are kept next to that: where a link may be left out,
+        the build refuses such a key whatever its value.
+
+        Args:
+            name (str): Name of the setting (attribute of this object).
+            links (List[conv]): Converter object of every link of the
+                system, when known.
+
+        Returns:
+            Any: Value that compares equal to that of a setting the build
+            makes the same model from.
+        """
+        value = getattr(self, name)
+        selection = name in self._selection_settings
+        if name in self._per_converter_settings:
+            left_out = self._per_converter_settings[name]
+        elif name == "out_clk_select":
+            left_out = self._link_not_named
+        else:
+            return _freeze_setting(value, selection)
+        if links is None:
+            return _freeze_setting(value, selection)
+
+        if not isinstance(value, dict):
+            frozen = _freeze_setting(value, selection)
+            return tuple(frozen for _ in links), frozenset()
+        return (
+            tuple(
+                _freeze_setting(value.get(link, left_out), selection)
+                for link in links
+            ),
+            frozenset(
+                key for key in value if not any(key is link for link in links)
+            ),
+        )
+
+    def _get_pll_pins(
+        self, converter: conv
+    ) -> Tuple[Dict[str, Any], List[str]]:
+        """Work out which transceiver PLLs the link of a converter may use.
+
+        Combines force_cpll, force_qpll, force_qpll1, sys_clk_select and
+        disable_qpll1 for the transceiver model of the converter. With
+        none of them set nothing is forced and nothing is excluded.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            Tuple: Force flag per PLL ("cpll", "qpll", "qpll1") for the
+                transceiver model, and the PLLs of the transceiver that the
+                solver must not use.
+
+        Raises:
+            ValueError: The settings contradict each other, or select only
+                PLLs the transceiver does not have.
+        """
+        names = {pll: name for name, pll in self._sys_clk_select_plls.items()}
+        transceiver = self._transceiver_models[converter.name]
+        available = [pll for pll in names if pll.upper() in transceiver.plls]
+
+        force = {
+            pll: self._get_for_converter("force_" + pll, converter)
+            for pll in names
+        }
+
+        allowed = list(available)
+        select = self._check_sys_clk_select(
+            self._get_for_converter("sys_clk_select", converter)
+        )
+        if select is not None:
+            if isinstance(select, str):
+                select = [select]
+            allowed = [pll for pll in available if names[pll] in select]
+            if not available and self.fpga_generation() == "Versal":
+                # None of the PLLs the setting can name: an RPLL and an
+                # LCPLL instead
+                raise ValueError(
+                    f"sys_clk_select {select} for {converter.name} cannot "
+                    + f"be applied on {self.transceiver_type}: a Versal "
+                    + "transceiver has an RPLL and an LCPLL, and Versal "
+                    + "PLLs cannot be selected through sys_clk_select yet. "
+                    + "Leave it at None and the solver chooses between "
+                    + "the two"
+                )
+            if not allowed:
+                raise ValueError(
+                    f"sys_clk_select {select} for {converter.name} is not "
+                    + f"available on {self.transceiver_type}, which has "
+                    + f"{[names[pll] for pll in available]}"
+                )
+        if self._get_for_converter("disable_qpll1", converter):
+            if allowed == ["qpll1"]:
+                raise ValueError(
+                    f"sys_clk_select {select} for {converter.name} leaves "
+                    + "only QPLL1, which disable_qpll1 excludes"
+                )
+            allowed = [pll for pll in allowed if pll != "qpll1"]
+
+        for pll in available:
+            if force[pll] and pll not in allowed:
+                by_select = select is not None and names[pll] not in select
+                raise ValueError(
+                    f"force_{pll} for {converter.name} contradicts "
+                    + (
+                        f"sys_clk_select {select}"
+                        if by_select
+                        else "disable_qpll1"
+                    )
+                )
+
+        if select is not None and len(allowed) == 1:
+            # One PLL left: the same pin as its force flag
+            force[allowed[0]] = True
+            return force, []
+        return force, [pll for pll in available if pll not in allowed]
 
     @property
     def _ref_clock_max(self) -> int:
@@ -463,16 +1116,13 @@ class xilinx(xilinx_bf, xilinx_draw):
             )
             # raise Exception(f"Unknown transceiver type {self.transceiver_type}")
 
-    _available_dev_kit_names = [
-        "zcu102",
-        "zc706",
-        "vcu118",
-        "adsy1100",
-        "vck190",
-    ]
+    _available_dev_kit_names = list_carriers(vendor="xilinx")
 
     def setup_by_dev_kit_name(self, name: str) -> None:
         """Configure object based on board name. Ex: zc706, zcu102.
+
+        The board values come from the carrier table in
+        :mod:`adijif.fpgas.carriers`.
 
         Args:
             name (str): Name of dev kit. Ex: zc706, zcu102
@@ -485,61 +1135,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         if board_name not in self._available_dev_kit_names:
             raise Exception(f"No boardname found in library for {name}")
 
-        # Start each board setup from the device-family defaults. Some boards
-        # restrict these capabilities, but those restrictions must not leak
-        # into a repeated setup or a later selection of another board.
-        self._out_clk_selections = list(type(self)._out_clk_selections)
-        self._out_clk_select = list(type(self)._out_clk_select)
-
-        if board_name == "zc706":
-            self.transceiver_type = "GTXE2"
-            self.fpga_family = "Zynq"
-            self.fpga_package = "FF"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 670000000
-            self.max_serdes_lanes = 8
-            # default PROGDIV not available
-            o = self._out_clk_selections.copy()
-            del o[o.index("XCVR_PROGDIV_CLK")]
-            self._out_clk_selections = o
-            self._out_clk_select = o
-        elif board_name == "zcu102":
-            self.transceiver_type = "GTHE4"
-            self.fpga_family = "Zynq"
-            self.fpga_package = "FF"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 820000000
-            self.max_serdes_lanes = 8
-        elif board_name == "vcu118":
-            # XCVU9P-L2FLGA2104
-            self.transceiver_type = "GTYE4"
-            self.fpga_family = "Virtex"
-            self.fpga_package = "FL"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 820000000
-            self.max_serdes_lanes = 24
-        elif board_name == "adsy1100":
-            # ADI VPX Module
-            # VU11P: xcvu11p-flgb2104-2-i
-            self.transceiver_type = "GTYE4"
-            self.fpga_family = "Virtex"
-            self.fpga_package = "FL"
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000  # NEED TO VERIFY
-            self.ref_clock_max = 820000000  # NEED TO VERIFY
-            self.max_serdes_lanes = 24  # Connected to AD9084
-        elif board_name == "vck190":
-            # XCVC1902-2VSVA2197E (Versal Premium)
-            self.transceiver_type = "GTYE5"
-            self.fpga_family = "Versal"
-            self.fpga_package = "SV"  # VSVA package
-            self.speed_grade = -2
-            self.ref_clock_min = 60000000
-            self.ref_clock_max = 875000000  # Higher than Gen 4's 820 MHz
-            self.max_serdes_lanes = 12  # Limited by pinout on eval board
+        get_carrier(board_name).apply(self)
         self.name = name
 
     def determine_pll(self, bit_clock: int, fpga_ref_clock: int) -> Dict:
@@ -667,12 +1263,11 @@ class xilinx(xilinx_bf, xilinx_draw):
                 progdiv = int(progdiv)
 
                 # Check if we need progdiv really
-                if progdiv == 1 and "XCVR_REFCLK" in self._out_clk_select:
+                out_clk_select = self._get_out_clk_select(converter)
+                if progdiv == 1 and "XCVR_REFCLK" in out_clk_select:
                     # Change to XCVR_REFCLK
                     pll_config["out_clk_select"] = "XCVR_REFCLK"
-                elif (
-                    progdiv == 2 and "XCVR_REFCLK_DIV2" in self._out_clk_select
-                ):
+                elif progdiv == 2 and "XCVR_REFCLK_DIV2" in out_clk_select:
                     # Change to XCVR_REFCLK_DIV2
                     pll_config["out_clk_select"] = "XCVR_REFCLK_DIV2"
                 else:
@@ -829,22 +1424,13 @@ class xilinx(xilinx_bf, xilinx_draw):
             Exception: Link layer output clock select invalid
         """
         if converter.jesd_class == "jesd204b":
-            link_layer_input_rate = converter.bit_clock / 40
+            link_layer_div = 40
         elif converter.jesd_class == "jesd204c":
-            link_layer_input_rate = converter.bit_clock / 66
+            link_layer_div = 66
+        link_layer_input_rate = converter.bit_clock / link_layer_div
 
-        if isinstance(self.out_clk_select, dict):
-            if converter not in self.out_clk_select.keys():
-                raise Exception(
-                    "Link layer out_clk_select invalid for converter "
-                    + converter.name
-                )
-            if isinstance(self.out_clk_select[converter], dict):
-                out_clk_select = self.out_clk_select[converter].copy()
-            else:
-                out_clk_select = self.out_clk_select[converter]
-        else:
-            out_clk_select = self.out_clk_select
+        # Always a list, so the tests below are on whole names
+        out_clk_select = self._get_out_clk_select(converter)
 
         out_clk_select_options = []
         if "XCVR_REFCLK" in out_clk_select:
@@ -857,7 +1443,9 @@ class xilinx(xilinx_bf, xilinx_draw):
         # Quick check for progdiv since it doesn't require the solver
         if "XCVR_PROGDIV_CLK" in out_clk_select and len(out_clk_select) == 1:
             progdiv = self._get_progdiv()
-            div = converter.bit_clock / link_layer_input_rate
+            # Not bit_clock / link_layer_input_rate: in a rate search the
+            # lane rate is a solver expression
+            div = link_layer_div
             if div not in progdiv:
                 raise Exception(
                     f"Cannot use PROGDIV since required divider {div},"
@@ -997,36 +1585,24 @@ class xilinx(xilinx_bf, xilinx_draw):
             )
 
         # Handle force PLLs for nested devices and multiple converters
-        force_cpll = False
-        force_qpll = False
-        force_qpll1 = False
+        force, excluded_plls = self._get_pll_pins(converter)
 
-        if isinstance(self.force_cpll, dict):
-            if converter in self.force_cpll:
-                force_cpll = self.force_cpll[converter]
-        else:
-            force_cpll = self.force_cpll
-
-        if isinstance(self.force_qpll, dict):
-            if converter in self.force_qpll:
-                force_qpll = self.force_qpll[converter]
-        else:
-            force_qpll = self.force_qpll
-
-        if isinstance(self.force_qpll1, dict):
-            if converter in self.force_qpll1:
-                force_qpll1 = self.force_qpll1[converter]
-        else:
-            force_qpll1 = self.force_qpll1
-
-        self._transceiver_models[converter.name].force_cpll = force_cpll
-        self._transceiver_models[converter.name].force_qpll = force_qpll
+        self._transceiver_models[converter.name].force_cpll = force["cpll"]
+        self._transceiver_models[converter.name].force_qpll = force["qpll"]
         if hasattr(self._transceiver_models[converter.name], "force_qpll1"):
-            self._transceiver_models[converter.name].force_qpll1 = force_qpll1
+            self._transceiver_models[converter.name].force_qpll1 = force[
+                "qpll1"
+            ]
+
+        self._pin_qpll_clkout_rate(converter)
 
         config = self._transceiver_models[converter.name].add_constraints(
             config, fpga_ref, converter
         )
+
+        # Keep the solver off the PLLs this link may not use
+        for pll in excluded_plls:
+            self._add_equation([config[converter.name + "_use_" + pll] == 0])
 
         # Add constraints for link clock and transport clock
         # Link clock in must be lane rate / 40 or lane rate / 66

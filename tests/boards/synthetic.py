@@ -1,0 +1,909 @@
+"""Invented boards that exercise the shapes real boards come in.
+
+Not boards of a release: no value here is a claim about hardware, and a
+citation names a file that does not exist. They exist so that the shared code and the
+shared tests meet a nested converter, a PLL node, a second clock chip and
+the other hard shapes before a family is entered.
+
+``PRESETS`` holds one preset per case, by name. The static tests of
+``test_reference_static.py`` run on each of them next to the Kuiper
+entries; the builder tests solve the ones that build.
+"""
+
+import dataclasses
+
+from adijif.boards import registry
+from adijif.boards.types import (
+    BoardSpec,
+    ClockNode,
+    ConverterSlot,
+    KuiperEntry,
+    LinkSetup,
+    PllNode,
+    Reference,
+    RefLink,
+    RefOut,
+    SysrefPolicy,
+    Val,
+    Variant,
+)
+
+CITE = "synthetic.dts:1"
+
+
+def val(value, source="dt"):
+    """An asserted value of an invented board."""
+    return Val(value, source, cite=CITE)
+
+
+def entry(spec, carrier, variant, reference):
+    """Release entry of an invented board (release ``synthetic``)."""
+    return KuiperEntry(
+        "synthetic",
+        "zynqmp",
+        spec.name,
+        carrier,
+        f"synthetic-{spec.name}-{variant}",
+        spec.name,
+        carrier,
+        variant,
+        reference,
+    )
+
+
+def preset(spec, carrier, variant="default", reference=None):
+    """Preset of an invented board, outside the registry."""
+    found = None
+    if reference is not None:
+        found = entry(spec, carrier, variant, reference)
+    return registry.make_preset(spec, carrier, variant, found, "synthetic")
+
+
+def jesd(jesd_class="jesd204b", subclass=1, **values):
+    """JESD values of a reference link, all read from one place."""
+    found = {key: val(value) for key, value in values.items()}
+    found["subclass"] = val(subclass)
+    found["jesd_class"] = val(jesd_class, "hdl")
+    return found
+
+
+def _pll2(n2):
+    """PLL2 of an HMC7044 whose driver turns the reference doubler on."""
+    return {"vcxo_doubler": val(2), "n2": val(n2), "r2": val(1)}
+
+
+# --- bench_mxfe: a converter that holds its links in parts (AD9081), two
+# --- outputs that each serve both links, and a second clock chip.
+
+_MXFE_JESD = {"M": 8, "L": 4, "F": 4, "S": 1, "Np": 16, "K": 32, "N": 16}
+_MXFE_BITS = {"CS": 0, "HD": 0}
+_MXFE_LINK = {"jesd_class": "jesd204b", "sample_rate_hz": 250e6}
+_MXFE_LINK.update(_MXFE_JESD, **_MXFE_BITS)
+
+BENCH_MXFE = BoardSpec(
+    name="bench_mxfe",
+    title="Synthetic AD9081 bench",
+    converters=(
+        ConverterSlot(
+            "mxfe", "ad9081", attrs={"clocking_option": "integrated_pll"}
+        ),
+    ),
+    clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
+    upstream=(
+        # Feeds the clock chip. Solved on its own for its two outputs.
+        ClockNode(
+            "ext",
+            "hmc7044",
+            vcxo_hz=122.88e6,
+            attrs={"vco_min": 2949.12e6, "vco_max": 2949.12e6},
+            outputs={"som_ref": 122.88e6, "aux": 30.72e6},
+        ),
+    ),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "mxfe",
+                        "adc",
+                        datapath={
+                            "cddc_decimations": [4, 4, 4, 4],
+                            "fddc_decimations": [4] * 8,
+                            "fddc_enabled": [True] * 8,
+                        },
+                        xcvr_pll="XCVR_QPLL",
+                        out_clk="XCVR_REFCLK",
+                        **_MXFE_LINK,
+                    ),
+                    LinkSetup(
+                        "tx",
+                        "mxfe",
+                        "dac",
+                        datapath={
+                            "cduc_interpolation": 8,
+                            "fduc_interpolation": 6,
+                            "fduc_enabled": [True] * 8,
+                        },
+                        xcvr_pll="XCVR_QPLL1",
+                        out_clk="XCVR_REFCLK",
+                        **_MXFE_LINK,
+                    ),
+                ),
+                clock_attrs={"vco_min": 3e9, "vco_max": 3e9, "vcxo_doubler": 2},
+                shared=(
+                    ("rx.sysref", "tx.sysref"),
+                    ("rx.fpga-ref", "tx.fpga-ref"),
+                ),
+                sysref=SysrefPolicy(
+                    "hmc7044",
+                    {"pll2_hz": 3_000_000_000, "max_sysref_hz": 2_000_000},
+                ),
+            ),
+        )
+    },
+)
+
+
+def _mxfe_link(name, pll, converter):
+    return RefLink(
+        name,
+        jesd=jesd(**_MXFE_JESD, **_MXFE_BITS),
+        sample_rate_hz=val(250e6),
+        lane_rate_hz=val(10e9, "hdl"),
+        xcvr_pll=val(pll),
+        out_clk=val("XCVR_REFCLK"),
+        # The link's side of the converter, and its transceiver: values
+        # with a source that have no field of their own
+        converter=converter,
+        fpga={"vco": val(10e9, "hdl"), "d": Val(1, "derived")},
+    )
+
+
+def _mxfe_out(label, channel, roles, rate, divider, source="dt"):
+    return RefOut(
+        label, channel, roles, val(rate, source), val(divider), parent="vco"
+    )
+
+
+BENCH_MXFE_REFERENCE = Reference(
+    links=(
+        _mxfe_link(
+            "rx",
+            "XCVR_QPLL",
+            {
+                "converter_clock": val(4e9),
+                "cddc.decimations": val([4, 4, 4, 4]),
+                "fddc.decimations": val([4] * 8),
+            },
+        ),
+        _mxfe_link("tx", "XCVR_QPLL1", {"converter_clock": val(12e9)}),
+    ),
+    clock={"vcxo": val(100e6), "vco": val(3e9), **_pll2(15)},
+    outputs=(
+        _mxfe_out("DEV_REFCLK", 2, ("mxfe.device-clock",), 500e6, 6),
+        _mxfe_out("FPGA_REFCLK", 8, ("rx.fpga-ref", "tx.fpga-ref"), 250e6, 12),
+        _mxfe_out(
+            "SYSREF", 3, ("rx.sysref", "tx.sysref"), 1953125.0, 1536, "runtime"
+        ),
+        # Outputs of the second chip. Its channels 2 and 3 are not those
+        # of the clock chip above.
+        RefOut(
+            "som_ref", 2, (), val(122.88e6), val(24), parent="vco", chip="ext"
+        ),
+        RefOut("aux", 3, (), val(30.72e6), val(96), parent="vco", chip="ext"),
+    ),
+    upstream={"ext": {"vcxo": val(122.88e6), "vco": val(2949.12e6)}},
+    # Values of the converter as a whole, by their place in its section of
+    # the solved configuration
+    converters={
+        "mxfe": {
+            "clocking_option": val("integrated_pll"),
+            "pll_config.m_vco": Val(8, "derived"),
+        }
+    },
+    model_only=("rx.fpga-link", "tx.fpga-link"),
+    evidence=(CITE,),
+)
+
+
+def bench_mxfe(reference=False):
+    """The AD9081 bench, with or without its reference."""
+    expected = BENCH_MXFE_REFERENCE if reference else None
+    return preset(BENCH_MXFE, "zcu102", reference=expected)
+
+
+# --- bench_new_part: a converter adijif has no model for yet. The preset
+# --- is blocked; its reference can be entered and checked all the same.
+
+_NEW_PART_JESD = {"M": 2, "L": 4, "F": 1, "S": 1, "Np": 16, "K": 32, "N": 14}
+
+BENCH_NEW_PART = BoardSpec(
+    name="bench_new_part",
+    title="Synthetic board with a part that has no model",
+    converters=(ConverterSlot("adc", "AD0000"),),
+    clock=ClockNode("clk0", "ad9523_1", vcxo_hz=125e6),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=1e9,
+                        **_NEW_PART_JESD,
+                    ),
+                ),
+                sysref=SysrefPolicy(
+                    "dt_divider", {"parent_hz": 1e9, "divider": 128}
+                ),
+            ),
+        )
+    },
+)
+
+BENCH_NEW_PART_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            jesd=jesd(**_NEW_PART_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(10e9, "hdl"),
+        ),
+    ),
+    clock={"vcxo": val(125e6), "m1_out": val(1e9)},
+    outputs=(
+        RefOut(
+            "ADC_CLK",
+            13,
+            ("adc.device-clock",),
+            val(1e9),
+            val(1),
+            parent="m1_out",
+        ),
+        RefOut(
+            "ADC_SYSREF",
+            5,
+            ("rx.sysref",),
+            val(7812500.0),
+            val(128),
+            parent="m1_out",
+        ),
+    ),
+    model_only=("rx.fpga-ref", "rx.fpga-link"),
+    evidence=(CITE,),
+)
+
+
+# --- bench_pll: a PLL between the clock chip and the converter, and a
+# --- second PLL that makes SYSREF from two outputs of the clock chip.
+
+_PLL_JESD = {
+    **{"M": 4, "L": 8, "F": 1, "S": 1, "Np": 16, "K": 256, "N": 12},
+    "HD": 1,
+}
+_PLL_E = 1
+
+BENCH_PLL = BoardSpec(
+    name="bench_pll",
+    title="Synthetic AD9084 receive bench with two PLLs",
+    converters=(
+        ConverterSlot("adc", "ad9084_rx", attrs={"clocking_option": "direct"}),
+    ),
+    clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=125e6),
+    plls=(
+        # Makes the converter clock from the oscillator of the clock chip
+        PllNode("devpll", "adf4382", "inline", "vcxo", drives=("adc",)),
+        # Makes SYSREF; its reference and its BSYNC input are outputs of
+        # the clock chip
+        PllNode(
+            "syspll",
+            "adf4030",
+            "sysref",
+            "clock",
+            drives=("adc", "fpga"),
+            bsync_ref="clock",
+        ),
+    ),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204c",
+                        sample_rate_hz=1e9,
+                        datapath={
+                            "cddc_decimations": [4] * 4,
+                            "fddc_decimations": [2] * 8,
+                            "fddc_enabled": [True] * 8,
+                        },
+                        **_PLL_JESD,
+                    ),
+                ),
+                clock_attrs={
+                    "vco_min": 2.5e9,
+                    "vco_max": 2.5e9,
+                    "vcxo_doubler": 2,
+                },
+                pll_attrs={
+                    "devpll": {"d": 1},
+                    "syspll": {"r": 8, "n": 160, "o": 640},
+                },
+                # The driver of the SYSREF PLL sets its output to the LEMC
+                # rate of the link
+                sysref=SysrefPolicy(
+                    "adf4030",
+                    {
+                        "vco_hz": 2_500_000_000,
+                        "multiblocks_in_emb": {"rx": _PLL_E},
+                    },
+                ),
+            ),
+        )
+    },
+)
+
+
+def _pll_out(label, channel, roles, rate, divider):
+    return RefOut(label, channel, roles, val(rate), val(divider), parent="vco")
+
+
+BENCH_PLL_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            # E is a parameter of a 204C link. The model of this converter
+            # lacks it, so it is compared with F * K / 256.
+            jesd=jesd("jesd204c", E=_PLL_E, **_PLL_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(8.25e9, "hdl"),
+            converter={"converter_clock": val(8e9)},
+        ),
+    ),
+    clock={"vcxo": val(125e6), "vco": val(2.5e9), **_pll2(10)},
+    plls={
+        "devpll": {"d": val(1), "vco": Val(16e9, "derived")},
+        "syspll": {"r": val(8), "n": val(160), "vco": val(2.5e9)},
+    },
+    outputs=(
+        _pll_out("SYSPLL_REFIN", 1, ("syspll.ref",), 125e6, 20),
+        _pll_out("SYSPLL_BSYNC", 3, ("syspll.bsync",), 3906250.0, 640),
+        _pll_out("CORE_CLK", 9, ("rx.fpga-link",), 125e6, 20),
+        _pll_out("FPGA_REFCLK", 10, ("rx.fpga-ref",), 125e6, 20),
+        # The outputs the two PLLs make, each on its own chip. Channel 1
+        # of the SYSREF PLL is not channel 1 of the clock chip.
+        RefOut(
+            "ADC_CLK",
+            None,
+            ("adc.device-clock",),
+            val(8e9),
+            val(2),
+            parent="vco",
+            chip="devpll",
+        ),
+        RefOut(
+            "ADC_SYSREF",
+            1,
+            ("rx.sysref",),
+            val(3906250.0),
+            val(640),
+            parent="vco",
+            chip="syspll",
+        ),
+    ),
+    evidence=(CITE,),
+)
+
+
+def bench_pll(reference=True, **design):
+    """The two-PLL bench, optionally with fields of its variant replaced."""
+    spec = BENCH_PLL
+    if design:
+        variant = dataclasses.replace(spec.carriers["zcu102"][0], **design)
+        spec = dataclasses.replace(spec, carriers={"zcu102": (variant,)})
+    expected = BENCH_PLL_REFERENCE if reference else None
+    return preset(spec, "zcu102", reference=expected)
+
+
+# --- bench_quad: four chips in one slot, clocked by two clock chips that
+# --- are set up alike, behind a third that is solved on its own. It has
+# --- an observation link, which the model of the part does not hold.
+# --- adijif cannot build it yet (no ``instances``, no ``obs``): entered
+# --- and checked only.
+
+_QUAD_RATE = 245.76e6
+_QUAD_RX = {"M": 4, "L": 2, "F": 4, "S": 1, "Np": 16, "K": 32, "N": 16}
+_QUAD_TX = {"M": 4, "L": 4, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16}
+_QUAD_ORX = {"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16}
+_QUAD_SHARED = (
+    ("rx.sysref", "orx.sysref", "tx.sysref"),
+    ("rx.fpga-ref", "orx.fpga-ref", "tx.fpga-ref"),
+)
+
+BENCH_QUAD = BoardSpec(
+    name="bench_quad",
+    title="Synthetic module with four transceivers",
+    converters=(ConverterSlot("trx", "adrv9009", instances=4),),
+    clock=ClockNode("som", "hmc7044", vcxo_hz=122.88e6),
+    upstream=(
+        ClockNode("fmc", "hmc7044", vcxo_hz=122.88e6, mirrors_clock=True),
+        ClockNode(
+            "carrier",
+            "hmc7044",
+            vcxo_hz=122.88e6,
+            attrs={"vco_min": 2949.12e6, "vco_max": 2949.12e6},
+            outputs={"REFCLK_OUT0": 30.72e6, "SYNC_OUT": 768e3},
+        ),
+    ),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "trx",
+                        "adc",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=_QUAD_RATE,
+                        **_QUAD_RX,
+                    ),
+                    LinkSetup(
+                        "orx",
+                        "trx",
+                        "obs",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=_QUAD_RATE,
+                        **_QUAD_ORX,
+                    ),
+                    LinkSetup(
+                        "tx",
+                        "trx",
+                        "dac",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=_QUAD_RATE,
+                        **_QUAD_TX,
+                    ),
+                ),
+                clock_attrs={
+                    "vco_min": 2949.12e6,
+                    "vco_max": 2949.12e6,
+                    "vcxo_doubler": 2,
+                },
+                shared=_QUAD_SHARED,
+                sysref=SysrefPolicy(
+                    "hmc7044",
+                    {
+                        "pll2_hz": 2_949_120_000,
+                        "desired_sysref_uhz": 768_000 * 10**6,
+                    },
+                ),
+            ),
+        )
+    },
+)
+
+
+def _quad_outputs(chip, first, second, spare):
+    """The outputs of one of the two alike clock chips, for two chips."""
+
+    def out(label, channel, roles, rate, divider, **more):
+        return RefOut(
+            label,
+            channel,
+            roles,
+            val(rate),
+            val(divider),
+            parent="vco",
+            chip=chip,
+            **more,
+        )
+
+    sysref, refclk = _QUAD_SHARED
+    pair = first + second
+    return (
+        out(f"DEV_REFCLK_{first}", 0, ("trx.device-clock",), _QUAD_RATE, 12),
+        out(f"DEV_SYSREF_{first}", 1, sysref, 768e3, 3840),
+        out(f"DEV_REFCLK_{second}", 2, ("trx.device-clock",), _QUAD_RATE, 12),
+        out(f"DEV_SYSREF_{second}", 3, sysref, 768e3, 3840),
+        out(f"JESD_REFCLK_{pair}", 4, refclk, _QUAD_RATE, 12),
+        # Programmed and switched off
+        out(spare, 5, (), 122.88e6, 24, enabled=False),
+    )
+
+
+BENCH_QUAD_REFERENCE = Reference(
+    links=(
+        # jesd is the link of one chip. The FPGA has one link over the
+        # four chips, with four times the converters and lanes.
+        RefLink(
+            "rx",
+            jesd=jesd(**_QUAD_RX),
+            sample_rate_hz=val(_QUAD_RATE),
+            lane_rate_hz=val(9830.4e6, "hdl"),
+            fpga_jesd={"M": val(16, "hdl"), "L": val(8, "hdl")},
+        ),
+        RefLink(
+            "orx",
+            jesd=jesd(**_QUAD_ORX),
+            sample_rate_hz=val(_QUAD_RATE),
+            lane_rate_hz=val(4915.2e6, "hdl"),
+            fpga_jesd={"M": val(8, "hdl"), "L": val(8, "hdl")},
+        ),
+        RefLink(
+            "tx",
+            jesd=jesd(**_QUAD_TX),
+            sample_rate_hz=val(_QUAD_RATE),
+            lane_rate_hz=val(4915.2e6, "hdl"),
+            fpga_jesd={"M": val(16, "hdl"), "L": val(16, "hdl"), "F": val(2)},
+        ),
+    ),
+    clock={"vcxo": val(122.88e6), "vco": val(2949.12e6), **_pll2(12)},
+    upstream={
+        "fmc": {"vcxo": val(122.88e6), "vco": val(2949.12e6)},
+        "carrier": {"vcxo": val(122.88e6), "vco": val(2949.12e6)},
+    },
+    outputs=(
+        *_quad_outputs("", "A", "B", "SPARE_SOM"),
+        *_quad_outputs("fmc", "C", "D", "SPARE_FMC"),
+        RefOut(
+            "REFCLK_OUT0",
+            0,
+            (),
+            val(30.72e6),
+            val(96),
+            parent="vco",
+            chip="carrier",
+        ),
+        RefOut(
+            "SYNC_OUT",
+            5,
+            (),
+            val(768e3),
+            val(3840),
+            parent="vco",
+            chip="carrier",
+        ),
+    ),
+    model_only=("rx.fpga-link", "tx.fpga-link"),
+    board_only=("SPARE_SOM", "SPARE_FMC"),
+    evidence=(CITE,),
+)
+
+
+# --- bench_subclass0: subclass 0 links. The release programs the SYSREF
+# --- channels and leaves them off, and there is no SYSREF rule.
+
+_SUB0_JESD = {"M": 2, "L": 4, "F": 1, "S": 1, "Np": 16, "K": 32, "N": 14}
+
+BENCH_SUBCLASS0 = BoardSpec(
+    name="bench_subclass0",
+    title="Synthetic board with a subclass 0 link",
+    converters=(ConverterSlot("adc", "ad9680"),),
+    clock=ClockNode("clk0", "ad9523_1", vcxo_hz=125e6),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=1e9,
+                        subclass=0,
+                        CS=2,
+                        HD=1,
+                        **_SUB0_JESD,
+                    ),
+                ),
+            ),
+        )
+    },
+)
+
+BENCH_SUBCLASS0_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            jesd=jesd(subclass=0, CS=2, HD=1, **_SUB0_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(10e9, "hdl"),
+        ),
+    ),
+    clock={"vcxo": val(125e6), "m1_out": val(1e9)},
+    outputs=(
+        RefOut(
+            "ADC_CLK",
+            13,
+            ("adc.device-clock",),
+            val(1e9),
+            val(1),
+            parent="m1_out",
+        ),
+        RefOut(
+            "FPGA_REFCLK",
+            4,
+            ("rx.fpga-ref",),
+            val(500e6),
+            val(2),
+            parent="m1_out",
+        ),
+        RefOut(
+            "ADC_SYSREF",
+            5,
+            (),
+            val(7812500.0),
+            val(128),
+            parent="m1_out",
+            enabled=False,
+        ),
+    ),
+    model_only=("rx.fpga-link",),
+    board_only=("ADC_SYSREF",),
+    evidence=(CITE,),
+)
+
+# --- bench_fixed: no clock chip with a PLL. Three fixed rates come from
+# --- outside the board, the release states no rate into a clock chip, and
+# --- the FPGA makes SYSREF.
+
+BENCH_FIXED = BoardSpec(
+    name="bench_fixed",
+    title="Synthetic board clocked from outside",
+    converters=(ConverterSlot("adc", "ad9680"),),
+    clock=ClockNode("ext", "hmc7044"),
+    carriers={
+        "zcu102": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "adc",
+                        "",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=1e9,
+                        CS=2,
+                        HD=1,
+                        **_SUB0_JESD,
+                    ),
+                ),
+            ),
+        )
+    },
+)
+
+BENCH_FIXED_REFERENCE = Reference(
+    links=(
+        RefLink(
+            "rx",
+            jesd=jesd(CS=2, HD=1, **_SUB0_JESD),
+            sample_rate_hz=val(1e9),
+            lane_rate_hz=val(10e9, "hdl"),
+        ),
+    ),
+    outputs=(
+        RefOut("ADC_CLK", None, ("adc.device-clock",), val(1e9)),
+        RefOut("FPGA_REFCLK", None, ("rx.fpga-ref",), val(250e6)),
+        # A counter in the fabric, on the link clock: 250 MHz / 320
+        RefOut(
+            "sysref_gen",
+            None,
+            ("rx.sysref",),
+            val(781250.0, "hdl"),
+            val(320, "hdl"),
+            parent=val(250e6, "hdl"),
+            chip="fpga",
+        ),
+    ),
+    model_only=("rx.fpga-link",),
+    evidence=(CITE,),
+)
+
+
+# --- bench_trx: a transceiver clocked by an AD9528. Its channel dividers
+# --- divide the M1 output; SYSREF comes from the SYSREF generator, which
+# --- divides VCXO / 2 by K, and the driver sets K when the links start.
+
+_TRX_VCXO = 122_880_000
+_TRX_JESD = {
+    **{"M": 2, "L": 2, "F": 2, "S": 1, "Np": 16, "K": 32, "N": 16},
+    **{"CS": 0, "HD": 0},
+}
+_TRX_SHARED = (
+    ("rx.sysref", "tx.sysref"),
+    ("rx.fpga-ref", "tx.fpga-ref"),
+)
+
+BENCH_TRX = BoardSpec(
+    name="bench_trx",
+    title="Synthetic ADRV9371 bench with an AD9528",
+    converters=(ConverterSlot("trx", "adrv9371"),),
+    clock=ClockNode(
+        "ad9528", "ad9528", vcxo_hz=_TRX_VCXO, attrs={"d": tuple(range(1, 257))}
+    ),
+    carriers={
+        "zc706": (
+            Variant(
+                "default",
+                links=(
+                    LinkSetup(
+                        "rx",
+                        "trx",
+                        "adc",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=245.76e6,
+                        datapath={"decimation": 4},
+                        **_TRX_JESD,
+                    ),
+                    LinkSetup(
+                        "tx",
+                        "trx",
+                        "dac",
+                        jesd_class="jesd204b",
+                        sample_rate_hz=245.76e6,
+                        datapath={"interpolation": 4},
+                        **_TRX_JESD,
+                    ),
+                ),
+                clock_attrs={"m1": 5, "n2": 6},
+                shared=_TRX_SHARED,
+                sysref=SysrefPolicy(
+                    "ad9528", {"vcxo_hz": _TRX_VCXO, "m1": 5, "n2": 6}
+                ),
+            ),
+        )
+    },
+)
+
+
+def _trx_out(label, channel, roles, rate, divider):
+    return RefOut(
+        label, channel, roles, val(rate), val(divider), parent="m1_out"
+    )
+
+
+def _trx_sysref(label, channel, roles):
+    # K is no channel divider: it divides VCXO / 2, which the model has no
+    # value for. The parent is therefore stated as a rate.
+    return RefOut(
+        label,
+        channel,
+        roles,
+        val(7.68e6, "runtime"),
+        val(8, "runtime"),
+        parent=Val(_TRX_VCXO // 2, "derived"),
+    )
+
+
+def _trx_link(name):
+    return RefLink(
+        name,
+        jesd=jesd(**_TRX_JESD),
+        sample_rate_hz=val(245.76e6),
+        lane_rate_hz=val(4915.2e6, "hdl"),
+    )
+
+
+BENCH_TRX_REFERENCE = Reference(
+    links=(_trx_link("rx"), _trx_link("tx")),
+    clock={
+        "vcxo": val(_TRX_VCXO),
+        "vco": val(3686.4e6),
+        "m1": val(5),
+        "r1": val(1),
+        "n2": val(6),
+        "m1_out": val(737.28e6),
+    },
+    outputs=(
+        _trx_out("DEV_CLK", 13, ("trx.device-clock",), 245.76e6, 3),
+        _trx_out("FMC_CLK", 1, _TRX_SHARED[1], 122.88e6, 6),
+        _trx_sysref("DEV_SYSREF", 12, _TRX_SHARED[0]),
+        _trx_sysref("FMC_SYSREF", 3, ("rx.fpga-sysref", "tx.fpga-sysref")),
+    ),
+    model_only=("rx.fpga-link", "tx.fpga-link"),
+    board_only=("FMC_SYSREF",),
+    evidence=(CITE,),
+)
+
+
+def bench_trx_60khz(**reference):
+    """The AD9528 bench at the SYSREF rate of the ADRV9371 trees.
+
+    ``adi,jesd204-max-sysref-frequency-hz = <78125>`` makes the driver
+    halve the 7.68 MHz of the links down to 60 kHz, K = 1024. The model
+    makes SYSREF with a channel divider of at most 256 and cannot go there.
+    """
+    (variant,) = BENCH_TRX.carriers["zc706"]
+    params = {**variant.sysref.params, "max_sysref_hz": 78125}
+    variant = dataclasses.replace(
+        variant, sysref=dataclasses.replace(variant.sysref, params=params)
+    )
+    spec = dataclasses.replace(BENCH_TRX, carriers={"zc706": (variant,)})
+    outputs = tuple(
+        dataclasses.replace(
+            output, rate_hz=val(60e3, "runtime"), divider=val(1024, "runtime")
+        )
+        if output.label in ("DEV_SYSREF", "FMC_SYSREF")
+        else output
+        for output in BENCH_TRX_REFERENCE.outputs
+    )
+    expected = dataclasses.replace(
+        BENCH_TRX_REFERENCE, outputs=outputs, **reference
+    )
+    return preset(spec, "zc706", reference=expected)
+
+
+SYSREF_60KHZ = {
+    "outputs.DEV_SYSREF.rate_hz": (
+        "a system does not use the SYSREF generator, and the channel dividers"
+        " end at 256"
+    )
+}
+
+PRESETS = {
+    "bench_mxfe": bench_mxfe(reference=True),
+    "bench_pll": bench_pll(),
+    "bench_trx": preset(BENCH_TRX, "zc706", reference=BENCH_TRX_REFERENCE),
+    "bench_trx_60khz": bench_trx_60khz(waived=SYSREF_60KHZ),
+    "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
+    "bench_subclass0": preset(
+        BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
+    ),
+    "bench_fixed": preset(
+        BENCH_FIXED, "zcu102", reference=BENCH_FIXED_REFERENCE
+    ),
+    "bench_new_part": preset(
+        BENCH_NEW_PART, "zcu102", reference=BENCH_NEW_PART_REFERENCE
+    ),
+}
+
+# As a family module states them for a Kuiper entry
+SPOT_CHECKS = {
+    "bench_mxfe": {
+        "clock.vco": 3e9,
+        "clock.output_clocks.AD9081_ref_clk.rate": 500e6,
+        "clock.output_clocks.adc_sysref.rate": 1953125.0,
+        "clock.output_clocks.dac_sysref.rate": 1953125.0,
+        "clock.output_clocks.zcu102_adc_ref_clk.rate": 250e6,
+        "clock.output_clocks.zcu102_dac_ref_clk.rate": 250e6,
+        "jesd_adc.bit_clock": 10e9,
+        "jesd_dac.bit_clock": 10e9,
+    },
+    "bench_pll": {
+        "clock.vco": 2.5e9,
+        "clock_ext_pll_adf4382.output_clocks"
+        ".AD9084_RX_ref_clk_from_ext_pll.rate": 8e9,
+        "clock_ext_pll_sysref_adf4030.output_clocks.AD9084_RX_sysref.rate": (
+            3906250.0
+        ),
+        "clock.output_clocks.zcu102_AD9084_RX_ref_clk.rate": 125e6,
+        "jesd_AD9084_RX.bit_clock": 8.25e9,
+    },
+    "bench_trx": {
+        "clock.m1_out": 737.28e6,
+        "clock.output_clocks.ADRV9371_ref_clk.rate": 245.76e6,
+        "clock.output_clocks.adc_sysref.rate": 7.68e6,
+        "clock.output_clocks.dac_sysref.rate": 7.68e6,
+        "clock.output_clocks.zc706_adc_ref_clk.rate": 122.88e6,
+        "clock.output_clocks.zc706_dac_ref_clk.rate": 122.88e6,
+        "jesd_adc.bit_clock": 4915.2e6,
+        "jesd_dac.bit_clock": 4915.2e6,
+    },
+}
+# The rate of SYSREF is waived: the model makes another one
+SPOT_CHECKS["bench_trx_60khz"] = {
+    path: value
+    for path, value in SPOT_CHECKS["bench_trx"].items()
+    if "sysref" not in path
+}

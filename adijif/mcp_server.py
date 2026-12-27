@@ -10,9 +10,12 @@ from adijif.agent_api import (
     _apply_config_recursively,
     _parse_vcxo,
     export_xgt_wizard as _export_xgt_wizard,
+    get_board as _get_board,
     get_component_info as _get_component_info,
+    list_boards as _list_boards,
     list_components as _list_components,
     query_jesd_modes as _query_jesd_modes,
+    solve_board as _solve_board,
     solve_system as _solve_system,
 )
 
@@ -110,6 +113,93 @@ def create_mcp_server() -> FastMCP:
             ``make_command`` on success; otherwise an ``error`` string.
         """
         return _export_xgt_wizard(system_config_json, hdl_project)
+
+    @mcp_instance.tool
+    def list_boards(
+        carrier: str = "", converter: str = "", status: str = ""
+    ) -> Dict[str, Any]:
+        """List the named board presets, optionally filtered.
+
+        A preset is an evaluation board on a carrier in one variant. Its
+        status is ``ready`` (reproduces the configuration a Kuiper Linux
+        release ships), ``partial`` (does so except for listed values) or
+        ``blocked`` (cannot be solved yet).
+
+        Args:
+            carrier: Only presets on this carrier, such as ``zcu102``.
+            converter: Only presets with this converter part, such as
+                ``ad9680``.
+            status: ``ready``, ``partial`` or ``blocked``.
+
+        Returns:
+            A ``boards`` list with the parts and matching ``presets`` of
+            each board, or an ``error`` string that lists the choices.
+        """
+        return _list_boards(carrier, converter, status)
+
+    @mcp_instance.tool
+    def get_board(
+        board: str, carrier: str = "", variant: str = ""
+    ) -> Dict[str, Any]:
+        """Describe one board preset and the values its release ships.
+
+        Args:
+            board: Name or alias from ``list_boards``, or a Kuiper boot
+                directory such as ``zynqmp-zcu102-rev10-fmcdaq2``.
+            carrier: Carrier name. May be left out when the board has one,
+                and with a boot directory.
+            variant: Variant name. The default variant when left out.
+
+        Returns:
+            ``preset`` (parts and solver inputs), ``status``, ``blockers``
+            and ``reference`` (each value with its source), or an
+            ``error`` string that lists the choices.
+        """
+        return _get_board(board, carrier, variant)
+
+    @mcp_instance.tool
+    def solve_board(
+        board: str,
+        carrier: str = "",
+        variant: str = "",
+        pin: str = "reference",
+        overrides_json: str = "{}",
+        export_format: str = "",
+    ) -> Dict[str, Any]:
+        """Solve a board preset and compare it with what its release ships.
+
+        Use this in place of ``solve_system`` when the hardware is a board
+        from ``list_boards``: parts, wiring and rates come from the preset.
+
+        Args:
+            board: Name or alias from ``list_boards``, or a Kuiper boot
+                directory such as ``zynqmp-zcu102-rev10-fmcdaq2``.
+            carrier: Carrier name. May be left out when the board has one,
+                and with a boot directory.
+            variant: Variant name. The default variant when left out.
+            pin: ``reference`` fixes the settings and clock rates of the
+                release. ``topology`` keeps the wiring and lets the solver
+                choose the rest; use it to change a rate.
+            overrides_json: JSON object encoded as a string, with values
+                that replace settings of the preset. Keys: ``vcxo``,
+                ``<link>.sample_rate``, ``<link>.jesd``,
+                ``<link>.datapath.<attr>``, ``<link>.xcvr_pll``,
+                ``<link>.out_clk``, ``clock.<attr>``,
+                ``pll.<name>.<attr>`` and ``fpga.<attr>``. ``get_board``
+                gives the link and PLL names.
+            export_format: Set to ``adi.jif-dt`` to include a versioned
+                ``contract``. Only a preset with one non-nested converter
+                and no PLL that makes a converter clock can be exported.
+
+        Returns:
+            ``status``, ``preset``, ``pin``, ``pins``, ``overrides``,
+            ``solution``, ``upstream`` and ``report`` on success,
+            optionally a ``contract``; otherwise an ``error`` string, with
+            ``blockers``, ``pins`` or ``report`` where they explain it.
+        """
+        return _solve_board(
+            board, carrier, variant, pin, overrides_json, export_format
+        )
 
     return mcp_instance
 

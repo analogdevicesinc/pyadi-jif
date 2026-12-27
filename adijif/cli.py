@@ -5,7 +5,7 @@ import io
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import click
 
@@ -46,6 +46,45 @@ def _read_json_source(inline: Optional[str], file_path: Optional[str]) -> str:
     if file_path is not None:
         return Path(file_path).read_text(encoding="utf-8")
     return inline if inline is not None else "{}"
+
+
+def _parse_settings(settings: Tuple[str, ...]) -> Dict[str, Any]:
+    """Parse the ``key=value`` pairs of repeated ``--set`` options.
+
+    Args:
+        settings: Pairs as given. A value is read as JSON and, when it is
+            not JSON, kept as a string, so that names need no quotes. One
+            that starts an object or a list has to be JSON.
+
+    Returns:
+        Values by key.
+
+    Raises:
+        ValueError: A pair has no key or no ``=``, a key is repeated, a
+            value is a Python constant, or an object or list is not valid
+            JSON.
+    """
+    found: Dict[str, Any] = {}
+    for setting in settings:
+        key, equals, raw = setting.partition("=")
+        key = key.strip()
+        if not key or not equals:
+            raise ValueError(f"--set takes key=value, not {setting!r}")
+        if key in found:
+            raise ValueError(f"--set gives {key!r} more than once")
+        if raw.strip() in ("True", "False", "None"):
+            raise ValueError(
+                f"--set {setting}: write true, false or null as in JSON"
+            )
+        try:
+            found[key] = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            if raw.lstrip().startswith(("{", "[")):
+                raise ValueError(
+                    f"the value of {key} is not valid JSON: {exc}"
+                ) from exc
+            found[key] = raw
+    return found
 
 
 def _call_cleanly(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -173,6 +212,105 @@ def solve_command(ctx: click.Context, config_file: str) -> None:
         )
         return
     result = _call_cleanly("solve_system", {"system_config_json": raw})
+    _emit(result, ctx.obj["pretty"])
+
+
+@main.command("boards")
+@click.option("--carrier", default="", help="Only presets on this carrier.")
+@click.option(
+    "--converter", default="", help="Only presets with this converter part."
+)
+@click.option(
+    "--status",
+    default="",
+    help="Only presets of this status: ready, partial or blocked.",
+)
+@click.pass_context
+def boards_command(
+    ctx: click.Context, carrier: str, converter: str, status: str
+) -> None:
+    """List the board presets."""
+    result = _call_cleanly(
+        "list_boards",
+        {"carrier": carrier, "converter": converter, "status": status},
+    )
+    _emit(result, ctx.obj["pretty"])
+
+
+@main.command("board")
+@click.argument("name")
+@click.argument("carrier", required=False, default="")
+@click.argument("variant", required=False, default="")
+@click.pass_context
+def board_command(
+    ctx: click.Context, name: str, carrier: str, variant: str
+) -> None:
+    """Describe a board preset and the values its release ships.
+
+    NAME is a board name, an alias or a Kuiper boot directory.
+    """
+    result = _call_cleanly(
+        "get_board", {"board": name, "carrier": carrier, "variant": variant}
+    )
+    _emit(result, ctx.obj["pretty"])
+
+
+@main.command("board-solve")
+@click.argument("name")
+@click.argument("carrier", required=False, default="")
+@click.argument("variant", required=False, default="")
+@click.option(
+    "--pin",
+    default="reference",
+    show_default=True,
+    help="reference: fix the settings of the release. topology: keep the"
+    " wiring and let the solver choose the rest.",
+)
+@click.option(
+    "--set",
+    "settings",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="Replace a setting of the preset. The value is JSON, or a name."
+    " May be repeated.",
+)
+@click.option(
+    "--export",
+    "export_format",
+    default="",
+    metavar="FORMAT",
+    help="Add the contract of this format: adi.jif-dt.",
+)
+@click.pass_context
+def board_solve_command(
+    ctx: click.Context,
+    name: str,
+    carrier: str,
+    variant: str,
+    pin: str,
+    settings: Tuple[str, ...],
+    export_format: str,
+) -> None:
+    """Solve a board preset and compare it with what its release ships.
+
+    NAME is a board name, an alias or a Kuiper boot directory.
+    """
+    try:
+        overrides = _parse_settings(settings)
+    except ValueError as exc:
+        _emit({"error": f"Invalid setting: {exc}"}, ctx.obj["pretty"])
+        return
+    result = _call_cleanly(
+        "solve_board",
+        {
+            "board": name,
+            "carrier": carrier,
+            "variant": variant,
+            "pin": pin,
+            "overrides_json": json.dumps(overrides),
+            "export_format": export_format,
+        },
+    )
     _emit(result, ctx.obj["pretty"])
 
 

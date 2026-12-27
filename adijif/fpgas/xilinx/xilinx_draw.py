@@ -188,7 +188,20 @@ class xilinx_draw:
             phy.add_connection({"from": n, "to": pfd})
 
             xcvr_out = d
-            xcvr_out_rate = config["fpga"]["vco"] / config["fpga"]["d"]
+            # The transceiver output is the lane rate. A QPLL that reports
+            # its output rate (UltraScale and UltraScale+ QPLL0/QPLL1,
+            # Versal LCPLL) makes 2 * VCO / (clkout_rate * D): VCO / D at
+            # HALF rate (2), twice that at FULL rate (1). The 7 series
+            # QPLL has no such setting and makes VCO / D.
+            clkout_rate = config["fpga"].get("clkout_rate")
+            if clkout_rate:
+                xcvr_out_rate = (
+                    config["fpga"]["vco"]
+                    * 2
+                    / (clkout_rate * config["fpga"]["d"])
+                )
+            else:
+                xcvr_out_rate = config["fpga"]["vco"] / config["fpga"]["d"]
 
             in_c = m
 
