@@ -1035,11 +1035,15 @@ def _links_in_effect(system: Any) -> list[LinkSetup]:
     found = []
     for link in system.board.preset.design.links:
         obj = system.board.links[link.name].link
-        changed = {
-            key: getattr(obj, key)
-            for key in ("M", "L", "F", "S", "K", "Np", "jesd_class")
+        # Some mode tables have F as a float, and the driver rule takes the
+        # common divisor of whole numbers
+        changed: dict[str, Any] = {
+            key: int(getattr(obj, key))
+            for key in ("M", "L", "F", "S", "K", "Np")
             if getattr(obj, key) != getattr(link, key)
         }
+        if obj.jesd_class != link.jesd_class:
+            changed["jesd_class"] = obj.jesd_class
         if obj.sample_clock != float(link.sample_rate_hz):
             changed["sample_rate_hz"] = obj.sample_clock
         found.append(dataclasses.replace(link, **changed))

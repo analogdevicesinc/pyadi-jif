@@ -1670,6 +1670,22 @@ def test_the_driver_rule_follows_an_override_of_the_sample_rate():
     assert (row.actual, row.verdict) == (640e3, "differs")
 
 
+def test_the_driver_rule_follows_an_override_of_the_framing():
+    # One lane of four octets keeps the LMFC at 102.4 MHz / 32 = 3.2 MHz. It
+    # has 640 kHz in common with 61.44 MHz, and K is 122.88 MHz / 2 / 640 kHz.
+    # The mode table of the part has F as a float.
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    overrides = {}
+    for link in ("rx", "tx"):
+        overrides[f"{link}.sample_rate"] = 102.4e6
+        overrides[f"{link}.jesd"] = {"L": 1, "F": 4}
+    solution = boards.solve_preset(preset, pin="topology", overrides=overrides)
+    rate = solution.report.row("outputs.FMC_SYSREF.rate_hz")
+    assert (rate.actual, rate.verdict) == (640e3, "differs")
+    divider = solution.report.row("outputs.FMC_SYSREF.divider")
+    assert (divider.actual, divider.verdict) == (96, "differs")
+
+
 def test_without_a_rule_the_sysref_of_a_subclass_0_board_is_a_gap():
     preset = synthetic.PRESETS["bench_trx_subclass0"]
     design = dataclasses.replace(preset.design, sysref=None)
