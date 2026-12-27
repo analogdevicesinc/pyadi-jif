@@ -487,6 +487,25 @@ def test_on_chip_dividers_are_those_the_driver_finds(preset):
         )
 
 
+@pytest.mark.parametrize(
+    "device, found",
+    [
+        # 12 GHz / 46.875 MHz is 256, 0 in the 8 bits the driver has for it
+        (46_875_000, None),
+        # So is 11.79648 GHz / 46.08 MHz, and twice that for 30.72 MHz is 384,
+        # which is left as 128
+        (46_080_000, None),
+        (30_720_000, None),
+        # 12 GHz / 50 MHz is 240: 5 * 48, the first of the feedback factors
+        (50_000_000, (1, 1, 5, 48)),
+    ],
+)
+def test_the_driver_has_8_bits_for_the_feedback(device, found):
+    dac = 11_796_480_000 if device % 1_280_000 == 0 else 12_000_000_000
+    sets = linux_ad9081.dividers(device, dac)
+    assert sets == (found and dict(zip(ON_CHIP_PLL, found, strict=True)))
+
+
 def test_the_design_leaves_one_set_of_on_chip_dividers(preset):
     # Where it leaves several, the solver takes any of them and a match is
     # luck

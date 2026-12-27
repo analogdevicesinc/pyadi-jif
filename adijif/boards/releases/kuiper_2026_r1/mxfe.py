@@ -245,7 +245,8 @@ class _OnChipPll(NamedTuple):
     The driver takes the first set that makes the DAC rate of the device tree
     from the device clock. It tries R from 1, D from 1, then N 5, 7, 8 and 11
     for the whole M of the feedback that goes with it, for a phase detector
-    of up to 750 MHz and a VCO of 5.8 to 12 GHz. A test repeats the search.
+    of up to 750 MHz, a VCO of 5.8 to 12 GHz and N * M below 256. A test
+    repeats the search.
     """
 
     r: int
