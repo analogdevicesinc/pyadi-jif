@@ -168,6 +168,26 @@ class QPLL(SevenSeriesQPLL):
 
     force_integer_mode = True
 
+    shared_in_a_quad = ("m", "n", "clkout_rate")
+
+    @property
+    def clkout_rates(self) -> Union[int, List[int]]:
+        """Output rates the solver may choose from."""
+        return self.QPLL_CLKOUTRATE
+
+    @property
+    def full_twins(self) -> List[int]:
+        """Output dividers of FULL rate that HALF rate replaces.
+
+        FULL rate with D is the N, M and VCO of HALF rate with D / 2. The
+        list is empty unless both rates are there to choose from.
+        """
+        rates = self.QPLL_CLKOUTRATE
+        if not (isinstance(rates, list) and 1 in rates and 2 in rates):
+            return []
+        dividers = self.D if isinstance(self.D, list) else [self.D]
+        return [divider for divider in dividers if divider / 2 in dividers]
+
     @property
     def vco_min(self) -> int:
         """Get the VCO min frequency in Hz for QPLL."""
@@ -516,18 +536,16 @@ class QPLL(SevenSeriesQPLL):
         # reaches lane rates above the VCO maximum (UG578 Table 2-13: "For
         # line rates greater than 16.375 Gb/s, set to FULL, otherwise set
         # to HALF"). No lane rate is lost, and a rate pinned to FULL keeps
-        # every divider.
-        rates = self.QPLL_CLKOUTRATE
-        if isinstance(rates, list) and 1 in rates and 2 in rates:
-            dividers = self.D if isinstance(self.D, list) else [self.D]
+        # every divider. In a shared quad the rate is that of every link on
+        # the PLL, and the FPGA model has the rule for all of them.
+        if not self.parent.shares_a_quad:
             self._add_equation(
                 [
                     if_then(
                         config[converter.name + f"_clkout_rate_{pname}"] == 1,
                         config[converter.name + f"_d_{pname}"] != divider,
                     )
-                    for divider in dividers
-                    if divider / 2 in dividers
+                    for divider in self.full_twins
                 ]
             )
 

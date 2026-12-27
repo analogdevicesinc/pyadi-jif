@@ -1,7 +1,7 @@
 """Xilinx Common PLL class."""
 
 import copy
-from typing import Any, Optional, Union
+from typing import Any, Optional, Tuple, Union
 
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
@@ -17,6 +17,9 @@ class XilinxPLL(core, gekko_translation):
     parent = None
     _model = None  # Hold internal model when used standalone
     _local_solution = None  # Hold internal solution when used standalone
+
+    shares_a_quad = False
+    """The link of this transceiver shares a quad with another link."""
 
     def __init__(
         self,
@@ -202,6 +205,10 @@ class XilinxPLL(core, gekko_translation):
 
 class PLLCommon(gekko_translation):
     """Common PLL class for Xilinx and Intel PLLs."""
+
+    shared_in_a_quad: Tuple[str, ...] = ()
+    """Settings the channels of a quad have one of, by the name they have in
+    a solution. Empty for a PLL that belongs to one channel."""
 
     def __init__(self, parent_transceiver: CpoModel) -> None:
         """Initialize PLL common class.

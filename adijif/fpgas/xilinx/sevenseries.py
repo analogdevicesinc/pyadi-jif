@@ -294,6 +294,8 @@ class CPLL(PLLCommon):
 class QPLL(PLLCommon):
     """QPLL for 7 series FPGAs."""
 
+    shared_in_a_quad = ("m", "n")
+
     M_available = [1, 2, 3, 4]
     _M = [1, 2, 3, 4]
 

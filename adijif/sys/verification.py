@@ -12,6 +12,7 @@ starts as a copy of :data:`DEFAULT_CHECKS`.
 """
 
 from dataclasses import dataclass
+from itertools import combinations
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
@@ -804,6 +805,70 @@ def check_fpga_pll_dividers(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
+def check_fpga_shared_quads(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the QPLLs of the links that share a transceiver quad.
+
+    ``fpga.shared_quads`` says which links do. Two of them on one kind of
+    QPLL run from the same one: with one reference, M, N and output rate.
+    The two QPLLs of a quad exclude each other, except on Versal. A CPLL
+    belongs to a channel and is not compared.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per setting two links have differently.
+    """
+    fpga = system.fpga
+    outputs = config.get("clock", {}).get("output_clocks")
+    if not isinstance(outputs, dict):
+        outputs = {}
+    violations: List[Violation] = []
+    pairs = {
+        frozenset(map(id, pair)): pair
+        for group in getattr(fpga, "shared_quads", ())
+        for pair in combinations(group, 2)
+    }
+    for links in pairs.values():
+        first, second = (link.name for link in links)
+        a, b = (config.get(f"fpga_{link.name}") for link in links)
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            continue
+        plls = a.get("type"), b.get("type")
+        if "cpll" in plls:
+            continue
+        what = f"of the quad {first} and {second} share"
+        why = "shared_quads of the FPGA: a quad has one setting for its QPLL"
+        if plls[0] != plls[1]:
+            if fpga.fpga_generation() != "Versal":
+                violations.append(
+                    Violation(f"QPLL {what}", plls[0], plls[1], why, unit="")
+                )
+            continue
+        for key in ("m", "n", "clkout_rate", "sdm_data", "sdm_width"):
+            if a.get(key) != b.get(key):
+                violations.append(
+                    Violation(
+                        f"{key} of the {plls[0].upper()} {what}",
+                        a.get(key, float("nan")),
+                        b.get(key, float("nan")),
+                        why,
+                        unit="",
+                    )
+                )
+        references = [
+            outputs.get(f"{fpga.name}_{name}_ref_clk", {}).get("rate")
+            for name in (first, second)
+        ]
+        if (
+            all(map(_is_number, references))
+            and abs(references[0] - references[1]) > TOLERANCE_HZ
+        ):
+            violations.append(Violation(f"reference {what}", *references, why))
+    return violations
+
+
 DEFAULT_CHECKS: List[SolutionCheck] = [
     check_user_clock_constraints,
     check_given_rates,
@@ -813,5 +878,6 @@ DEFAULT_CHECKS: List[SolutionCheck] = [
     check_fpga_sysref,
     check_fpga_link_size,
     check_fpga_pll_dividers,
+    check_fpga_shared_quads,
 ]
 """Checks a new system runs after every solve, in this order."""

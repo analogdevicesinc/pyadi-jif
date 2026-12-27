@@ -48,6 +48,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **disable_qpll1**: Never use QPLL1. ADI HDL designs wire only QPLL0 on several boards (UltraScale/UltraScale+ only)
 - **qpll_clkout_rate**: Output rate of the QPLLs (the *QPLL0CLKOUT_RATE* / *QPLL1CLKOUT_RATE* attribute): *2* for HALF, where lane rate = VCO / D, or *1* for FULL, where lane rate = 2 × VCO / D. GTH transceivers have HALF only, and ADI HDL designs are built with HALF. GTY transceivers have both. Unless this is set, a GTY solve uses HALF wherever HALF can make the lane rate and FULL, with `d` = 1, only where it cannot (lane rates above the VCO range); FULL with a larger `d` is the same VCO as HALF with `d` / 2 and is reported as that, as the Linux driver does. Set to *1*, any `d` can be used at FULL. Not set by default; the rate in use is reported as `clkout_rate` (UltraScale/UltraScale+ only)
 - **`xcvr_pll_dividers`**: Reference and feedback dividers of the transceiver PLL, per link. See [Dividers of the Transceiver PLL](#xcvr-pll-dividers)
+- **`shared_quads`**: Groups of links whose lanes are in one transceiver quad. See [Links in One Quad](#shared-quads)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
 - **device_clock_source**: Control the source of the **device clock**, for every link or per link. See [Device Clock Source](#device-clock-source). This would be:
@@ -181,6 +182,50 @@ The ADI driver for 7 Series, UltraScale and UltraScale+ transceivers works the d
 | QPLL (:535-591) | the same with 33, 99 and 132 as well; HALF rate before FULL rate at each `n` | GTYE4 |
 
 A smaller `m` comes first, but that is no rule to rely on: the reference is compared in whole kilohertz with integer divisions. At the 616.67 MHz and 12.33 Gbps of the AD-FMCDAQ3-EBZ the set `m` = 1, `n` = 20 fails that comparison, and the driver takes `m` = 2, `n` = 40. The [board presets](../boards/index.md) give the set of each entry with its source. The driver has no code for Versal, where the HDL project fixes the dividers.
+
+(shared-quads)=
+### Links in One Quad
+
+The QPLLs of a 7 Series, UltraScale or UltraScale+ transceiver belong to a quad of four channels. Links with lanes in one quad, such as the receive and the transmit link of one `util_adxcvr` in an ADI HDL design, share them. By default, adijif doesn't know which links do, and it can return a QPLL setting for each of them that one quad can't hold. `shared_quads` lists the groups of links that share a quad:
+
+```{exec_code}
+:caption_output: "System output"
+import adijif
+
+sys = adijif.system(["ad9680", "ad9144"], "ad9523_1", "xilinx", 125e6)
+sys.fpga.setup_by_dev_kit_name("zc706")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.fpga.force_qpll = True
+adc, dac = sys.converter
+adc.sample_clock = 1e9
+adc.set_quick_configuration_mode("136")
+dac.sample_clock = 1e9 / 2
+dac.set_quick_configuration_mode("4")
+
+sys.fpga.shared_quads = [[adc, dac]]
+
+cfg = sys.solve()
+for name in ("AD9680", "AD9144"):
+    link = cfg[f"fpga_{name}"]
+    ref = cfg["clock"]["output_clocks"][f"zc706_{name}_ref_clk"]["rate"]
+    print(name, ref, {key: link[key] for key in ("type", "m", "n", "d", "vco")})
+```
+
+The members are the converter objects themselves, with `sys.converter.adc` for one link of a part with several. A link on several quads can be in several groups. What the links of a group share depends on the transceiver:
+
+| Transceiver | Shared by the links on the PLL | Own setting of each link |
+| --- | --- | --- |
+| GTXE2 | **ref clock**, `m`, `n` of the QPLL | `d`, CPLL |
+| GTHE3, GTHE4, GTYE3, GTYE4 | **ref clock**, `m`, `n`, `clkout_rate` of QPLL0 or QPLL1 | `d`, CPLL |
+| GTYE5, GTYP | **ref clock**, `m`, `n` with its fractional part of the LCPLL or the RPLL, and `clkout_rate` of the LCPLL | `d` |
+
+- **Lane rates**: they can differ by a power of two, which `d` makes. Links with other ratios can't be on one QPLL.
+- **CPLL**: it belongs to a channel, so a link on it has a **ref clock** and dividers of its own. The lanes of a receive and a transmit link that use the same channels share the CPLL as well, and adijif doesn't check that.
+- **QPLL0 and QPLL1**: a quad of UltraScale or UltraScale+ has both, but `util_adxcvr` gives them one reference and powers one of them down. Two links of a group therefore can't use one each.
+- **Versal**: a quad has two LCPLLs and two RPLLs, each for two channels. A link on the LCPLL and one on the RPLL are independent. Links with the same kind of PLL are taken to use the same one, as in the ADI HDL projects.
+- **Reference**: the system still asks the clock chip for a **ref clock** per link. For links on one QPLL these have the same rate, and the board can use one of them.
+
+If no choice of PLLs can work, for example because the lane rates don't fit or `xcvr_pll_dividers` gives two values of `n`, building the model raises an error that says why.
 
 ### Separate SYSREF Sources
 

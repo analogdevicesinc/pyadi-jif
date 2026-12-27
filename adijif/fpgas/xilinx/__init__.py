@@ -18,6 +18,7 @@ from ...solvers import (
 from ..carriers import get_carrier, list_carriers
 from .bf import CPLLConfigurationError, xilinx_bf
 from .sevenseries import SevenSeries as SSTransceiver
+from .shared_quads import xilinx_shared_quads
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
 from .versal import Versal as VersalTransceiver
 from .xilinx_draw import xilinx_draw
@@ -46,7 +47,7 @@ def _ranges(values: List[int]) -> str:
     )
 
 
-class xilinx(xilinx_bf, xilinx_draw):
+class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
     """Xilinx FPGA clocking model.
 
     This model captures different limitations of the Xilinx
@@ -75,6 +76,9 @@ class xilinx(xilinx_bf, xilinx_draw):
     ``xcvr_pll_dividers`` pins the reference and feedback dividers of the
     transceiver PLL, in a dict keyed by the converter object of a link.
     Several sets make the same VCO, and the solver returns any of them.
+
+    ``shared_quads`` says which links are in one transceiver quad. Those
+    that run from its QPLL then have one setting for it.
 
     ``out_clk_select`` pins the link clock mux in the same way, except that
     a dict has to name every link.
@@ -112,6 +116,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         self._use_gearbox = {}
         self._sps = {}
         self._link_sizes = {}
+        self._link_plls = {}
 
     force_separate_device_clock: bool = False
     """Force generation of separate device clock from the clock chip. In many
@@ -387,6 +392,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "sys_clk_select",
         "qpll_clkout_rate",
         "xcvr_pll_dividers",
+        "shared_quads",
     )
     """Every setting that is read while the solver model is built, by the
     system (name, lane count, link keys) and by this class. A system
@@ -1451,12 +1457,13 @@ class xilinx(xilinx_bf, xilinx_draw):
 
         Raises:
             ValueError: A per-converter setting has a key that is not one
-                of the links.
+                of the links, or a group of shared_quads an entry.
         """
         for name in self._per_converter_settings:
             value = getattr(self, name)
             if isinstance(value, dict):
                 self._check_converter_keys(name, value, links)
+        self._check_shared_quads(links)
 
     def _get_for_converter(self, name: str, converter: conv) -> Any:
         """Get a setting that can be given per converter, for one converter.
@@ -1499,6 +1506,8 @@ class xilinx(xilinx_bf, xilinx_draw):
             Any: Value that compares equal to that of a setting the build
             makes the same model from.
         """
+        if name == "shared_quads":
+            return self._freeze_shared_quads()
         value = getattr(self, name)
         selection = name in self._selection_settings
         if name in self._per_converter_settings:
@@ -1610,9 +1619,11 @@ class xilinx(xilinx_bf, xilinx_draw):
         left = [pll.lower() for pll in transceiver.plls]
         forced = [pll for pll in left if force.get(pll)]
         left = forced or [pll for pll in left if pll not in excluded]
-        return force, excluded + self._get_plls_without_dividers(
-            converter, left
-        )
+        refused = self._get_plls_without_dividers(converter, left)
+        self._link_plls[converter.name] = [
+            pll for pll in left if pll not in refused
+        ]
+        return force, excluded + refused
 
     @property
     def _ref_clock_max(self) -> int:
@@ -2416,12 +2427,17 @@ class xilinx(xilinx_bf, xilinx_draw):
                 "qpll1"
             ]
 
+        self._transceiver_models[converter.name].shares_a_quad = bool(
+            self._quad_mates(converter)
+        )
+
         self._pin_qpll_clkout_rate(converter)
         self._pin_xcvr_pll_dividers(converter, excluded_plls)
 
         config = self._transceiver_models[converter.name].add_constraints(
             config, fpga_ref, converter
         )
+        config[converter.name + "_fpga_ref"] = fpga_ref
 
         # Keep the solver off the PLLs this link may not use
         for pll in excluded_plls:
@@ -2629,6 +2645,7 @@ class xilinx(xilinx_bf, xilinx_draw):
                         cnv, self.config[cnv.name + "fpga_ref"]
                     )
                 self.configs.append(config)
+                self._share_quads(cnv)
                 # FPGA also requires clock at device clock rate
                 if self.request_device_clock:
                     self.dev_clocks.append(cnv.device_clock)

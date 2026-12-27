@@ -630,6 +630,7 @@ TRACKED_SETTINGS = [
     ("qpll_clkout_rate", 2),
     ("qpll_clkout_rate", [1, 2]),
     ("xcvr_pll_dividers", {adijif.ad9680(): {"m": 1}}),
+    ("shared_quads", [[adijif.ad9680(), adijif.ad9144()]]),
     ("requires_separate_link_layer_out_clock", True),
     ("device_clock_source", "link_clock"),
     ("device_clock_source", ["external", "link_clock"]),

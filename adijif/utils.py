@@ -101,7 +101,7 @@ def get_max_sample_rates(
     taken into account: ``sys_clk_select``, ``force_cpll``,
     ``force_qpll``, ``force_qpll1``, ``disable_qpll1``, a
     ``qpll_clkout_rate`` given as a dict per link, ``xcvr_pll_dividers``,
-    and likewise ``out_clk_select`` and ``ref_clock_constraint``. With one of those
+    ``shared_quads``, and likewise ``out_clk_select`` and ``ref_clock_constraint``. With one of those
     set, a rate returned here can be one that a system with that FPGA
     cannot solve; :func:`find_extreme_rate` with a clock chain applies
     them all.
@@ -589,7 +589,7 @@ def find_extreme_rate(
       QPLL0 and follows ``fpga.qpll_clkout_rate`` when that is set for
       every link (one rate or a list). ``sys_clk_select``, the ``force_``
       flags, ``disable_qpll1``, a ``qpll_clkout_rate`` dict,
-      ``xcvr_pll_dividers``, ``out_clk_select`` and
+      ``xcvr_pll_dividers``, ``shared_quads``, ``out_clk_select`` and
       ``ref_clock_constraint`` are not taken into account, as in :func:`get_max_sample_rates`.
     - **Full clock chain** (when ``clock`` is supplied): also wires the
       clock chip through ``adijif.system`` so the solution must be
