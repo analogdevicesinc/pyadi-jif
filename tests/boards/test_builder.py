@@ -1085,17 +1085,40 @@ def test_transceiver_pll_names():
     assert "XCVR_LCPLL" in str(info.value)
 
 
-def test_a_pll_pin_the_fpga_model_cannot_apply_blocks_the_preset():
-    # xilinx.sys_clk_select does not take the Versal names yet. The preset
-    # says so instead of failing in the build.
-    preset = synthetic.bench_versal("XCVR_LCPLL")
+def test_a_pll_the_transceiver_does_not_have_blocks_the_preset():
+    # The preset says so instead of failing in the build
+    assert synthetic.bench_versal("XCVR_LCPLL").status == "ready"
+    preset = synthetic.bench_versal("XCVR_CPLL")
     assert preset.status == "blocked"
-    assert any(
-        "XCVR_LCPLL" in text and "sys_clk_select" in text
-        for text in preset.blockers
+    assert preset.blockers == tuple(
+        f"link {link!r} pins the transceiver PLL XCVR_CPLL, which the GTYE5"
+        " transceivers of vck190 do not have (sys_clk_select takes:"
+        " XCVR_LCPLL, XCVR_RPLL)"
+        for link in ("rx", "tx")
     )
-    with pytest.raises(boards.BoardNotBuildable, match="XCVR_LCPLL"):
+    with pytest.raises(boards.BoardNotBuildable, match="XCVR_CPLL"):
         boards.build_preset(preset)
+    # The same for a PLL of a Versal part, and for QPLL1 of a 7 series one
+    (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]
+    rx, tx = variant.links
+    for carrier, pll, takes in (
+        ("zcu102", "XCVR_LCPLL", "XCVR_CPLL, XCVR_QPLL0, XCVR_QPLL1"),
+        ("zc706", "XCVR_QPLL1", "XCVR_CPLL, XCVR_QPLL0"),
+    ):
+        links = (
+            dataclasses.replace(rx, xcvr_pll=pll),
+            dataclasses.replace(tx, xcvr_pll=None),
+        )
+        changed = dataclasses.replace(variant, links=links)
+        preset = synthetic.preset(
+            dataclasses.replace(
+                synthetic.BENCH_MXFE, carriers={carrier: (changed,)}
+            ),
+            carrier,
+        )
+        (blocker,) = preset.blockers
+        assert pll in blocker
+        assert f"(sys_clk_select takes: {takes})" in blocker
     # A name that is no transceiver PLL at all
     preset = synthetic.bench_versal("ATX")
     assert any("Unknown transceiver PLL 'ATX'" in t for t in preset.blockers)

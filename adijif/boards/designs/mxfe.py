@@ -15,8 +15,8 @@ the transceiver PLL and the output clock select.
 In two Stingray variants the converter runs on a clock from outside instead
 (``external_clock``), with its PLL off.
 
-The JESD204C variants state what the release selects, and are ``blocked``:
-adijif cannot reproduce them yet. The blockers of a preset say why.
+Some JESD204C variants are ``blocked``: they state what the release selects,
+and adijif cannot reproduce it yet. The blockers of a preset say why.
 """
 
 import dataclasses

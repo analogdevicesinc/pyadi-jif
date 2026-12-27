@@ -73,20 +73,28 @@ previous generations. Instead of CPLL/QPLL, Versal transceivers have:
 -   **LCPLL (LC-Tank PLL)**: VCO range 8.0–16.375 GHz. Higher frequency capability
     with an additional LCPLL_CLKOUTRATE (full/half-rate) divider.
 
-Both PLLs support integer and fractional-N dividers. Versal also introduces two
+Both PLLs use whole feedback dividers, and the LCPLL can have a
+[fraction](#xcvr-pll-fractional-n) if you allow it. Versal also introduces two
 transceiver variants:
 
 -   **GTYE5**: Standard GTY, max line rate 32.75 Gb/s.
 -   **GTYP**: Power-optimized variant, max line rate 58 Gb/s.
 
 By default the solver selects between RPLL and LCPLL automatically. To force a
-specific PLL use `force_rpll` or `force_lcpll` on the FPGA object:
+specific PLL use `force_rpll` or `force_lcpll` on the FPGA object, or its name in
+`sys_clk_select`:
 
 ```python
 sys.fpga.force_rpll = True   # Force use of Ring PLL
 # or
 sys.fpga.force_lcpll = True  # Force use of LC-Tank PLL
+# or
+sys.fpga.sys_clk_select = "XCVR_LCPLL"  # The same, by name
 ```
+
+All three also take a dict keyed by the converter object of a link. The ADI HDL
+designs for Versal use the LCPLL. The receive and the transmit link of a design
+share the PLLs of a quad, see [Links in One Quad](#shared-quads).
 
 The VCK190 evaluation kit (XCVC1902-2VSVA2197E, GTYE5) can be configured via
 `setup_by_dev_kit_name`. Below is a complete example:

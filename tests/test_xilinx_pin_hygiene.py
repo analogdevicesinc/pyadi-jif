@@ -463,6 +463,38 @@ def test_sys_clk_select_is_unset_by_default():
         "XCVR_CPLL",
         "XCVR_QPLL0",
         "XCVR_QPLL1",
+        "XCVR_LCPLL",
+        "XCVR_RPLL",
+    ]
+
+
+@pytest.mark.parametrize(
+    "kit, names",
+    [
+        ("zc706", ["XCVR_CPLL", "XCVR_QPLL0"]),
+        ("zcu102", ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"]),
+        ("vcu118", ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"]),
+        ("vck190", ["XCVR_LCPLL", "XCVR_RPLL"]),
+    ],
+)
+def test_the_selections_of_a_transceiver_are_the_plls_of_its_model(kit, names):
+    system = _ad9680()
+    system.fpga.setup_by_dev_kit_name(kit)
+    system.initialize()
+
+    assert (
+        adijif.xilinx.sys_clk_selections_of(system.fpga.transceiver_type)
+        == names
+    )
+    model = system.fpga._transceiver_models["AD9680"]
+    plls = system.fpga._sys_clk_select_plls
+    assert {plls[name].upper() for name in names} == set(model.plls)
+
+
+def test_the_selections_of_a_gtyp_are_those_of_a_versal_part():
+    assert adijif.xilinx.sys_clk_selections_of("GTYP") == [
+        "XCVR_LCPLL",
+        "XCVR_RPLL",
     ]
 
 
@@ -484,6 +516,8 @@ def test_sys_clk_select_unset_adds_nothing_to_the_model():
         ("XCVR_CPLL", "XCVR_CPLL"),
         ("XCVR_QPLL0", "XCVR_QPLL0"),
         ("XCVR_QPLL1", "XCVR_QPLL1"),
+        ("XCVR_LCPLL", "XCVR_LCPLL"),
+        ("XCVR_RPLL", "XCVR_RPLL"),
         ("XCVR_QPLL", "XCVR_QPLL0"),  # the device tree name of QPLL0
         (["XCVR_QPLL", "XCVR_CPLL"], ["XCVR_QPLL0", "XCVR_CPLL"]),
         (("XCVR_QPLL1",), ["XCVR_QPLL1"]),
@@ -507,7 +541,7 @@ def test_sys_clk_select_accepts_and_reads_back(value, stored):
         "SYSCLK_QPLL0",
         "CPLL",
         "XCVR_QPLL2",
-        "XCVR_RPLL",
+        "LCPLL",
         "xcvr_cpll",
         3,
         True,
@@ -747,51 +781,155 @@ def test_sys_clk_select_qpll1_on_seven_series_is_an_error():
     assert "XCVR_CPLL" in str(error.value) and "XCVR_QPLL0" in str(error.value)
 
 
-def test_sys_clk_select_on_versal_is_an_error():
-    # Versal has an RPLL and an LCPLL; none of the selections exists there.
-    system = _ad9081_vck190()
-    system.fpga.sys_clk_select = "XCVR_QPLL0"
-
-    with pytest.raises(ValueError, match="sys_clk_select.*GTYE5"):
-        system.solve()
-
-
 @pytest.mark.parametrize(
     "select", ["XCVR_QPLL0", ["XCVR_CPLL", "XCVR_QPLL1"]], ids=["one", "list"]
 )
-def test_sys_clk_select_on_versal_says_its_plls_cannot_be_selected(select):
-    # Used to end in "is not available on GTYE5, which has []"
+def test_a_pll_of_another_part_is_an_error_on_versal(select):
     system = _ad9081_vck190()
     system.fpga.sys_clk_select = select
 
     with pytest.raises(ValueError, match="sys_clk_select.*GTYE5") as error:
         system.solve()
 
-    message = str(error.value)
-    assert "which has []" not in message
-    assert "Versal" in message
-    assert "RPLL" in message and "LCPLL" in message
-    assert "cannot be selected through sys_clk_select yet" in message
-    assert "None" in message
+    assert "which has ['XCVR_LCPLL', 'XCVR_RPLL']" in str(error.value)
 
 
-@pytest.mark.parametrize("name", ["XCVR_RPLL", "XCVR_LCPLL"])
-@pytest.mark.parametrize("form", ["name", "list", "dict"])
-def test_sys_clk_select_refuses_the_pll_name_a_versal_solve_reports(name, form):
-    # A Versal solve reports these as sys_clk_select; the pin does not
-    # take them (yet), and says why
-    fpga = adijif.xilinx()
-    fpga.setup_by_dev_kit_name("vck190")
-    value = {"name": name, "list": [name], "dict": {adijif.ad9680(): name}}
+@pytest.mark.parametrize("name", ["XCVR_LCPLL", "XCVR_RPLL"])
+def test_a_versal_pll_is_an_error_on_another_part(name):
+    system = _ad9680()
+    system.fpga.sys_clk_select = name
 
-    with pytest.raises(ValueError, match=f"sys_clk_select.*{name}") as error:
-        fpga.sys_clk_select = value[form]
+    with pytest.raises(ValueError, match=f"{name}.*GTHE4") as error:
+        system.solve()
 
-    message = str(error.value)
-    assert "Versal" in message
-    assert "cannot be selected through sys_clk_select yet" in message
-    assert "None" in message
-    assert fpga.sys_clk_select is None
+    text = str(error.value)
+    assert "['XCVR_CPLL', 'XCVR_QPLL0', 'XCVR_QPLL1']" in text
+
+
+@pytest.mark.parametrize(
+    "kit, flag, choices",
+    [
+        ("vck190", "force_cpll", "force_lcpll, force_rpll"),
+        ("vck190", "force_qpll", "force_lcpll, force_rpll"),
+        ("vck190", "force_qpll1", "force_lcpll, force_rpll"),
+        ("zcu102", "force_lcpll", "force_cpll, force_qpll, force_qpll1"),
+        ("zcu102", "force_rpll", "force_cpll, force_qpll, force_qpll1"),
+        ("zc706", "force_rpll", "force_cpll, force_qpll"),
+        ("zc706", "force_qpll1", "force_cpll, force_qpll"),
+    ],
+)
+def test_a_force_flag_of_a_pll_the_part_lacks_is_an_error(kit, flag, choices):
+    # Such a flag used to have no effect
+    system = _ad9680()
+    system.fpga.setup_by_dev_kit_name(kit)
+    setattr(system.fpga, flag, True)
+
+    with pytest.raises(ValueError, match=f"{flag} for AD9680") as error:
+        system.initialize()
+
+    assert str(error.value).endswith(choices)
+
+
+def _versal_at_10_gbps():
+    """An AD9680 at 10 Gbps on the vck190, which both PLLs can make.
+
+    250 MHz * 20 is 5 GHz on the RPLL, whose lanes run at twice that, and
+    250 MHz * 40 is 10 GHz on the LCPLL.
+    """
+    system = _ad9680()
+    system.fpga.setup_by_dev_kit_name("vck190")
+    system.converter.sample_clock = 1e9
+    assert system.converter.bit_clock == 10e9
+    return system
+
+
+VERSAL_PLLS = [("XCVR_LCPLL", "lcpll", 10e9), ("XCVR_RPLL", "rpll", 5e9)]
+
+
+@pytest.mark.parametrize("name, pll, vco", VERSAL_PLLS)
+@pytest.mark.parametrize("form", ["name", "list", "dict", "flag", "flag dict"])
+def test_each_pll_of_a_versal_part_can_be_pinned(name, pll, vco, form):
+    skip_solver("CPLEX")
+    system = _versal_at_10_gbps()
+    link = system.converter
+    if form.startswith("flag"):
+        value = {link: True} if form == "flag dict" else True
+        setattr(system.fpga, f"force_{pll}", value)
+    else:
+        forms = {"name": name, "list": [name], "dict": {link: name}}
+        system.fpga.sys_clk_select = forms[form]
+
+    found = system.solve()["fpga_AD9680"]
+
+    assert (found["type"], found["sys_clk_select"]) == (pll, name)
+    assert found["vco"] == vco
+
+
+def test_a_versal_link_can_be_pinned_without_the_other():
+    skip_solver("CPLEX")
+    system = _ad9081_vck190()
+    adc, dac = system.converter.adc, system.converter.dac
+    found = {}
+    for one, other in ((adc, dac), (dac, adc)):
+        system.fpga.sys_clk_select = {one: "XCVR_LCPLL"}
+        system.initialize()
+        models = system.fpga._transceiver_models
+        assert models[one.name].force_lcpll is True
+        assert models[other.name].force_lcpll is False
+        assert models[other.name].force_rpll is False
+        found[one.name] = system.fpga._link_plls[other.name]
+    assert set(map(tuple, found.values())) == {("lcpll", "rpll")}
+
+
+@pytest.mark.parametrize("name, pll, vco", VERSAL_PLLS)
+def test_a_versal_pin_after_a_solve_rebuilds_the_model(name, pll, vco):
+    skip_solver("CPLEX")
+    system = _versal_at_10_gbps()
+    other = {"lcpll": "force_rpll", "rpll": "force_lcpll"}[pll]
+    setattr(system.fpga, other, True)
+    assert system.solve()["fpga_AD9680"]["type"] == other[len("force_") :]
+
+    setattr(system.fpga, other, False)
+    system.fpga.sys_clk_select = name
+
+    assert system.solve()["fpga_AD9680"]["type"] == pll
+
+
+@pytest.mark.parametrize(
+    "flag, select", [("force_lcpll", "XCVR_RPLL"), ("force_rpll", "XCVR_LCPLL")]
+)
+def test_the_two_versal_pins_must_agree(flag, select):
+    system = _versal_at_10_gbps()
+    setattr(system.fpga, flag, True)
+    system.fpga.sys_clk_select = select
+
+    with pytest.raises(ValueError, match=f"{flag}.*contradicts sys_clk_select"):
+        system.initialize()
+
+
+def test_both_versal_force_flags_are_an_error():
+    system = _versal_at_10_gbps()
+    system.fpga.force_lcpll = system.fpga.force_rpll = True
+
+    with pytest.raises(AssertionError, match="LCPLL|RPLL"):
+        system.initialize()
+
+
+@pytest.mark.parametrize(
+    "name, dividers, vco",
+    [("XCVR_LCPLL", {"m": 2, "n": 80}, 10e9), ("XCVR_RPLL", {"n": 20}, 5e9)],
+)
+def test_the_dividers_of_a_pinned_versal_pll(name, dividers, vco):
+    # 250 MHz / 2 * 80 = 10 GHz, 250 MHz * 20 = 5 GHz
+    skip_solver("CPLEX")
+    system = _versal_at_10_gbps()
+    system.fpga.sys_clk_select = name
+    system.fpga.xcvr_pll_dividers = {system.converter: dividers}
+
+    found = system.solve()["fpga_AD9680"]
+
+    assert {key: found[key] for key in dividers} == dividers
+    assert (found["sys_clk_select"], found["vco"]) == (name, vco)
 
 
 def test_sys_clk_select_unknown_name_keeps_the_plain_message():
@@ -800,7 +938,7 @@ def test_sys_clk_select_unknown_name_keeps_the_plain_message():
     with pytest.raises(ValueError, match="Invalid sys_clk_select") as error:
         fpga.sys_clk_select = "XCVR_NOPE"
 
-    assert "Versal" not in str(error.value)
+    assert "XCVR_LCPLL" in str(error.value)
 
 
 # --------------------------------------------------------------------------

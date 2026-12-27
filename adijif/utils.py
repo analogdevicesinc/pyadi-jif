@@ -100,9 +100,10 @@ def get_max_sample_rates(
     link (one rate or a list): a GTY pinned to HALF (2) stops at 16.375
     Gbps. The settings that choose or restrict the PLL of a link are not
     taken into account: ``sys_clk_select``, ``force_cpll``,
-    ``force_qpll``, ``force_qpll1``, ``disable_qpll1``, a
-    ``qpll_clkout_rate`` given as a dict per link, ``xcvr_pll_dividers``,
-    ``xcvr_pll_fractional_n``, ``shared_quads``, and likewise ``out_clk_select`` and ``ref_clock_constraint``. With one of those
+    ``force_qpll``, ``force_qpll1``, ``force_lcpll``, ``force_rpll``,
+    ``disable_qpll1``, a ``qpll_clkout_rate`` given as a dict per link,
+    ``xcvr_pll_dividers``, ``xcvr_pll_fractional_n``, ``shared_quads``, and
+    likewise ``out_clk_select`` and ``ref_clock_constraint``. With one of those
     set, a rate returned here can be one that a system with that FPGA
     cannot solve; :func:`find_extreme_rate` with a clock chain applies
     them all.

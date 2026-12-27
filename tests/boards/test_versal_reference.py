@@ -6,14 +6,16 @@ are stated and compared, the VCO and the whole feedback divider are derived
 and compared, and the split into M, N, D and CLKOUT_RATE is only shown.
 """
 
+import copy
 import dataclasses
 
 import pytest
 
 from adijif import boards
-from adijif.boards.reference import compared_derivations, gaps
+from adijif.boards.reference import check, compared_derivations, gaps
 from adijif.boards.types import Val
 
+from ..common import skip_solver
 from . import synthetic
 
 PLL = "XCVR_LCPLL"
@@ -147,3 +149,121 @@ def test_a_shared_quad_names_links_of_the_variant():
     (variant,) = synthetic.BENCH_MXFE.carriers["zcu102"]
     with pytest.raises(ValueError, match="names 'orx'.*Choices: rx, tx"):
         dataclasses.replace(variant, shared_quads=(("rx", "orx"),))
+
+
+# --- with a solver ---------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def solved():
+    """The bench on vck190, with every pin of the design."""
+    skip_solver("CPLEX")
+    return boards.solve_preset(synthetic.bench_versal(), pin="reference")
+
+
+def _verdicts(report, verdict):
+    return {row.path for row in report.rows if row.verdict == verdict}
+
+
+OPEN = {
+    f"{link}.fpga.{name}"
+    for link in ("rx", "tx")
+    for name in ("m", "n", "d", "clkout_rate")
+}
+
+
+def test_the_pll_and_the_derived_values_are_compared(solved):
+    report = solved.report
+    assert report.ok
+    # 250 MHz * 40 / 1 on the VCO, the lanes at 2 * 10 GHz / 2
+    for path, value in (
+        ("xcvr_pll", PLL),
+        ("out_clk", "XCVR_PROGDIV_CLK"),
+        ("fpga.vco", 10e9),
+        ("fpga.sdm_data", 0),
+    ):
+        for link in ("rx", "tx"):
+            row = report.row(f"{link}.{path}")
+            assert (row.expected, row.actual) == (value, value)
+            assert row.verdict == "match"
+
+
+def test_the_split_into_dividers_is_shown_and_not_compared(solved):
+    assert _verdicts(solved.report, "not_stated") == OPEN
+    for link, prefix in (("rx", "adc"), ("tx", "dac")):
+        found = solved.config[f"fpga_{prefix}"]
+        for name in ("m", "n", "d", "clkout_rate"):
+            row = solved.report.row(f"{link}.fpga.{name}")
+            assert row.expected == "not stated by the release"
+            assert row.actual == found[name]
+    assert "not stated by the release" in str(solved.report)
+
+
+def test_a_wrong_vco_is_a_mismatch():
+    # 10 Gbps * 1 / 2 is a VCO the LCPLL does not have, and the model
+    # refuses to make it: the reference is wrong, not the solve
+    skip_solver("CPLEX")
+    preset = synthetic.bench_versal(fpga=_derived(vco=5e9))
+    with pytest.raises(boards.ReferenceMismatch) as error:
+        boards.solve_preset(preset, pin="reference")
+    assert _verdicts(error.value.report, "mismatch") == {
+        "rx.fpga.vco",
+        "tx.fpga.vco",
+    }
+
+
+def test_a_fractional_divider_is_a_mismatch(solved):
+    config = copy.deepcopy(solved.config)
+    config["fpga_adc"].update(
+        n=39, frac=0.5, n_dot_frac=39.5, sdm_data=2**15, sdm_width=16
+    )
+    report = check(solved.system, config)
+    assert _verdicts(report, "mismatch") == {"rx.fpga.sdm_data"}
+    row = report.row("rx.fpga.sdm_data")
+    assert (row.expected, row.actual) == (0, 2**15)
+
+
+def test_another_pll_is_a_mismatch(solved):
+    config = copy.deepcopy(solved.config)
+    config["fpga_dac"]["sys_clk_select"] = "XCVR_RPLL"
+    report = check(solved.system, config)
+    assert _verdicts(report, "mismatch") == {"tx.xcvr_pll"}
+
+
+def test_without_pins_the_dividers_are_still_not_compared():
+    # What the solver chose otherwise differs; the split has nothing to
+    # differ from
+    skip_solver("CPLEX")
+    solution = boards.solve_preset(synthetic.bench_versal(), pin="topology")
+    assert _verdicts(solution.report, "not_stated") == OPEN
+    for name, prefix in (("rx", "adc"), ("tx", "dac")):
+        row = solution.report.row(f"{name}.xcvr_pll")
+        chosen = solution.config[f"fpga_{prefix}"]["sys_clk_select"]
+        assert (row.expected, row.actual) == (PLL, chosen)
+        assert row.verdict == ("match" if chosen == PLL else "differs")
+
+
+def _with_two_settings(preset, grouped):
+    """Build a preset with another set of dividers for each link."""
+    groups = preset.design.shared_quads if grouped else ()
+    design = dataclasses.replace(preset.design, shared_quads=groups)
+    preset = dataclasses.replace(preset, design=design)
+    # 375 MHz * 33 and 375 MHz / 2 * 66 are both 12.375 GHz
+    dividers = {
+        "rx.xcvr_pll_dividers": {"m": 1, "n": 33},
+        "tx.xcvr_pll_dividers": {"m": 2, "n": 66},
+    }
+    return boards.solve_preset(preset, pin="reference", overrides=dividers)
+
+
+def test_one_lcpll_cannot_have_two_settings():
+    skip_solver("CPLEX")
+    preset = boards.from_kuiper("versal-vck190-reva-ad9081")
+    # Nothing else in the design keeps the two apart
+    config = _with_two_settings(preset, grouped=False).config
+    found = [config[f"fpga_{link}"] for link in ("adc", "dac")]
+    assert [(link["m"], link["n"]) for link in found] == [(1, 33), (2, 66)]
+    assert {link["vco"] for link in found} == {12.375e9}
+
+    with pytest.raises(ValueError, match="share a quad.*both on the LCPLL"):
+        _with_two_settings(preset, grouped=True)

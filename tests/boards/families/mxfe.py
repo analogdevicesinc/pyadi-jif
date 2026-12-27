@@ -384,6 +384,146 @@ _DIRECT_CLOCK = {
     "converter.clocking_option": "direct",
 }
 
+
+def _outputs(**clocks):
+    """Rate and divider of outputs of the clock chip, by name."""
+    return {
+        f"clock.output_clocks.{name}.{key}": value
+        for name, values in clocks.items()
+        for key, value in zip(("rate", "divider"), values, strict=True)
+    }
+
+
+def _framing_204c(link, mode, M, L, F, S, K, rate, lane_rate):
+    """Framing and rates of a link with Np = 12 in 64B66B."""
+    found = {"jesd_mode": mode, "M": M, "L": L, "F": F, "S": S, "K": K}
+    found.update(Np=12, HD=0, sample_clock=rate, bit_clock=lane_rate)
+    # 66 bits carry eight octets of the multiblocks a multiframe is made of
+    found["multiframe_clock"] = lane_rate * 8 / (66 * F * K)
+    return {f"jesd_{link}.{name}": value for name, value in found.items()}
+
+
+def _versal_links(vco):
+    """The transceivers, versal_xcvr_subsystem.tcl:78-81,95-97."""
+    return {
+        f"fpga_{link}.{name}": value
+        for link in ("adc", "dac")
+        for name, value in (
+            ("type", "lcpll"),
+            ("sys_clk_select", "XCVR_LCPLL"),
+            ("out_clk_select", "XCVR_PROGDIV_CLK"),
+            ("vco", vco),
+        )
+    }
+
+
+def _versal_m8_l8(carrier):
+    """versal-{vck190,vpk180}-reva-ad9081.dts.
+
+    PLL2 is 3 GHz, the DAC runs at 4 GHz over 2 and 1 and the ADC at 2 GHz
+    over 1 and 1, in modes 24 and 26. The tree has 3.90625 MHz on the SYSREF
+    channels, which the driver halves once to get below 2 MHz.
+    """
+    sysref = (1953125.0, 1536)
+    outputs = {
+        # Channel 2, DEV_REFCLK. The AD9082 model has the same name for it
+        "AD9081_ref_clk": (375e6, 8),
+        # Channel 3, DEV_SYSREF
+        "adc_sysref": sysref,
+        "dac_sysref": sysref,
+        # Channel 12, FPGA_REFCLK
+        f"{carrier}_adc_ref_clk": (375e6, 8),
+        f"{carrier}_dac_ref_clk": (375e6, 8),
+        # Channels 10 and 6, CORE_CLK_RX and CORE_CLK_TX: "250 = LR/66*4/6"
+        f"{carrier}_adc_device_clk": (250e6, 12),
+        f"{carrier}_dac_device_clk": (250e6, 12),
+    }
+    return {
+        **_CROSSBARS,
+        "clock.vcxo": 100e6,
+        "clock.vco": 3e9,
+        "clock.vcxo_doubler": 2,
+        "clock.n2": 15,
+        "clock.r2": 1,
+        **_outputs(**outputs),
+        "jesd_adc.converter_clock": 2e9,
+        "jesd_dac.converter_clock": 4e9,
+        "datapath_adc.cddc.decimations": [1] * 4,
+        "datapath_adc.fddc.decimations": [1] * 8,
+        "datapath_dac.cduc.interpolation": 2,
+        "datapath_dac.fduc.interpolation": 1,
+        **_framing_204c("adc", "26.0", 8, 8, 3, 2, 256, 2e9, 24.75e9),
+        **_framing_204c("dac", "24", 8, 8, 3, 2, 256, 2e9, 24.75e9),
+        # 375 MHz * 33, half the lane rate
+        **_versal_links(12.375e9),
+    }
+
+
+# versal-vck190-reva-ad9081-204c-txmode23-rxmode25.dts: the clocks of the
+# tree it includes. DAC 12 GHz over 6 and 1, ADC 4 GHz over 2 and 1
+_TXMODE23_RXMODE25 = {
+    **_versal_m8_l8("vck190"),
+    "datapath_dac.cduc.sources": [[1], [2], [], []],
+    "jesd_adc.converter_clock": 4e9,
+    "jesd_dac.converter_clock": 12e9,
+    "datapath_adc.cddc.decimations": [2] * 4,
+    "datapath_dac.cduc.interpolation": 6,
+    **_framing_204c("adc", "25.0", 4, 4, 3, 2, 256, 2e9, 24.75e9),
+    **_framing_204c("dac", "23", 4, 4, 3, 2, 256, 2e9, 24.75e9),
+}
+
+# versal-vck190-reva-ad9082.dts: the clocks of the AD9081 tree. Both
+# converters at 4 GHz without decimation or interpolation. It changes the
+# nodes of DAC 0 and 1 and keeps those of DAC 2 and 3, crossbar included
+_VCK190_AD9082 = {
+    **_versal_m8_l8("vck190"),
+    "jesd_adc.converter_clock": 4e9,
+    "jesd_dac.converter_clock": 4e9,
+    "datapath_dac.cduc.interpolation": 1,
+    **_framing_204c("adc", "27.0", 4, 8, 3, 4, 256, 4e9, 24.75e9),
+    **_framing_204c("dac", "35", 4, 8, 3, 4, 256, 4e9, 24.75e9),
+}
+
+
+def _txmode22_rxmode23():
+    """versal-vck190-reva-ad9081-204c-txmode22-rxmode23.dts.
+
+    PLL2 is 2.88 GHz, the DAC runs at 11.52 GHz over 12 and 1 and the ADC at
+    3.84 GHz over 4 and 1. Subclass 0, with the SYSREF channels disabled.
+    """
+    outputs = {
+        # Channel 2, DEV_REFCLK: "720 MHz"
+        "AD9081_ref_clk": (720e6, 4),
+        # Channel 12, FPGA_REFCLK2. make_parameters.txt has 180 MHz
+        "vck190_adc_ref_clk": (360e6, 8),
+        "vck190_dac_ref_clk": (360e6, 8),
+        # Channels 10 and 6, CORE_CLK_RX_ALT and CORE_CLK_TX
+        "vck190_adc_device_clk": (120e6, 24),
+        "vck190_dac_device_clk": (120e6, 24),
+    }
+    return {
+        "clock.vcxo": 100e6,
+        "clock.vco": 2.88e9,
+        "clock.vcxo_doubler": 2,
+        # 2880 / 200 is 72 / 5
+        "clock.n2": 72,
+        "clock.r2": 5,
+        **_outputs(**outputs),
+        "jesd_adc.converter_clock": 3.84e9,
+        "jesd_dac.converter_clock": 11.52e9,
+        "datapath_adc.cddc.decimations": [4] * 4,
+        "datapath_adc.fddc.decimations": [1] * 8,
+        "datapath_adc.fddc.source": _CROSSBARS["datapath_adc.fddc.source"],
+        "datapath_dac.cduc.interpolation": 12,
+        "datapath_dac.fduc.interpolation": 1,
+        "datapath_dac.cduc.sources": [[1], [], [], []],
+        **_framing_204c("adc", "23.1", 2, 2, 6, 4, 128, 960e6, 11.88e9),
+        **_framing_204c("dac", "22", 2, 2, 3, 2, 256, 960e6, 11.88e9),
+        # 360 MHz * 33
+        **_versal_links(11.88e9),
+    }
+
+
 SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-ad9081/m8_l4": _M8_L4,
     # Boards with the 122.88 MHz VCXO
@@ -409,6 +549,13 @@ SPOT_CHECKS = {
         **_VCXO_122P88,
     },
     "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _DIRECT_CLOCK,
+    "versal-vck190-reva-ad9081": _versal_m8_l8("vck190"),
+    "versal-vck190-reva-ad9081-204c-txmode22-rxmode23": _txmode22_rxmode23(),
+    "versal-vck190-reva-ad9081-204c-txmode23-rxmode25": _TXMODE23_RXMODE25,
+    "versal-vck190-reva-ad9082": _VCK190_AD9082,
+    # versal-vck190-reva-ad9082-204c-txmode22-rxmode23.dts changes the part
+    # only
+    "versal-vck190-reva-ad9082-204c-txmode22-rxmode23": _txmode22_rxmode23(),
 }
 
 
@@ -454,7 +601,12 @@ _DRIVER_DIVIDERS = {
     "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _CPLL_AND_QPLL,
 }
 SPOT_CHECKS = {
-    boot_dir: {**values, **_DRIVER_DIVIDERS[boot_dir]}
+    # No driver and no HDL file has the dividers of a Versal transceiver
+    boot_dir: (
+        values
+        if boot_dir.startswith("versal")
+        else {**values, **_DRIVER_DIVIDERS[boot_dir]}
+    )
     for boot_dir, values in SPOT_CHECKS.items()
 }
 
@@ -612,7 +764,7 @@ def check_the_factors_of_the_other_entries():
         assert by_name["tx"]["fduc_interpolation"] == tx[1]
 
 
-def check_the_links_of_the_blocked_204c_entries():
+def check_the_links_of_the_204c_entries():
     # M, L, F, S, K, Np of the trees, the sample rate and the lane rate
     m8 = (8, 8, 3, 2, 256, 12)
     m4 = (4, 8, 3, 4, 256, 12)
@@ -654,7 +806,6 @@ def check_the_links_of_the_blocked_204c_entries():
         ),
     ):
         preset = boards.from_kuiper(boot_dir)
-        assert preset.status == "blocked"
         for link in preset.reference.links:
 
             def of(value, name=link.name):
@@ -686,7 +837,7 @@ def check_the_dividers_of_the_blocked_204c_entry_on_zcu102():
         assert design.xcvr_pll_dividers == {"m": 1, "n": 66}
 
 
-def check_the_clocks_of_the_blocked_204c_entries():
+def check_the_clocks_of_the_204c_entries():
     # Divider by HMC7044 channel, as the driver leaves it. SYSREF: 24.75 Gbps
     # * 8 / (66 * 3 * 256) = 3.90625 MHz, halved once; 11.88 Gbps * 8 / (66
     # * 256) = 5.625 MHz, halved twice; 5.98125 Gbps * 8 / (66 * 12 * 64) =
@@ -763,10 +914,9 @@ def check_what_a_bitstream_states_differently():
         assert found == expected, boot_dir
 
 
-def check_a_versal_entry_says_the_lcpll_cannot_be_pinned():
-    # The links of every Versal tree run on the LCPLL. The registry finds
-    # nothing about it on a carrier adijif does not have, so there the entry
-    # says it.
+def check_the_links_of_a_versal_entry_are_pinned_to_the_lcpll():
+    # versal_xcvr_subsystem.tcl:78-81,95-97: one PLL and one output clock for
+    # every project, whatever the lane rate
     found = {"vck190": 0, "vpk180": 0}
     for entry in boards.kuiper_entries():
         if entry.arch != "versal" or entry.board not in (
@@ -778,10 +928,11 @@ def check_a_versal_entry_says_the_lcpll_cannot_be_pinned():
         preset = boards.from_kuiper(entry.boot_dir)
         for link in preset.reference.links:
             assert link.xcvr_pll.value == "XCVR_LCPLL", entry.boot_dir
-        assert any(
-            "LCPLL" in text and "sys_clk_select" in text
-            for text in preset.blockers
-        ), entry.boot_dir
+            assert link.out_clk.value == "XCVR_PROGDIV_CLK", entry.boot_dir
+        for link in preset.design.links:
+            assert link.xcvr_pll == "XCVR_LCPLL", entry.boot_dir
+            assert link.xcvr_pll_dividers is None, entry.boot_dir
+        assert not any("sys_clk_select" in text for text in preset.blockers)
         found[entry.carrier] += 1
     assert found == {"vck190": 6, "vpk180": 3}
 

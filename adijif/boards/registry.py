@@ -520,10 +520,10 @@ def _pin_blockers(carrier: str, links: Iterable[Any]) -> list[str]:
 
     Returns:
         list[str]: One sentence per link whose ``xcvr_pll`` is no PLL name,
-        or is one the FPGA model of the carrier cannot be pinned to.
+        or is one the transceivers of the carrier do not have.
     """
     try:
-        model = get_carrier(carrier).fpga_model
+        found_carrier = get_carrier(carrier)
     except ValueError:
         pinned = {link.xcvr_pll for link in links if link.xcvr_pll}
         if not pinned:
@@ -532,8 +532,11 @@ def _pin_blockers(carrier: str, links: Iterable[Any]) -> list[str]:
             f"the design pins the transceiver PLL ({_choices(sorted(pinned))}),"
             " which cannot be checked before adijif has the carrier"
         ]
-    fpga = COMPONENT_REGISTRY["fpga"].get(model)
-    takes = tuple(getattr(fpga, "sys_clk_selections", ()))
+    fpga = COMPONENT_REGISTRY["fpga"].get(found_carrier.fpga_model)
+    transceiver = found_carrier.transceiver_type
+    takes = ()
+    if hasattr(fpga, "sys_clk_selections_of"):
+        takes = tuple(fpga.sys_clk_selections_of(transceiver))
     found = []
     for link in links:
         if link.xcvr_pll is None:
@@ -546,7 +549,7 @@ def _pin_blockers(carrier: str, links: Iterable[Any]) -> list[str]:
         if name not in takes:
             found.append(
                 f"link {link.name!r} pins the transceiver PLL {name}, which"
-                f" the FPGA model {model!r} cannot be pinned to"
+                f" the {transceiver} transceivers of {carrier} do not have"
                 f" (sys_clk_select takes: {_choices(takes) or 'nothing'})"
             )
     return found

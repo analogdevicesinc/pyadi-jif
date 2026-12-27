@@ -25,12 +25,11 @@ Which source wins:
 Derived from source, not observed on hardware.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. The one about the PLL of vpk180 follows from
-the names ``sys_clk_select`` takes. The others were seen in a solve of the
-entry with its blockers taken away, for one side of the converter; vck190
-with GTYP transceivers stood in for vpk180. With the high density bit left
-out of the mode check and the transceiver PLL not pinned, every value of the
-three references came out as stated. vck190 was solved again with both sides
+registry cannot find by itself. They were seen in a solve of the entry with
+its blockers taken away, for one side of the converter; vck190 with GTYP
+transceivers stood in for vpk180. With the high density bit left out of the
+mode check and the transceiver PLL not pinned, every value of the three
+references came out as stated. vck190 was solved again with both sides
 (``converter.instances``), and the M and L of its FPGA links came out as
 stated too. The transmit crossbar (``cduc.sources``) was stated after the
 first solve. The solver does not work it out: the model repeats what the
@@ -59,13 +58,6 @@ _GAPS: dict[str, str] = {
         " clears the high density bit of the links, every mode in the tables"
         " of the model has it set, and the check that the JESD204 settings"
         " are a mode of the part compares it"
-    ),
-    # For vpk180 only. The registry finds it on a carrier adijif has, so it
-    # goes when the carrier is added.
-    "fpga-vpk180-lcpll-pin": (
-        "Both links run on the LCPLL of the Versal transceivers, and no"
-        " Xilinx FPGA model of adijif can be pinned to it (sys_clk_select"
-        " takes XCVR_CPLL, XCVR_QPLL0 and XCVR_QPLL1)"
     ),
 }
 
@@ -613,7 +605,6 @@ ENTRIES = (
         "ad9084_ebz",
         "default",
         "bug-ad9084-hd-in-mode-check",
-        "fpga-vpk180-lcpll-pin",
         reference=_reference(
             _VPK180,
             _M4_L4,
@@ -628,7 +619,6 @@ ENTRIES = (
         "ad9084_ebz",
         "m4_l1",
         "bug-ad9084-hd-in-mode-check",
-        "fpga-vpk180-lcpll-pin",
         reference=_reference(
             _VPK180,
             _M4_L1,

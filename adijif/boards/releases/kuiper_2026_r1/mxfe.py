@@ -31,12 +31,10 @@ The five ``m8_l4`` trees on zcu102 share one BOOT.BIN; the first of them is
 the default variant of that carrier.
 
 ``_GAPS`` holds the reasons that keep an entry ``blocked`` and that the
-registry cannot find by itself. The one about the PLL of vpk180 follows from
-the names ``sys_clk_select`` takes.
-The others were seen in a solve of the entry with its blockers taken away;
-vck190 with GTYP transceivers stood in for vpk180, and the receive side of
-the AD9081 for the AD9209. When the model changes, test them again and
-remove what no longer holds.
+registry cannot find by itself. They were seen in a solve of the entry with
+its blockers taken away; vck190 with GTYP transceivers stood in for vpk180,
+and the receive side of the AD9081 for the AD9209. When the model changes,
+test them again and remove what no longer holds.
 """
 
 import dataclasses
@@ -2514,13 +2512,6 @@ _GAPS: dict[str, str] = {
         "The receive link runs at 5.98125 Gbps, and the AD9081 model of"
         " adijif takes no JESD204C lane rate below 6 Gbps"
     ),
-    # For vpk180 only. The registry finds it on a carrier adijif has, so it
-    # goes when the carrier is added.
-    "fpga-vpk180-lcpll-pin": (
-        "Both links run on the LCPLL of the Versal transceivers, and no"
-        " Xilinx FPGA model of adijif can be pinned to it (sys_clk_select"
-        " takes XCVR_CPLL, XCVR_QPLL0 and XCVR_QPLL1)"
-    ),
     "conv-ad9082-limits": (
         "The receive link runs at 5.76 GSPS, and the AD9082 model of adijif"
         " takes no sample rate above 4 GSPS, the limit of the AD9081"
@@ -2701,7 +2692,6 @@ ENTRIES = (
         "versal-vpk180-reva-ad9081",
         "ad9081_fmca_ebz",
         "default",
-        "fpga-vpk180-lcpll-pin",
         reference=_versal_ad9081_reference("vpk180"),
     ),
     _entry(
@@ -2754,7 +2744,6 @@ ENTRIES = (
         "versal-vpk180-reva-ad9082",
         "ad9082_fmca_ebz",
         "default",
-        "fpga-vpk180-lcpll-pin",
         reference=_versal_ad9082_vpk180_reference(),
     ),
     _entry(
@@ -2765,7 +2754,6 @@ ENTRIES = (
         "ad9082_fmca_ebz",
         "m1_l8",
         "conv-ad9082-limits",
-        "fpga-vpk180-lcpll-pin",
         reference=_versal_m1_l8_reference(),
     ),
     _entry(

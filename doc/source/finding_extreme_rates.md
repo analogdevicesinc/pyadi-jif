@@ -93,7 +93,7 @@ can make. `adijif.utils.get_max_sample_rates` uses the same two.
   have raises `ValueError`, as it does in a solve.
 - **Not taken into account:** the settings that choose or restrict the PLL
   of a link (`sys_clk_select`, `force_cpll`, `force_qpll`, `force_qpll1`,
-  `disable_qpll1`), a `qpll_clkout_rate` given as a dict per link,
+  `force_lcpll`, `force_rpll`, `disable_qpll1`), a `qpll_clkout_rate` given as a dict per link,
   `xcvr_pll_dividers`, `xcvr_pll_fractional_n`, `shared_quads`,
   `out_clk_select` and
   `ref_clock_constraint`. The

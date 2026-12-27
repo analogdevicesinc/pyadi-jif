@@ -206,19 +206,21 @@ class SystemConfigurator(Page):
             sys.fpga.ref_clock_constraint = ref_clock_constraint
 
             # sys.fpga.sys_clk_select = "XCVR_QPLL0"  # Use faster QPLL
+            # The PLLs of the selected board: a Versal part has an LCPLL
+            # and an RPLL, the others a CPLL and QPLLs
+            sys_clk_options = sys.fpga.sys_clk_selections_of(
+                sys.fpga.transceiver_type
+            )
             sys_clk_select = st.multiselect(
-                options=adijif.xilinx.sys_clk_selections,
+                options=sys_clk_options,
                 label="XCVR System Clock Source Selection",
-                default=adijif.xilinx.sys_clk_selections,
+                default=sys_clk_options,
                 key="system_fpga_sys_clk_multiselect",
             )
             # The FPGA model honours this. Every source selected (the
             # default) or none selected leaves the choice to the solver;
-            # only a narrower pick restricts it. Versal has none of these
-            # PLLs, so the default must not reach the model there.
-            if sys_clk_select and set(sys_clk_select) != set(
-                adijif.xilinx.sys_clk_selections
-            ):
+            # only a narrower pick restricts it.
+            if sys_clk_select and set(sys_clk_select) != set(sys_clk_options):
                 sys.fpga.sys_clk_select = sys_clk_select
 
             # Read off the configured FPGA instance, since
@@ -239,24 +241,24 @@ class SystemConfigurator(Page):
                 sys.fpga.out_clk_select = out_clk_select
 
             # sys.fpga.force_qpll = 1
-            force_qpll_options = [
-                "Auto",
-                "Force QPLL",
-                "Force QPLL1",
-                "Force CPLL",
-            ]
+            force_flags = {
+                f"Force {pll.upper()}": f"force_{pll}"
+                for pll in ("qpll", "qpll1", "cpll", "lcpll", "rpll")
+                if pll
+                in (
+                    sys.fpga._sys_clk_select_plls[name]
+                    for name in sys_clk_options
+                )
+            }
+            force_qpll_options = ["Auto", *force_flags]
             force_qpll_selection = st.selectbox(
                 options=force_qpll_options,
                 label="Transceiver PLL Selection",
                 index=0,
                 key="system_fpga_pll_select",
             )
-            if force_qpll_selection == "Force QPLL":
-                sys.fpga.force_qpll = True
-            elif force_qpll_selection == "Force QPLL1":
-                sys.fpga.force_qpll1 = True
-            elif force_qpll_selection == "Force CPLL":
-                sys.fpga.force_cpll = True
+            if force_qpll_selection in force_flags:
+                setattr(sys.fpga, force_flags[force_qpll_selection], True)
 
         self.section("Converter clock source")
         # Pick converter mode

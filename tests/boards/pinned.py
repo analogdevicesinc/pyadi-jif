@@ -10,12 +10,14 @@ import pytest
 from adijif import boards
 from adijif.boards import roles
 from adijif.boards.reference import (
+    VERSAL_DIVIDERS,
     incomparable,
     is_not_modelled,
     is_waived,
     required_roles,
     stale,
 )
+from adijif.fpgas.carriers import get_carrier
 
 from . import manifest
 
@@ -131,7 +133,16 @@ def check_pinned(preset, spots, solver="CPLEX"):
     assert solution.system.board.preset is preset
     verdicts = {row.verdict for row in report.rows}
     allowed = READY if preset.status == "ready" else PARTIAL
-    assert verdicts <= allowed, str(report)
+    # Only a Versal transceiver has values that no source states: the split
+    # of its VCO into dividers, for every link and nothing else
+    open_rows = {r.path for r in report.rows if r.verdict == "not_stated"}
+    versal = get_carrier(preset.carrier).fpga_family == "Versal"
+    assert open_rows == {
+        f"{link.name}.fpga.{name}"
+        for link in preset.design.links
+        for name in (VERSAL_DIVIDERS if versal else ())
+    }
+    assert verdicts - {"not_stated"} <= allowed, str(report)
     silent = incomparable(preset.reference, preset)
     for row in report.rows:
         if row.verdict != "reported":

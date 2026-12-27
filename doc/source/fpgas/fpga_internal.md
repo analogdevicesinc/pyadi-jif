@@ -44,14 +44,14 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **force_cpll**: Force use of CPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll**: Force use of QPLL (7000 Series and UltraScale/UltraScale+)
 - **force_qpll1**: Force use of QPLL1 (UltraScale/UltraScale+ only)
-- **`sys_clk_select`**: Select the transceiver PLL by name. Options are *XCVR_CPLL*, *XCVR_QPLL0*, *XCVR_QPLL1* (*XCVR_QPLL*, the device tree name, is accepted for *XCVR_QPLL0*). One name is the same pin as the matching **force_** flag; a list of names lets the solver choose among them. Not set by default (7000 Series and UltraScale/UltraScale+). A Versal solve reports *XCVR_RPLL* or *XCVR_LCPLL* here, but the Versal PLLs cannot be selected through this setting yet: leave it unset on a Versal part
+- **`sys_clk_select`**: Select the transceiver PLL by name. Options are *XCVR_CPLL*, *XCVR_QPLL0* (*XCVR_QPLL*, the device tree name, is accepted for it) and *XCVR_QPLL1*, and on a Versal part *XCVR_LCPLL* and *XCVR_RPLL*. `sys_clk_selections_of(transceiver_type)` lists those of a transceiver; if it has none of the PLLs you name, building the model raises an error with the ones it has. One name is the same pin as the matching **force_** flag; a list of names lets the solver choose among them. Not set by default
 - **disable_qpll1**: Never use QPLL1. ADI HDL designs wire only QPLL0 on several boards (UltraScale/UltraScale+ only)
 - **qpll_clkout_rate**: Output rate of the QPLLs (the *QPLL0CLKOUT_RATE* / *QPLL1CLKOUT_RATE* attribute): *2* for HALF, where lane rate = VCO / D, or *1* for FULL, where lane rate = 2 × VCO / D. GTH transceivers have HALF only, and ADI HDL designs are built with HALF. GTY transceivers have both. Unless this is set, a GTY solve uses HALF wherever HALF can make the lane rate and FULL, with `d` = 1, only where it cannot (lane rates above the VCO range); FULL with a larger `d` is the same VCO as HALF with `d` / 2 and is reported as that, as the Linux driver does. Set to *1*, any `d` can be used at FULL. Not set by default; the rate in use is reported as `clkout_rate` (UltraScale/UltraScale+ only)
 - **`xcvr_pll_dividers`**: Reference and feedback dividers of the transceiver PLL, per link. See [Dividers of the Transceiver PLL](#xcvr-pll-dividers)
 - **`xcvr_pll_fractional_n`**: Let the feedback divider of an LCPLL have a fraction where no whole divider makes the lane rate (Versal only). See [Fractional Feedback Divider](#xcvr-pll-fractional-n)
 - **`shared_quads`**: Groups of links whose lanes are in one transceiver quad. See [Links in One Quad](#shared-quads)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
-- **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
+- **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz). As with every **force_** flag, a PLL that the transceiver doesn't have is an error
 - **device_clock_source**: Control the source of the **device clock**, for every link or per link. See [Device Clock Source](#device-clock-source). This would be:
     - *external*: Get clock from external clock chip
     - *link_clock*: Use **link clock** which is derived from the **PHY** layer
@@ -138,7 +138,7 @@ sys.solve()
 
 The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names. How strictly the keys are checked depends on the setting:
 
-- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1**, **qpll_clkout_rate**, **`xcvr_pll_dividers`** and **`xcvr_pll_fractional_n`**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
+- **force_cpll**, **force_qpll**, **force_qpll1**, **force_lcpll**, **force_rpll**, **`sys_clk_select`**, **disable_qpll1**, **qpll_clkout_rate**, **`xcvr_pll_dividers`** and **`xcvr_pll_fractional_n`**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
 - **out_clk_select** needs an entry for every link, and a key that is not a converter object is an error. A converter object that is not a link of the system is ignored.
 - **requires_separate_link_layer_out_clock**: the keys are not checked.
 

@@ -62,9 +62,11 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
     a dict are not pinned, and a key that is not a link of the system is an
     error:
 
-    - ``force_cpll``, ``force_qpll``, ``force_qpll1``: use that PLL.
+    - ``force_cpll``, ``force_qpll``, ``force_qpll1``, and on a Versal part
+      ``force_lcpll``, ``force_rpll``: use that PLL.
     - ``sys_clk_select``: the PLL, or list of PLLs to choose from, by name
-      ("XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1").
+      ("XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1", and on a Versal part
+      "XCVR_LCPLL", "XCVR_RPLL").
     - ``disable_qpll1``: never use QPLL1. ADI HDL designs wire only QPLL0
       on several boards.
 
@@ -227,10 +229,21 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         Returns:
             int: generation of transceiver
         """
-        # Handle special case for GTYP (Versal Gen 5)
-        if self.transceiver_type == "GTYP":
+        return self._generation_of(self.transceiver_type)
+
+    @staticmethod
+    def _generation_of(transceiver_type: str) -> int:
+        """Get the generation of a transceiver type.
+
+        Args:
+            transceiver_type (str): Such as "GTHE4".
+
+        Returns:
+            int: The digit at its end, 5 for the GTYP of a Versal part.
+        """
+        if transceiver_type == "GTYP":
             return 5
-        return int(self.transceiver_type[-1])
+        return int(transceiver_type[-1])
 
     def trx_variant(self) -> str:
         """Get transceiver variant (GTX, GTH, GTY, ...).
@@ -264,24 +277,51 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "XCVR_CPLL",
         "XCVR_QPLL0",
         "XCVR_QPLL1",
+        "XCVR_LCPLL",
+        "XCVR_RPLL",
     ]
-    """Names of the transceiver PLLs that sys_clk_select accepts."""
+    """Names of the transceiver PLLs that sys_clk_select accepts. A
+    transceiver has some of them, see sys_clk_selections_of."""
 
     _sys_clk_select_aliases = {"XCVR_QPLL": "XCVR_QPLL0"}
     """Other spellings sys_clk_select accepts. XCVR_QPLL is the device tree
     (adxcvr) name of QPLL0."""
 
-    _sys_clk_select_versal = ("XCVR_RPLL", "XCVR_LCPLL")
-    """Names a solve reports for the PLLs of a Versal transceiver.
-    sys_clk_select does not take them yet."""
-
     _sys_clk_select_plls = {
         "XCVR_CPLL": "cpll",
         "XCVR_QPLL0": "qpll",
         "XCVR_QPLL1": "qpll1",
+        "XCVR_LCPLL": "lcpll",
+        "XCVR_RPLL": "rpll",
     }
     """Transceiver PLL behind each sys_clk_select name, spelled as in the
     force_<pll> flags and in the reported PLL type."""
+
+    _plls_of_a_generation = {
+        2: ("cpll", "qpll"),
+        3: ("cpll", "qpll", "qpll1"),
+        4: ("cpll", "qpll", "qpll1"),
+        5: ("lcpll", "rpll"),
+    }
+    """PLLs of a transceiver by its generation, see trx_gen."""
+
+    @classmethod
+    def sys_clk_selections_of(cls, transceiver_type: str) -> List[str]:
+        """List the PLLs of a transceiver, as sys_clk_select names them.
+
+        Args:
+            transceiver_type (str): Such as "GTHE4", or ``transceiver_type``
+                of a configured FPGA.
+
+        Returns:
+            List[str]: Names, in the order of ``sys_clk_selections``.
+        """
+        plls = cls._plls_of_a_generation[cls._generation_of(transceiver_type)]
+        return [
+            name
+            for name, pll in cls._sys_clk_select_plls.items()
+            if pll in plls
+        ]
 
     _sys_clk_select = None
 
@@ -314,6 +354,14 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
     force_cpll = False
     """ Force use of CPLL for transceiver source """
+
+    force_lcpll = False
+    """ Force use of LCPLL for transceiver source (GTYE5,GTYP). A flag for a
+        PLL that the transceiver does not have is an error when the model is
+        built """
+
+    force_rpll = False
+    """ Force use of RPLL for transceiver source (GTYE5,GTYP) """
 
     disable_qpll1 = False
     """ Keep QPLL1 out of the PLLs the solver may choose (GTHE3,GTHE4,GTYE4).
@@ -350,6 +398,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "force_cpll": False,
         "force_qpll": False,
         "force_qpll1": False,
+        "force_lcpll": False,
+        "force_rpll": False,
         "disable_qpll1": False,
         "sys_clk_select": None,
         "qpll_clkout_rate": None,
@@ -416,6 +466,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "force_cpll",
         "force_qpll",
         "force_qpll1",
+        "force_lcpll",
+        "force_rpll",
         "disable_qpll1",
         "sys_clk_select",
         "qpll_clkout_rate",
@@ -1110,13 +1162,15 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
     ) -> Union[None, str, List[str], Dict[conv, Union[None, str, List[str]]]]:
         """Get the transceiver PLL selection for the SERDES clock.
 
-        Valid options are: "XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1".
+        Valid options are: "XCVR_CPLL", "XCVR_QPLL0" and "XCVR_QPLL1", and
+        "XCVR_LCPLL" and "XCVR_RPLL" for a Versal part.
+        :meth:`sys_clk_selections_of` lists those of a transceiver type.
         "XCVR_QPLL", the device tree name of QPLL0, is accepted as well and
         reads back as "XCVR_QPLL0".
 
         - None (default): the solver chooses among the transceiver's PLLs.
-        - One name: every link uses that PLL. This is the same pin as
-          force_cpll, force_qpll or force_qpll1.
+        - One name: every link uses that PLL. This is the same pin as the
+          flag that forces the PLL, such as force_cpll or force_lcpll.
         - A list of names: the solver chooses among them. Names of PLLs
           the transceiver does not have are skipped.
         - A dict {converter: name or list}: per link, keyed by the
@@ -1126,12 +1180,6 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         contradicts a force flag or disable_qpll1, is an error when the
         model is built. The PLL each link ends up on is reported as
         ``sys_clk_select`` in the solved FPGA configuration.
-
-        Versal transceivers have an RPLL and an LCPLL, reported as
-        "XCVR_RPLL" and "XCVR_LCPLL". These cannot be selected through
-        this setting yet: both names are refused, and any selection is an
-        error when the model of a Versal part is built. Leave it at None
-        there.
 
         Returns:
             None, str, list(str), dict: PLL selection, in the form it was
@@ -1148,9 +1196,9 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
     ) -> None:
         """Set the transceiver PLL selection for the SERDES clock.
 
-        Valid options are: "XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1", with
-        "XCVR_QPLL" accepted for "XCVR_QPLL0". See the getter for the forms
-        the value can take.
+        Valid options are: "XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1",
+        "XCVR_LCPLL" and "XCVR_RPLL", with "XCVR_QPLL" accepted for
+        "XCVR_QPLL0". See the getter for the forms the value can take.
 
         Args:
             value (None, str, List[str], dict): PLL selection.
@@ -1189,16 +1237,6 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             name = item
             if isinstance(item, str):
                 name = self._sys_clk_select_aliases.get(item, item)
-            if name in self._sys_clk_select_versal:
-                raise ValueError(
-                    f"Invalid sys_clk_select {item!r}: this is how a solve "
-                    + "reports the PLL of a Versal transceiver, but Versal "
-                    + "PLLs cannot be selected through sys_clk_select yet. "
-                    + "Leave it at None and the solver chooses between "
-                    + "the RPLL and the LCPLL. Options elsewhere are "
-                    + f"{self.sys_clk_selections} "
-                    + f"(also {list(self._sys_clk_select_aliases)})"
-                )
             if not isinstance(name, str) or name not in self.sys_clk_selections:
                 raise ValueError(
                     f"Invalid sys_clk_select {item!r}, options are "
@@ -1762,23 +1800,22 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
     ) -> Tuple[Dict[str, Any], List[str]]:
         """Work out which transceiver PLLs the link of a converter may use.
 
-        Combines force_cpll, force_qpll, force_qpll1, sys_clk_select,
-        disable_qpll1 and xcvr_pll_dividers for the transceiver model of
-        the converter. With none of them set nothing is forced and nothing
-        is excluded.
+        Combines the force_ flags, sys_clk_select, disable_qpll1 and
+        xcvr_pll_dividers for the transceiver model of the converter. With
+        none of them set nothing is forced and nothing is excluded.
 
         Args:
             converter (conv): Converter object connected to FPGA
 
         Returns:
-            Tuple: Force flag per PLL ("cpll", "qpll", "qpll1") for the
-                transceiver model, and the PLLs of the transceiver that the
-                solver must not use.
+            Tuple: Force flag per PLL ("cpll", "qpll", ...) of the
+                transceiver, and the PLLs of it that the solver must not
+                use.
 
         Raises:
             ValueError: The settings contradict each other, select only
-                PLLs the transceiver does not have, or give dividers that
-                none of the PLLs left can have.
+                PLLs the transceiver does not have, force one it does not
+                have, or give dividers that none of the PLLs left can have.
         """
         names = {pll: name for name, pll in self._sys_clk_select_plls.items()}
         transceiver = self._transceiver_models[converter.name]
@@ -1788,6 +1825,15 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             pll: self._get_for_converter("force_" + pll, converter)
             for pll in names
         }
+        for pll in names:
+            if force.get(pll) and pll not in available:
+                raise ValueError(
+                    f"force_{pll} for {converter.name} cannot be applied: "
+                    + f"{self.transceiver_type} has no {pll.upper()}. It has "
+                    + f"{[names[found] for found in available]}, with a "
+                    + "force_ flag each: "
+                    + ", ".join(f"force_{found}" for found in available)
+                )
 
         allowed = list(available)
         select = self._get_for_converter("sys_clk_select", converter)
@@ -1795,17 +1841,6 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             if isinstance(select, str):
                 select = [select]
             allowed = [pll for pll in available if names[pll] in select]
-            if not available and self.fpga_generation() == "Versal":
-                # None of the PLLs the setting can name: an RPLL and an
-                # LCPLL instead
-                raise ValueError(
-                    f"sys_clk_select {select} for {converter.name} cannot "
-                    + f"be applied on {self.transceiver_type}: a Versal "
-                    + "transceiver has an RPLL and an LCPLL, and Versal "
-                    + "PLLs cannot be selected through sys_clk_select yet. "
-                    + "Leave it at None and the solver chooses between "
-                    + "the two"
-                )
             if not allowed:
                 raise ValueError(
                     f"sys_clk_select {select} for {converter.name} is not "
@@ -1838,15 +1873,13 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             force[allowed[0]] = True
             excluded = []
 
-        # The PLLs of a Versal transceiver have no name in the settings above
-        left = [pll.lower() for pll in transceiver.plls]
-        forced = [pll for pll in left if force.get(pll)]
-        left = forced or [pll for pll in left if pll not in excluded]
+        forced = [pll for pll in available if force[pll]]
+        left = forced or [pll for pll in available if pll not in excluded]
         refused = self._get_plls_without_dividers(converter, left)
         self._link_plls[converter.name] = [
             pll for pll in left if pll not in refused
         ]
-        return force, excluded + refused
+        return {pll: force[pll] for pll in available}, excluded + refused
 
     @property
     def _ref_clock_max(self) -> int:
@@ -2645,12 +2678,12 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         # Handle force PLLs for nested devices and multiple converters
         force, excluded_plls = self._get_pll_pins(converter)
 
-        self._transceiver_models[converter.name].force_cpll = force["cpll"]
-        self._transceiver_models[converter.name].force_qpll = force["qpll"]
-        if hasattr(self._transceiver_models[converter.name], "force_qpll1"):
-            self._transceiver_models[converter.name].force_qpll1 = force[
-                "qpll1"
-            ]
+        for pll, forced in force.items():
+            setattr(
+                self._transceiver_models[converter.name],
+                f"force_{pll}",
+                forced,
+            )
 
         self._transceiver_models[converter.name].shares_a_quad = bool(
             self._quad_mates(converter)

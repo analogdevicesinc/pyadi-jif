@@ -40,12 +40,9 @@ def check_the_apollo_entries_stay_blocked():
         # Nothing is excused: what is missing is a blocker
         assert not preset.reference.waived
         assert not preset.reference.not_modelled
-        for text in (
-            "high density",
-            "XCVR_LCPLL",
-        ):
-            assert any(text in item for item in preset.blockers), text
-        assert not any("instances" in item for item in preset.blockers)
+        assert any("high density" in item for item in preset.blockers)
+        for text in ("instances", "sys_clk_select"):
+            assert not any(text in item for item in preset.blockers), text
 
 
 def check_the_apollo_clock_tree():

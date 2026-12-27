@@ -235,10 +235,7 @@ def _solved_sys_clk_select(at: AppTest) -> list:
 def test_systemconfigurator_default_pll_sources_restrict_nothing(
     kit: str,
 ) -> None:
-    """Every source selected (the default) must not fail a board.
-
-    Versal has none of the three PLLs the page offers.
-    """
+    """Every source selected (the default) must not fail a board."""
     at = _feasible_page(kit)
 
     assert not at.exception, [str(e.value) for e in at.exception]
@@ -256,6 +253,62 @@ def test_systemconfigurator_pll_source_pick_reaches_the_solver(
 
     assert not at.exception, [str(e.value) for e in at.exception]
     assert _solved_sys_clk_select(at) == [source]
+
+
+def _pll_widgets(at: AppTest) -> tuple:
+    (sources,) = (
+        ms.options
+        for ms in at.multiselect
+        if ms.key == "system_fpga_sys_clk_multiselect"
+    )
+    (forced,) = (
+        sb.options for sb in at.selectbox if sb.key == "system_fpga_pll_select"
+    )
+    return sources, forced
+
+
+def test_systemconfigurator_offers_the_plls_of_the_board() -> None:
+    at = _feasible_page("zcu102")
+    assert _pll_widgets(at) == (
+        ["XCVR_CPLL", "XCVR_QPLL0", "XCVR_QPLL1"],
+        ["Auto", "Force QPLL", "Force QPLL1", "Force CPLL"],
+    )
+
+    # A choice the next board does not have does not follow to it
+    _pick_sys_clk_sources(at, ["XCVR_QPLL0"])
+    _set_selectbox(at, "system_fpga_pll_select", "Force QPLL")
+    _set_selectbox(at, "fpga_dev_kit_select", "vck190")
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert _pll_widgets(at) == (
+        ["XCVR_LCPLL", "XCVR_RPLL"],
+        ["Auto", "Force LCPLL", "Force RPLL"],
+    )
+    assert not [e.value for e in at.error if "sys_clk_select" in e.value]
+    assert not [e.value for e in at.error if "force_" in e.value]
+
+
+@pytest.mark.parametrize("source", ["XCVR_LCPLL", "XCVR_RPLL"])
+def test_systemconfigurator_versal_pll_pick_reaches_the_solver(
+    source: str,
+) -> None:
+    skip_solver("CPLEX")
+    at = _feasible_page("vck190")
+
+    _pick_sys_clk_sources(at, [source])
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert _solved_sys_clk_select(at) == [source]
+
+
+def test_systemconfigurator_force_pll_reaches_the_solver() -> None:
+    skip_solver("CPLEX")
+    at = _feasible_page("vck190")
+
+    _set_selectbox(at, "system_fpga_pll_select", "Force RPLL")
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert _solved_sys_clk_select(at) == ["XCVR_RPLL"]
 
 
 def test_systemconfigurator_no_pll_source_picked_restricts_nothing() -> None:
