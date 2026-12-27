@@ -208,6 +208,16 @@ def test_the_lane_rate_range():
             part("7", rate / 40, 1).validate_config()
 
 
+@pytest.mark.parametrize("name", ["ad9154", "ad9172", "ad9695"])
+def test_a_new_part_has_parameters_that_it_can_have(name):
+    device = getattr(adijif, name)()
+    for key in ("M", "L", "F", "S", "K", "N", "Np", "CS"):
+        value = getattr(device, key)
+        assert value in getattr(device, f"{key}_available"), key
+    # The bits of a sample and its control bits are within N'
+    assert device.N + device.CS <= device.Np
+
+
 def test_the_clocks_have_its_name():
     assert adijif.ad9154().get_required_clock_names() == [
         "ad9154_ref_clk",
@@ -341,3 +351,4 @@ def test_the_export_names_the_part():
     contract = adijif.JifDtContract.from_system_solution(system, system.solve())
     (link,) = contract.to_dict()["jesd_links"]
     assert "AD9154" in str(link)
+    assert link["parameters"]["N"] == 16

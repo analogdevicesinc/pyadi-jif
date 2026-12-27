@@ -33,6 +33,7 @@ class ad9154(ad9144):
     # and N' "must be set to 16", and there are no control bits
     M_available = [1, 2, 4]
     N_available = [16]
+    _N = 16
     Np_available = [16]
     F_available = [1, 2, 4]
     CS_available = [0]
