@@ -109,8 +109,8 @@ class ClocksBundle(dict):
     with :meth:`constrain`. A constraint lasts as long as the solver model,
     so a model reset drops it; one added with ``persistent=True`` belongs to
     the system and is added again when the model is rebuilt. When the
-    system rebuilds the model because an FPGA setting changed, every
-    constraint is added again, persistent or not.
+    system rebuilds the model because an FPGA or clock chip setting
+    changed, every constraint is added again, persistent or not.
 
     A bundle belongs to the model it was made for. Once the system has
     discarded that model, :meth:`constrain` on the old bundle raises:
@@ -238,7 +238,8 @@ class ClocksBundle(dict):
             raise RuntimeError(
                 "This ClocksBundle belongs to a solver model the system "
                 "has discarded: the model was reset, a PLL was added, or "
-                "a converter or FPGA setting changed since initialize() "
+                "a converter, FPGA or clock chip setting changed since "
+                "initialize() "
                 "returned the bundle. Constraints cannot be changed "
                 "through it. Call initialize() on the system for the "
                 "bundle of the current model, or pass a constrain "

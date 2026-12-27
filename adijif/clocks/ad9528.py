@@ -52,6 +52,27 @@ class ad9528(ad9528_bf):
     use_vcxo_double = False
     vcxo = 125e6
 
+    _model_settings = (
+        "m1",
+        "d",
+        "k",
+        "n2",
+        "r1",
+        "a",
+        "b",
+        "vco_min",
+        "vco_max",
+        "pfd_max",
+        "use_vcxo_double",
+        "sysref_external",
+        "_sysref",
+    )
+    """Every setting that is read while the solver model is built. A system
+    rebuilds its model when one of them changes between two solves. ``vcxo``
+    is none: a system hands its own reference to the build."""
+
+    _selection_settings = ("m1", "d", "k", "n2", "r1", "a", "b")
+
     # sysref parameters
     sysref_external = False
     _sysref = None

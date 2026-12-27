@@ -7,6 +7,43 @@ from adijif.optimization import Objective
 from adijif.solvers import GEKKO, CpoModel
 
 
+def _freeze_setting(value: Any, selection: bool = False) -> Any:
+    """Copy a setting into a value that can be compared later.
+
+    Lists and dicts are copied, so a later change in place is seen. A dict
+    becomes a set of its entries: neither the order they were added in nor
+    the address of a key has a part in it, so the copy of a frozen dict
+    still equals what the copied setting freezes to. A converter object
+    used as key is compared by identity: another object of the same part
+    is another link.
+
+    Args:
+        value (Any): Value of a setting: a scalar, a list or tuple, or a
+            dict keyed by converter objects.
+        selection (bool): The setting is a selection: one item, or a list
+            of items of which the order says nothing. One item is then
+            frozen as a list of one, and a list in sorted order. A
+            repeated item still counts; None stays None.
+
+    Returns:
+        Any: The scalar itself, nested tuples for a list or tuple, a
+        frozenset of (key, value) pairs for a dict.
+    """
+    if isinstance(value, dict):
+        return frozenset(
+            (key, _freeze_setting(item, selection))
+            for key, item in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        items = tuple(_freeze_setting(item) for item in value)
+        if selection:
+            items = tuple(sorted(items, key=repr))
+        return items
+    if selection and value is not None:
+        return (value,)
+    return value
+
+
 class core:
     """Common class for all JIF components.
 

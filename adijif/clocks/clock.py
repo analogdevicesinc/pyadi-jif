@@ -2,15 +2,15 @@
 
 import copy
 from abc import ABCMeta, abstractmethod
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Tuple, Union
 
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
-from adijif.common import core
+from adijif.common import _freeze_setting, core
 from adijif.draw import Layout, Node
 from adijif.gekko_trans import gekko_translation
 from adijif.optimization import apply_objectives
-from adijif.solvers import CpoExpr
+from adijif.solvers import CpoExpr, GK_Intermediate
 
 
 class clock(core, gekko_translation, metaclass=ABCMeta):
@@ -41,6 +41,14 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
     if you want to constrain the search space.
     """
 
+    _model_settings: Tuple[str, ...] = ()
+    """Names of the attributes that are read while the solver model is
+    built. Clock classes list theirs; see :meth:`_configuration_signature`."""
+
+    _selection_settings: Tuple[str, ...] = ()
+    """The ones of :attr:`_model_settings` that take one value or a list of
+    values to choose from, in any order."""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize solver state and isolate mutable clock selections."""
         super().__init__(*args, **kwargs)
@@ -62,6 +70,63 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             if isinstance(value, (list, dict, set))
             else value
         )
+
+    def _configuration_signature(self) -> tuple:
+        """Snapshot of the settings the solver model is built from.
+
+        The system compares it on every solve and rebuilds the model when
+        it differs from the one of the solve before, so that a setting
+        changed between two solves is applied and checked.
+
+        Returns:
+            tuple: Name and value of every attribute in ``_model_settings``
+            (``sysref`` for ``_sysref``), which is empty for a clock class that lists none.
+        """
+        return tuple(
+            (
+                name.lstrip("_"),
+                _freeze_setting(
+                    getattr(self, name), name in self._selection_settings
+                ),
+            )
+            for name in self._model_settings
+        )
+
+    def request_sysref_constraint(
+        self, clk_name: str
+    ) -> Union[int, float, CpoExpr, GK_Intermediate]:
+        """Get the abstract SYSREF of a converter.
+
+        A system asks for the SYSREF of every converter link here and for
+        every other clock with ``request_clock_constraint``. By default the
+        two are the same and SYSREF comes from a channel divider. A chip
+        that makes SYSREF in another way overrides this.
+
+        Args:
+            clk_name (str): Name of the SYSREF, a key of ``output_clocks``
+                in the solution.
+
+        Returns:
+            (int or float or CpoExpr or GK_Intermediate): Abstract
+                or concrete clock reference
+        """
+        return self.request_clock_constraint(clk_name)
+
+    def _require_sysref(
+        self,
+        output: Union[int, float, CpoExpr, GK_Intermediate],
+        required: Union[int, float, CpoExpr, GK_Intermediate],
+    ) -> None:
+        """Tie a SYSREF of this chip to the one a converter link needs.
+
+        Args:
+            output (int, float, CpoExpr, GK_Intermediate): SYSREF as
+                :meth:`request_sysref_constraint` returned it.
+            required (int, float, CpoExpr, GK_Intermediate): SYSREF the
+                converter model asks for, a fraction of its multiframe
+                clock.
+        """
+        self._add_equation([output == required])
 
     def _parse_reference(
         self, vcxo: Union[int, float, CpoExpr]

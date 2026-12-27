@@ -195,7 +195,7 @@ class SystemPLL:
                 if not found:
                     # Use clock chip for SYSREF
                     config[f"{name}_sysref"] = (
-                        self.clock.request_clock_constraint(f"{name}_sysref")
+                        self.clock.request_sysref_constraint(f"{name}_sysref")
                     )
                     clock_names.append(f"{name}_sysref")
         else:
@@ -205,7 +205,7 @@ class SystemPLL:
             if not found:
                 # Use clock chip for SYSREF
                 config[f"{conv.name}_sysref"] = (
-                    self.clock.request_clock_constraint(f"{conv.name}_sysref")
+                    self.clock.request_sysref_constraint(f"{conv.name}_sysref")
                 )
                 clock_names.append(f"{conv.name}_sysref")
         return config, clock_names
@@ -239,8 +239,8 @@ class SystemPLL:
                     name, clks, config, sys_refs
                 )
                 if not found:
-                    self.clock._add_equation(
-                        config[f"{name}_sysref"] == clks[i + 1]
+                    self.clock._require_sysref(
+                        config[f"{name}_sysref"], clks[i + 1]
                     )
                     sys_refs.append(config[f"{name}_sysref"])
         else:
@@ -248,8 +248,8 @@ class SystemPLL:
                 device.name, clks, config, sys_refs
             )
             if not found:
-                self.clock._add_equation(
-                    config[f"{device.name}_sysref"] == clks[1]
+                self.clock._require_sysref(
+                    config[f"{device.name}_sysref"], clks[1]
                 )
                 sys_refs.append(config[f"{device.name}_sysref"])
 

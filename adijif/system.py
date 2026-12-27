@@ -713,15 +713,16 @@ class system(SystemPLL, system_draw):
     def _invalidate_changed_configuration(self) -> None:
         """Rebuild the model when a setting it was built from has changed.
 
-        Covers converters that track editable profile state, and the FPGA
-        settings: they are read while the model is built, so one changed
-        after a solve would otherwise be ignored without notice. An
-        unchanged system keeps its model, and with it the constraints that
-        live with the model.
+        Covers converters that track editable profile state, the FPGA
+        settings, and the settings of a clock chip that lists them: they
+        are read while the model is built, so one changed after a solve
+        would otherwise be ignored without notice. An unchanged system
+        keeps its model, and with it the constraints that live with the
+        model.
 
-        A changed FPGA setting leaves the clocks and their rates as they
-        were, so the clock constraints move to the new model: the caller
-        did not ask for a reset. A changed converter profile drops the
+        A changed FPGA or clock chip setting leaves the clocks the system
+        has as they were, so the clock constraints move to the new model:
+        the caller did not ask for a reset. A changed converter profile drops the
         ones that are not persistent, as it always did; it can change the
         rates and the links the constraints were written for.
         """
@@ -736,27 +737,58 @@ class system(SystemPLL, system_draw):
             else None
             for conv in converters
         )
-        fpga_signature = self._fpga_configuration_signature()
-        built_with = getattr(self, "_fpga_signature", fpga_signature)
+        settings = self._settings_signatures()
+        built_with = getattr(self, "_settings_signature", settings)
         if self._initialized:
             if signature != getattr(self, "_converter_signature", signature):
                 self._model_reset(reason="a converter profile changed")
-            elif fpga_signature != built_with:
-                changed = self._changed_fpga_settings(
-                    built_with, fpga_signature
-                )
+            elif settings != built_with:
                 self._model_reset(
-                    reason="FPGA setting changed: " + ", ".join(changed),
+                    reason=self._describe_changes(built_with, settings),
                     keep_clock_constraints=True,
                 )
         self._converter_signature = signature
-        self._fpga_signature = fpga_signature
+        self._settings_signature = settings
+
+    def _settings_signatures(self) -> Dict[str, Optional[tuple]]:
+        """Snapshot of the FPGA and the clock chip settings.
+
+        Returns:
+            Dict[str, Optional[tuple]]: Signature by the kind of component,
+            as :meth:`_describe_changes` names it.
+        """
+        clock = getattr(self.clock, "_configuration_signature", None)
+        return {
+            "FPGA": self._fpga_configuration_signature(),
+            "Clock chip": clock() if clock is not None else None,
+        }
+
+    def _describe_changes(
+        self,
+        before: Dict[str, Optional[tuple]],
+        after: Dict[str, Optional[tuple]],
+    ) -> str:
+        """Say which settings differ between two snapshots.
+
+        Args:
+            before: Snapshot the model was built with.
+            after: Snapshot of the settings as they are now.
+
+        Returns:
+            str: ``FPGA setting changed: force_qpll``, for example.
+        """
+        return "; ".join(
+            f"{kind} setting changed: "
+            + ", ".join(self._changed_settings(before.get(kind), after[kind]))
+            for kind in after
+            if before.get(kind) != after[kind]
+        )
 
     @staticmethod
-    def _changed_fpga_settings(
+    def _changed_settings(
         before: Optional[tuple], after: Optional[tuple]
     ) -> List[str]:
-        """Name the FPGA settings that differ between two signatures.
+        """Name the settings that differ between two signatures.
 
         Args:
             before: Signature the model was built with.
@@ -825,7 +857,7 @@ class system(SystemPLL, system_draw):
         system is then as it was before the call: correct the setting and
         solve again on the same object. The clock constraints the wiring
         started with stay: the persistent ones, and after a changed FPGA
-        setting the others as well.
+        or clock chip setting the others as well.
 
         Args:
             out_clock_constraints: Dict of exact target rates of generated
@@ -1094,26 +1126,33 @@ class system(SystemPLL, system_draw):
         clocks._restore()
         return clocks
 
-    def _check_fpga_settings_of_the_model(self) -> None:
-        """Refuse to solve a model that was built from other FPGA settings.
+    def _check_settings_of_the_model(self) -> None:
+        """Refuse to solve a model that was built from other settings.
 
         The model is not built again here: between :meth:`initialize` and
         :meth:`do_solve` the caller adds to it, and a rebuild would lose
         that.
 
         Raises:
-            RuntimeError: A setting of ``self.fpga`` that the model build
-                reads was changed since :meth:`initialize` built the model.
+            RuntimeError: A setting of ``self.fpga`` or ``self.clock``
+                that the model build reads was changed since
+                :meth:`initialize` built the model.
         """
-        built_with = getattr(self, "_fpga_signature", None)
+        built_with = getattr(self, "_settings_signature", None)
         if not self._initialized or built_with is None:
             return
-        now = self._fpga_configuration_signature()
+        now = self._settings_signatures()
         if now == built_with:
             return
-        changed = self._changed_fpga_settings(built_with, now)
+        kinds = [kind for kind in now if now[kind] != built_with.get(kind)]
+        changed = [
+            name
+            for kind in kinds
+            for name in self._changed_settings(built_with.get(kind), now[kind])
+        ]
         raise RuntimeError(
-            "FPGA setting changed after initialize() built the solver "
+            f"{' and '.join(kinds)} setting changed after initialize() "
+            "built the solver "
             f"model: {', '.join(changed)}. do_solve() solves that model as "
             "it is, so the change would not be in the result. Call "
             "initialize() again and then do_solve(), or call solve(): "
@@ -1126,21 +1165,22 @@ class system(SystemPLL, system_draw):
         """Solve actual solver on model which has been fully configured.
 
         The model is solved as :meth:`initialize` built it. An FPGA
-        setting changed since then is not in it, so this raises instead of
-        returning a result without the change.
+        setting changed since then is not in it, nor is a setting of a
+        clock chip that lists what its model reads, so this raises instead
+        of returning a result without the change.
 
         Returns:
             Dict: Dictionary containing all clocking configuration for all components
 
         Raises:
             Exception: Solver invalid
-            RuntimeError: A setting of ``self.fpga`` was changed after
-                :meth:`initialize` built the model. Call
+            RuntimeError: A setting of ``self.fpga`` or ``self.clock`` was
+                changed after :meth:`initialize` built the model. Call
                 :meth:`initialize` or :meth:`solve` again.
             SolutionVerificationError: The returned solution breaks a clock
                 rule; raised by :meth:`verify_solution`.
         """
-        self._check_fpga_settings_of_the_model()
+        self._check_settings_of_the_model()
 
         # Call solvers
         if self.solver == "gekko":

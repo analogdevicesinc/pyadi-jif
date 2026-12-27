@@ -119,7 +119,8 @@ add an expression to `sys.model` using the solver's native API.
   `sys.solve({...})`. A system that is solved again with nothing changed
   keeps its model and the constraints in it.
 - **A changed FPGA setting keeps it.** When a setting of `sys.fpga` changes
-  (a development kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin) the next
+  (a development kit, `ref_clock_constraint`, `out_clk_select`, a PLL pin),
+  or one of `sys.clock` when the clock chip is an AD9528, the next
   `sys.solve()` or `sys.initialize()` also builds the model again, but that
   is no reset you asked for: every clock constraint is added to the new
   model, also when an error in the new setting has to be corrected first.
@@ -134,7 +135,7 @@ add an expression to `sys.model` using the solver's native API.
 - **An objective goes with its model as well.** An objective that
   `sys.add_objective(...)` takes after `sys.initialize()` (Steps 4 and 5) is
   made of variables of that model, so every rebuild drops it, the one
-  after a changed FPGA setting included: call `sys.initialize()` and
+  after a changed FPGA or clock chip setting included: call `sys.initialize()` and
   `sys.add_objective(...)` again. A rebuild you did not ask for names each
   dropped objective in a `UserWarning`; `sys._model_reset()` drops them
   without one. An objective added before the first `sys.initialize()` or

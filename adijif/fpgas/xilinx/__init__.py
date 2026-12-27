@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from docplex.cp.modeler import if_then
 
+from ...common import _freeze_setting
 from ...converters.converter import converter as conv
 from ...solvers import (
     CpoIntVar,
@@ -13,7 +14,6 @@ from ...solvers import (
     GKVariable,
 )
 from ..carriers import get_carrier, list_carriers
-from ..fpga import _freeze_setting
 from .bf import CPLLConfigurationError, xilinx_bf
 from .sevenseries import SevenSeries as SSTransceiver
 from .ultrascaleplus import UltraScalePlus as USPTransceiver
