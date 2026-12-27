@@ -516,7 +516,7 @@ def _reference(
             sync("SYSREF_OUT_FMC", 9, ()),
         ),
         # The clocks of side B: the project ties them off unless the two
-        # sides differ. The model has no SYSREF of the FPGA of its own.
+        # sides differ. The preset leaves fpga.request_sysref off.
         board_only=(
             "CORE_CLK_RX_B",
             "CORE_CLK_TX_B",

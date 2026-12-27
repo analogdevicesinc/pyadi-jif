@@ -1051,13 +1051,16 @@ class system(SystemPLL, system_draw):
     def _check_sysref_plls(self) -> None:
         """Refuse a SYSREF PLL that has no clock to make.
 
-        Only the links that take SYSREF ask such a PLL for a clock, and
-        its output divider is in no equation without one.
+        Only the links that take SYSREF, and an FPGA that gets one, ask
+        such a PLL for a clock, and its output divider is in no equation
+        without one.
 
         Raises:
             ValueError: No link a SYSREF PLL is attached to takes SYSREF.
         """
         for pll in self._plls_sysref:
+            if pll._feeds_fpga and self._fpga_gets_sysref:
+                continue
             attached = [
                 (name, link)
                 for name, link in self._named_links()
@@ -1227,6 +1230,7 @@ class system(SystemPLL, system_draw):
             self._check_converter_names()
             self._scope_variable_names()
             self._check_sysref_of_the_fpga()
+            self._check_sysref_for_the_fpga()
             self._check_sysref_plls()
             self._prepare_sysref()
 
@@ -1240,6 +1244,7 @@ class system(SystemPLL, system_draw):
 
             # Initialize loop variables for clock constraints
             self.fpga.configs = []  # reset
+            sysref_requests = {}
             sys_refs = []  # DEBUG ONLY
             sys_ref_names = []  # DEBUG ONLY
 
@@ -1334,6 +1339,14 @@ class system(SystemPLL, system_draw):
                     conv, clks, config, sys_refs
                 )
 
+                sysref_requests.update(
+                    (name, sysref)
+                    for (name, link), sysref in zip(  # noqa: B905
+                        self._links_of(conv), clks[1:]
+                    )
+                    if link._takes_sysref
+                )
+
                 # Ask the clock chip for the reference of every link, and
                 # for the device clock of those that can take it from there
                 config, clock_names = self._get_ref_clock_fpga(
@@ -1347,6 +1360,9 @@ class system(SystemPLL, system_draw):
                         config[name + "_fpga_ref_clk"],
                         config.get(name + "_fpga_device_clk"),
                     )
+
+            if self._fpga_gets_sysref:
+                config = self._get_sysref_clock_fpga(config, sysref_requests)
 
             # self.clock._clk_names = clock_names
             # FIXME: THIS IS TEMP HACK TO TEST

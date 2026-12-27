@@ -96,6 +96,10 @@ hertz, and non-JSON solver objects fail before a device tree can be changed.
 For a SYSREF from the generator of an AD9528, the error names `clock.sysref` and
 `clock.sysref_from`, the two settings that give another rate.
 
+An output with SYSREF for the FPGA ([`fpga.request_sysref`](#request-sysref)) has
+the ID `<converter>.fpga-sysref`, the FPGA as its sink, and the role `other`:
+version 1.0 has no role of its own for it.
+
 ## Current topology support
 
 `system.export_config()` initially supports one non-nested ADC or DAC converter.

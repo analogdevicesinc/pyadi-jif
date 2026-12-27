@@ -291,7 +291,7 @@ def _reference(
             "r2": Val(r2, "runtime", cite=f"{_HMC7044}:1043-1069,1158-1163"),
         },
         outputs=tuple(output for output, _ in found),
-        # The model requests no SYSREF for the FPGA. No node of the tree
+        # The preset leaves fpga.request_sysref off. No node of the tree
         # takes the outputs without a role, and no port of the HDL does
         board_only=tuple(
             out.label

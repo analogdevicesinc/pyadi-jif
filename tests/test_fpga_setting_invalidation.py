@@ -637,6 +637,7 @@ TRACKED_SETTINGS = [
     ("sysref_period", 256),
     ("device_clock_and_ref_clock_relation", "ref_clock_eq_device_clock"),
     ("request_device_clock", True),
+    ("request_sysref", True),
     ("force_single_quad_tile", True),
 ]
 

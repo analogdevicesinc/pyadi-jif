@@ -366,7 +366,7 @@ def _reference(
             "m1_out": Val(_M1_HZ, "runtime", cite=f"{_AD9528}:1069-1073"),
         },
         outputs=tuple(outputs),
-        # The model requests no SYSREF for the FPGA
+        # The preset leaves fpga.request_sysref off
         board_only=("FMC_SYSREF",),
         conflicts=(
             *(

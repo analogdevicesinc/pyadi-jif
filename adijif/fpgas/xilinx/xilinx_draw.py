@@ -553,14 +553,23 @@ class xilinx_draw:
                 sysref = from_node[0]["from"]
                 # lo.remove_node(to_node.name)
 
+        # An output with SYSREF for the FPGA alone, which any part can make
+        fpga_sysref = f"{self.name}_sysref"
+        if system_draw and fpga_sysref in clocks:
+            from_node = lo.get_connection(to=fpga_sysref)
+            assert from_node, "No connection found"
+            sysref = from_node[0]["from"]
+            lo.remove_node(fpga_sysref)
+
         if sysref is not None:
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": sysref,
-                    "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                    "type": "sysref",
-                }
-            )
+            connection = {
+                "from": sysref,
+                "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
+                "type": "sysref",
+            }
+            if system_draw and fpga_sysref in clocks:
+                connection["rate"] = clocks[fpga_sysref]
+            self.ic_diagram_node.add_connection(connection)
 
         # Update with config settings
 

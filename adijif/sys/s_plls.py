@@ -5,6 +5,7 @@ from typing import List, Tuple, Union
 from adijif.clocks.clock import clock as clockc
 from adijif.converters.converter import converter as convc
 from adijif.fpgas.fpga import fpga as fpgac
+from adijif.gekko_trans import RATE_TOLERANCE, _is_known
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
 
@@ -54,7 +55,11 @@ class SystemPLL:
             pll_name (str): Name of PLL class
             clk (Union[clockc, int, float]): Clock chip reference or frequency in hertz
             cnv (convc): Converter to be driven by PLL
-            fpga (fpgac): FPGA to be driven by PLL
+            fpga (fpgac): FPGA to be driven by PLL. With a converter as
+                well, the solution has an output for the FPGA only if
+                ``fpga.request_sysref`` is set. Without one the PLL makes
+                SYSREF for the FPGA alone, at the rate the links have, and
+                the clock chip makes that of the converters
             bsync_reference (Union[clockc, int, float]): Optional clock to be used as BSYNC reference for PLL. If not provided, BSYNC will not be synchronized to any reference.
 
         Raises:
@@ -72,6 +77,8 @@ class SystemPLL:
         self._plls_sysref.append(pll)
         pll._connected_to_output = []
         pll._ref = clk
+        pll._feeds_converter = cnv is not None
+        pll._feeds_fpga = fpga is not None
         if cnv:
             if hasattr(cnv, "_nested") and cnv._nested:
                 # If the converter has nested references (like MxFE)
@@ -177,13 +184,109 @@ class SystemPLL:
     def _prepare_sysref(self) -> None:
         """Tell the clock chip and the links who makes which SYSREF."""
         names = self._links_with_sysref_of_the_clock_chip()
-        self.clock._check_sysref_use(names)
+        of_the_chip = list(names)
+        if self._fpga_gets_sysref and not self._sysref_plls_of_the_fpga():
+            of_the_chip.append(self.fpga.name)
+        self.clock._check_sysref_use(of_the_chip)
         for name, link in self._named_links():
             link._sysref_from_generator = (
                 self.clock._generates_sysref and name in names
             )
             if name in names:
                 self.clock._check_sysref_of(name, link)
+
+    def _sysref_plls_of_the_fpga(self) -> List[pllc]:
+        """List the SYSREF PLLs the FPGA was attached to.
+
+        Returns:
+            List[pllc]: One at most in a system that solves with a SYSREF
+            for the FPGA.
+        """
+        return [pll for pll in self._plls_sysref if pll._feeds_fpga]
+
+    @property
+    def _fpga_gets_sysref(self) -> bool:
+        """Whether the solution has an output with SYSREF for the FPGA.
+
+        ``fpga.request_sysref`` asks for it, and so does a SYSREF PLL that
+        feeds nothing else.
+        """
+        return bool(self.fpga.request_sysref) or any(
+            not pll._feeds_converter for pll in self._sysref_plls_of_the_fpga()
+        )
+
+    def _check_sysref_for_the_fpga(self) -> None:
+        """Refuse a SYSREF for the FPGA that has no source or no rate.
+
+        Raises:
+            ValueError: The FPGA is left out of the solve, two PLLs make
+                SYSREF for it, or no link takes a SYSREF whose rate it
+                could have.
+        """
+        if not self._fpga_gets_sysref:
+            return
+        plls = self._sysref_plls_of_the_fpga()
+        asks = (
+            "fpga.request_sysref asks for"
+            if self.fpga.request_sysref
+            else "The SYSREF PLL "
+            + ", ".join(p.name for p in plls if not p._feeds_converter)
+            + " makes only"
+        )
+        asks += f" a SYSREF for the {self.fpga.name}"
+        if not self.enable_fpga_clocks:
+            raise ValueError(f"{asks}, and enable_fpga_clocks is off")
+        if len(plls) > 1:
+            raise ValueError(
+                f"{asks}, and it is attached to several SYSREF PLLs: "
+                f"{', '.join(pll.name for pll in plls)}. Give the FPGA to one "
+                "add_pll_sysref"
+            )
+        links = self._named_links()
+        if any(link._takes_sysref for _, link in links):
+            return
+        raise ValueError(
+            f"{asks}. It has the rate the SYSREF of the links has, and none "
+            "takes one: sysref_source is "
+            + ", ".join(f"{link.sysref_source!r} for {n}" for n, link in links)
+        )
+
+    def _get_sysref_clock_fpga(self, config: dict, requests: dict) -> dict:
+        """Get the SYSREF of the FPGA, at the rate every link has.
+
+        The rates are held together within :data:`RATE_TOLERANCE`, not with
+        one equality per link: the output is one float expression, and CP
+        Optimizer can break one of two equalities on it.
+
+        Args:
+            config (dict): Clocks of the system by name.
+            requests (dict): SYSREF the converter model asks for, by the
+                name of every link that takes one.
+
+        Returns:
+            dict: ``config`` with ``fpga_sysref``.
+        """
+        output = f"{self.fpga.name}_sysref"
+        plls = self._sysref_plls_of_the_fpga()
+        sysref = (
+            plls[0].request_clock_constraint(output)
+            if plls
+            else self.clock.request_sysref_constraint(output)
+        )
+        config["fpga_sysref"] = sysref
+        self._clock_solution_names["fpga_sysref"] = output
+        for name, required in requests.items():
+            if _is_known(sysref) and _is_known(config[f"{name}_sysref"]):
+                # Two given rates, which say more than a failed solve
+                required = config[f"{name}_sysref"]
+            if self.solver == "gekko" or _is_known(sysref):
+                self.clock._connect_rates(sysref, required, output)
+                continue
+            above = 1 + RATE_TOLERANCE
+            self.clock._add_equation(
+                [sysref <= required * above, required <= sysref * above]
+            )
+        return config
 
     def _get_sysref_clock(
         self, conv: convc, config: dict, clock_names: List[str]

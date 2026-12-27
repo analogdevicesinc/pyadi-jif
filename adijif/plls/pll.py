@@ -98,6 +98,12 @@ class pll(core, gekko_translation, metaclass=ABCMeta):
     _connected_to_output = ""
     _connected_to_input = ""
 
+    _feeds_converter = False
+    """The PLL was added as the SYSREF source of a converter."""
+
+    _feeds_fpga = False
+    """The PLL was added as the SYSREF source of the FPGA."""
+
     def _solve_gekko(self) -> bool:
         """Local solve method for clock model.
 

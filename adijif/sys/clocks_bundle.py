@@ -100,15 +100,17 @@ class ClocksBundle(dict):
     - ``{converter}_fpga_device_clk`` -- clock chip to FPGA device clock,
       unless ``fpga.device_clock_source`` of the link leaves out
       ``"external"``.
+    - ``fpga_sysref`` -- sysref to FPGA, only if ``fpga.request_sysref`` is
+      set or a sysref PLL was added for the FPGA alone.
     - ``{pll}_ref_clk`` -- clock chip to inline / sysref PLL reference.
     - ``{pll}_bsync_reference`` -- clock chip to sysref PLL BSYNC reference.
 
     For nested converters (MxFE / transceivers) the converter name is replaced
     by the nested channel name (e.g. ``adc_sysref``, ``dac_fpga_ref_clk``).
 
-    A solve reports the two FPGA clocks under the names the clock chip uses,
-    ``{fpga}_{converter}_ref_clk`` and ``{fpga}_{converter}_device_clk``
-    (e.g. ``zcu102_adc_ref_clk``). Those names are accepted wherever a clock
+    A solve reports the FPGA clocks under the names the clock chip uses,
+    ``{fpga}_{converter}_ref_clk``, ``{fpga}_{converter}_device_clk``
+    (e.g. ``zcu102_adc_ref_clk``) and ``{fpga}_sysref``. Those names are accepted wherever a clock
     name is; :meth:`solution_name` gives the reported name of a clock.
 
     Every solve checks the returned rates against the constraints added

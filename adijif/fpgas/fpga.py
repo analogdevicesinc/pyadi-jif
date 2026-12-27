@@ -103,6 +103,14 @@ class fpga(core, gekko_translation, metaclass=ABCMeta):
     """Whether the class models SYSREF made in the FPGA, for the links whose
     ``sysref_source`` is ``"fabric"``."""
 
+    request_sysref: bool = False
+    """Ask for an output with SYSREF for the FPGA, ``<fpga name>_sysref``.
+    Its rate is the SYSREF of every link that takes one, so they all get one
+    rate. The SYSREF PLL the FPGA is attached to (``add_pll_sysref``) makes
+    it, or else the clock chip. Off by default: a solution then has the
+    SYSREF of the converters only, also where the board wires one to the
+    FPGA."""
+
     def _takes_device_clock(self, converter: conv) -> bool:
         """Say whether a link can take its device clock from the clock chip.
 

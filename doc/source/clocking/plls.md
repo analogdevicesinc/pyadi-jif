@@ -91,7 +91,8 @@ sys.add_pll_sysref("adf4030", 100e6, sys.converter, sys.fpga)
 The first argument selects the PLL model. The second argument is the PLL input
 reference and may be a numeric frequency, a clock object, or another supported
 clock source expression. The converter and FPGA arguments identify which devices
-receive the SYSREF output.
+receive the SYSREF output. With both, the solution lists the output of the FPGA
+only if [`fpga.request_sysref`](#request-sysref) is set.
 
 ## ADF4030 Settings
 

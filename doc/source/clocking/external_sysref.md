@@ -48,6 +48,24 @@ A link whose [sysref_source](#converters-sysref-source) is `"none"` or
 it, otherwise the solve raises a `ValueError`. The PLL has one output rate.
 It divides the LMFC or LEMC of the first link that takes SYSREF.
 
+### SYSREF output for the FPGA
+
+The diagrams show what a board wires. The solution lists the outputs that the
+system asks for, and by default these are the ones of the converters:
+
+| Call | Setting | SYSREF outputs in the solution |
+| --- | --- | --- |
+| No SYSREF PLL | | Converter, from the clock chip |
+| No SYSREF PLL | `sys.fpga.request_sysref = True` | Converter and FPGA, from the clock chip |
+| `add_pll_sysref(..., sys.converter, sys.fpga)` | | Converter, from the PLL |
+| `add_pll_sysref(..., sys.converter, sys.fpga)` | `sys.fpga.request_sysref = True` | Converter and FPGA, from the PLL |
+| `add_pll_sysref(..., sys.converter)` | `sys.fpga.request_sysref = True` | Converter from the PLL, FPGA from the clock chip |
+| `add_pll_sysref(..., None, sys.fpga)` | Not needed | Converter from the clock chip, FPGA from the PLL |
+
+The output is `<fpga name>_sysref`, such as `zcu102_sysref`, and has the rate of
+the SYSREF of every link. [SYSREF for the FPGA](#request-sysref) has the
+details.
+
 ## ADF4030 Example
 
 The example below follows the AD9081 pattern and adds ADF4030 as the SYSREF
@@ -85,8 +103,8 @@ cfg = sys.solve()
 ```
 
 After solving, the configuration includes a `clock_ext_pll_sysref_adf4030`
-section. Converter and FPGA SYSREF clock names are supplied by that PLL instead
-of by the clock chip output list.
+section. It has the SYSREF of the converter instead of the clock chip output
+list, and that of the FPGA with `sys.fpga.request_sysref = True`.
 
 ## BSYNC Reference
 

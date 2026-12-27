@@ -56,6 +56,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
     - *ref_clock*: Use **ref clock** which drives the **PHY** layer
     - *fabric*: Use a clock generator (MMCM) in the FPGA
 - **link_clock_source**: Control the source of the **link clock**, for every link or per link. See [Link Clock Source](#link-clock-source)
+- **request_sysref**: Ask the clock chip or the SYSREF PLL for an output with **SYSREF** for the FPGA. Off by default. See [SYSREF for the FPGA](#request-sysref)
 - **sysref_period**: Period of a SYSREF that the FPGA makes, in cycles of the **device clock**. See [SYSREF made in the FPGA](#sysref-period)
 
 By default **adijif** will try to determine valid PLL settings and necessary muxing settings to meet the **link clock** and **ref clock** requirements. The **device clock source** can also be automatically be determined by the solver.
@@ -250,6 +251,31 @@ print("link clock  ", cfg["jesd_ADRV9009_TX"]["bit_clock"] / 40)
 print("device clock", cfg["fpga_ADRV9009_TX"]["device_clock_rate"])
 print("ref clock   ", cfg["clock"]["output_clocks"]["zcu102_ADRV9009_TX_ref_clk"]["rate"])
 ```
+
+(request-sysref)=
+### SYSREF for the FPGA
+
+The link layer in the FPGA needs the same SYSREF as the converter, and most boards wire an output of the clock chip to it. A system asks for the SYSREF of the converters only. Set `request_sysref` for an output to the FPGA as well:
+
+```{exec_code}
+:caption_output: SYSREF outputs
+import adijif
+
+sys = adijif.system("adrv9009", "ad9528", "xilinx", 122.88e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.fpga.request_sysref = True
+
+cfg = sys.solve()
+for name, output in cfg["clock"]["output_clocks"].items():
+    if name.endswith("_sysref"):
+        print(name, output["rate"], output["source"])
+```
+
+- **Name**: the output is `<fpga name>_sysref` in a solution and `fpga_sysref` in the clocks that `sys.initialize()` returns. `clocks.constrain()` takes both names, and `sys.solve()` the second one.
+- **Rate**: it's the SYSREF of every link that takes one ([`sysref_source`](#converters-sysref-source) is `"clock"`). All these links then have one rate, where they could have different ones without the setting. If no link takes a SYSREF, the solve raises an error.
+- **Source**: a SYSREF PLL that you gave the FPGA to with [`add_pll_sysref`](../clocking/external_sysref.md) makes it. Without one the clock chip does, as it makes SYSREF for the converters. An AD9528 uses its generator, which has one K for all outputs.
+
+There's one output for all links. A board with one FPGA SYSREF per converter, such as the AD-FMCDAQ2-EBZ, needs a second output at the same rate and divider.
 
 (sysref-period)=
 ### SYSREF made in the FPGA

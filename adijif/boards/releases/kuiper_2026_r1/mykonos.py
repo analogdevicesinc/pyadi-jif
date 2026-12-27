@@ -456,7 +456,7 @@ def _reference(
                 )
             ),
         ),
-        # The model requests no SYSREF for the FPGA
+        # The preset leaves fpga.request_sysref off
         board_only=("FMC_SYSREF",),
         conflicts=(
             *(

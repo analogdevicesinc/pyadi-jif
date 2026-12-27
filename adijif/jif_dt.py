@@ -348,7 +348,12 @@ def _clock_requirement(
     """Translate one semantic requested clock from a solved clock configuration."""
     lower = clock_name.lower()
     converter_id = _semantic_id(converter_name)
-    if lower.endswith("_sysref"):
+    if lower == f"{fpga_name.lower()}_sysref":
+        # Contract 1.0 has no role of its own for it
+        role = "other"
+        sink = fpga_name
+        requirement_id = f"{converter_id}.fpga-sysref"
+    elif lower.endswith("_sysref"):
         role = "converter-sysref"
         sink = converter_name
         requirement_id = f"{converter_id}.sysref"

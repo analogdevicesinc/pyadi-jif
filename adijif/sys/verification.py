@@ -429,7 +429,7 @@ def _requested_sysref_violations(
     else:
         rates = {
             f"{link}_sysref": cfg["output_clocks"][f"{link}_sysref"]["rate"]
-            for link in _link_names(system)
+            for link in (*_link_names(system), system.fpga.name)
             if f"{link}_sysref" in cfg["output_clocks"]
         }
     return [
@@ -629,12 +629,53 @@ def check_fpga_device_clock(system: "systemc", config: Dict) -> List[Violation]:
     return violations
 
 
-def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
-    """Check the SYSREF of each link whose FPGA makes it.
+def _violations_of_the_sysref_to_the_fpga(
+    system: "systemc", config: Dict
+) -> List[Violation]:
+    """Check the output with SYSREF for the FPGA against the links.
 
-    A counter on the device clock of the link makes it
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per link whose SYSREF has another rate
+        and per link whose LMFC (LEMC) it does not divide. A SYSREF that
+        was asked for and is not in the configuration has the rate nan.
+    """
+    if not system._fpga_gets_sysref:
+        return []
+    rates = output_clock_rates(config)
+    output = f"{system.fpga.name}_sysref"
+    actual = rates.get(output, float("nan"))
+    violations: List[Violation] = []
+    for name, link in system._named_links():
+        if not link._takes_sysref:
+            continue
+        wanted = rates.get(f"{name}_sysref")
+        if _is_number(wanted) and not (
+            abs(actual - wanted) <= min(TOLERANCE_HZ, wanted * 1e-6)
+        ):
+            why = f"SYSREF of the FPGA has the rate of {name}_sysref"
+            violations.append(Violation(output, wanted, actual, why))
+        lmfc = config.get(f"jesd_{name}", {}).get("multiframe_clock")
+        if not _is_number(lmfc) or not actual > 0:
+            continue
+        fraction = lmfc / max(1, round(lmfc / actual))
+        if abs(actual - fraction) > fraction * 1e-9:
+            why = f"SYSREF divides the multiframe clock of {name}, {lmfc} Hz"
+            violations.append(Violation(output, fraction, actual, why))
+    return violations
+
+
+def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the SYSREF the FPGA makes and the one it gets.
+
+    A counter on the device clock of a link makes the first
     (``sysref_source`` ``"fabric"``). Its rate is that clock over
-    ``fpga.sysref_period``, and has to divide the LMFC or LEMC.
+    ``fpga.sysref_period``, and has to divide the LMFC or LEMC. The second
+    is an output of the clock chip or a SYSREF PLL (``fpga.request_sysref``)
+    with the rate of every link that takes SYSREF.
 
     Args:
         system: Solved system.
@@ -644,7 +685,7 @@ def check_fpga_sysref(system: "systemc", config: Dict) -> List[Violation]:
         List[Violation]: One entry per SYSREF at another rate, and per one
         that does not divide the LMFC or LEMC.
     """
-    violations: List[Violation] = []
+    violations = _violations_of_the_sysref_to_the_fpga(system, config)
     for name, link in system._named_links():
         fpga_cfg = config.get(f"fpga_{name}")
         jesd_cfg = config.get(f"jesd_{name}")

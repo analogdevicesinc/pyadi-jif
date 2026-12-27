@@ -666,7 +666,8 @@ class RefOut:
     (listed in ``board_only``).
 
     ``<link>.fpga-sysref``, and ``<link>.sysref`` of a subclass 0 link, are
-    clocks the model does not request. An output that is wired to one still
+    clocks a preset does not request (``fpga.request_sysref`` stays off, and
+    it is one output for all links). An output that is wired to one still
     states the role, so that its rate is held to :attr:`Variant.sysref`, and
     is listed in ``board_only``.
 

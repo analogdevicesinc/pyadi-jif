@@ -90,6 +90,9 @@ class xilinx(xilinx_bf, xilinx_draw):
     cycles of the device clock, for the links whose ``sysref_source`` is
     "fabric".
 
+    ``request_sysref`` asks the clock chip, or the SYSREF PLL the FPGA is
+    attached to, for an output with SYSREF for the FPGA.
+
     The settings are read when a system builds its solver model. A system
     that is solved again after one of them changed builds the model again,
     so the change is applied and checked.
@@ -374,6 +377,7 @@ class xilinx(xilinx_bf, xilinx_draw):
         "device_clock_and_ref_clock_relation",
         "requires_separate_link_layer_out_clock",
         "request_device_clock",
+        "request_sysref",
         "force_single_quad_tile",
         # Transceiver PLL of each link
         "force_cpll",

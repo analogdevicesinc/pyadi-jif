@@ -399,7 +399,8 @@ def _candidates(
                 f"Role {role!r} names no link. Choices: {', '.join(links)}"
             )
         raise RoleNotModelled(
-            f"Role {role!r}: the model requests no SYSREF for the FPGA"
+            f"Role {role!r}: a preset requests no SYSREF for the FPGA, it"
+            " leaves fpga.request_sysref off"
         )
     if kind == "device-clock":
         if name not in slots:
