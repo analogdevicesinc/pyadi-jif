@@ -18,7 +18,13 @@ register(
     BoardSpec(
         name="adrv9371x",
         title="ADRV9371-W/PCBZ, ADRV9375-W/PCBZ",
-        aliases=("adrv937x", "adrv9371", "adrv9375"),
+        aliases=(
+            "adrv937x",
+            "adrv9371",
+            "adrv9375",
+            "adrv9371-w-pcbz",
+            "adrv9375-w-pcbz",
+        ),
         hdl_project="adrv9371x",
         converters=(ConverterSlot("trx", "ad9371"),),
         clock=ClockNode("ad9528", "ad9528"),

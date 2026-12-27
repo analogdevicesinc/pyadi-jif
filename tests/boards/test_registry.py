@@ -273,6 +273,18 @@ def test_board_names_ignore_case_and_punctuation(name):
     assert boards.get_board(name).name == "daq2"
 
 
+def test_product_names_are_names():
+    # A title is a product name, several of them, or a description. The
+    # product names, all of them capitals and digits, find the board.
+    found = {}
+    for name in boards.list_boards():
+        for product in boards.get_board(name).title.split(", "):
+            if re.fullmatch(r"[A-Z0-9/-]+", product):
+                found[product] = boards.get_board(product).name
+                assert found[product] == name, product
+    assert found["ADRV9371-W/PCBZ"] == found["ADRV9375-W/PCBZ"] == "adrv9371x"
+
+
 def test_preset_names_ignore_case_and_punctuation():
     preset = boards.get_preset("FMCDAQ2", "ZCU-102", "M4-L4")
     assert preset.name == "daq2/zcu102/m4_l4"
