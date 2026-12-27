@@ -126,6 +126,41 @@ def test_clock_chain_search_reports_a_pin_keyed_by_another_converter(pin):
         _search(conv, clock, fpga)
 
 
+@pytest.mark.parametrize("mode", ["64", None])
+@pytest.mark.parametrize("entry", ["REFCLK", ["XCVR_REFCLK", "REFCLK"], []])
+def test_clock_chain_search_reports_a_misspelled_out_clk_select(entry, mode):
+    # Changed in place, where the setter does not see it. Used to come back
+    # as "No feasible JESD configuration found"
+    conv, clock, fpga = _parts()
+    fpga.out_clk_select = {conv: "XCVR_REFCLK"}
+    fpga._out_clk_select[conv] = entry
+    with pytest.raises(ValueError, match="out_clk_select"):
+        _search(conv, clock, fpga, mode=mode, jesd_class=None)
+
+    fpga.out_clk_select = ["XCVR_REFCLK"]
+    fpga._out_clk_select[:] = entry if isinstance(entry, list) else [entry]
+    with pytest.raises(ValueError, match="out_clk_select"):
+        _search(conv, clock, fpga, mode=mode, jesd_class=None)
+
+
+@pytest.mark.parametrize("kit", ["zc706", "zcu102"])
+def test_clock_chain_search_reports_out_clk_select_of_another_converter(kit):
+    # Found before a transceiver model is built. That of an UltraScale+
+    # part fails in a search, and would hide it
+    conv, clock, fpga = _parts(kit)
+    fpga.out_clk_select = {adijif.ad9680(): "XCVR_REFCLK"}
+    with pytest.raises(ValueError, match="out_clk_select.*AD9680"):
+        _search(conv, clock, fpga)
+
+
+def test_out_clk_select_setter_refuses_with_a_value_error():
+    _, _, fpga = _parts()
+    with pytest.raises(ValueError, match="must be of type converter"):
+        fpga.out_clk_select = {"AD9680": "XCVR_REFCLK"}
+    with pytest.raises(ValueError, match="REFCLK"):
+        fpga.out_clk_select = "REFCLK"
+
+
 def test_clock_chain_search_skips_a_mode_a_setting_does_not_fit(monkeypatch):
     # A setting can suit one framing and not another (a gearbox, a SYSREF
     # period), so a refusal is about the mode it was met in

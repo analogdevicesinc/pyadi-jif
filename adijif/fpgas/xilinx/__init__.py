@@ -991,13 +991,14 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             value (str, List[str], dict): Mux selection for link layer clock.
 
         Raises:
-            Exception: Invalid out_clk_select selection.
+            ValueError: Invalid out_clk_select selection.
         """
         if isinstance(value, dict):
             for converter in value:
                 if not isinstance(converter, conv):
-                    raise Exception(
-                        "Keys of out_clk_select but be of type converter"
+                    raise ValueError(
+                        "Keys of out_clk_select must be of type converter, "
+                        + f"not {converter!r}"
                     )
             value = {
                 converter: self._check_out_clk_select(item)
@@ -1020,18 +1021,18 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             str, List[str]: The value, copied when it is a list.
 
         Raises:
-            Exception: Invalid out_clk_select selection.
+            ValueError: Invalid out_clk_select selection.
         """
         is_list = isinstance(value, (list, tuple))
         if is_list and not value:
             # Nothing for the link to choose from
-            raise Exception(
+            raise ValueError(
                 f"Invalid out_clk_select {value}, "
                 + f"options are {self._out_clk_selections}"
             )
         for item in value if is_list else [value]:
             if item not in self._out_clk_selections:
-                raise Exception(
+                raise ValueError(
                     f"Invalid out_clk_select {item}, "
                     + f"options are {self._out_clk_selections}"
                 )
@@ -1051,15 +1052,17 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             List[str]: Allowed mux selections, as a new list.
 
         Raises:
-            Exception: Link layer output clock select invalid, or not given
+            ValueError: Link layer output clock select invalid, or not given
                 for the converter
         """
         out_clk_select = self._out_clk_select
         if isinstance(out_clk_select, dict):
             if converter not in out_clk_select:
-                raise Exception(
+                raise ValueError(
                     "Link layer out_clk_select invalid for converter "
                     + converter.name
+                    + ": a dict has to name every link, by the converter "
+                    + "object of the system"
                 )
             out_clk_select = out_clk_select[converter]
         # The dict or list is the one in use, and can be changed in place
@@ -1560,7 +1563,9 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         """Check the per-converter settings against the links of a system.
 
         A setting keyed by a converter object that is not one of the links
-        would be left out of every link without notice.
+        would be left out of every link without notice. out_clk_select has
+        to have one for every link; it is read here as each link reads it,
+        before anything is built that could fail in another way.
 
         Args:
             links (List[conv]): Converter object of every link of the
@@ -1568,12 +1573,15 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
         Raises:
             ValueError: A per-converter setting has a key that is not one
-                of the links, or a group of shared_quads an entry.
+                of the links, or a group of shared_quads an entry, or
+                out_clk_select is no selection or leaves a link out.
         """
         for name in self._per_converter_settings:
             value = getattr(self, name)
             if isinstance(value, dict):
                 self._check_converter_keys(name, value, links)
+        for link in links:
+            self._get_out_clk_select(link)
         self._check_shared_quads(links)
 
     def _get_for_converter(self, name: str, converter: conv) -> Any:
