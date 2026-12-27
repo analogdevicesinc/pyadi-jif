@@ -3,21 +3,189 @@
 ADRV9009, ADRV9008-1, ADRV9008-2, AD-FMCOMMS8-EBZ and the ADRV9009-ZU11EG
 system on module.
 
-No design is entered yet: the boards are declared with their parts so that
-every Kuiper entry resolves to a preset, and each preset is ``blocked``
-until its variant is added to ``carriers`` here and its reference to
-``releases/<release>/talise.py``.
+A transceiver has up to three links: the main receiver (framer A, ``rx``),
+the observation receiver (framer B, ``orx``) and the transmitter
+(deframer A, ``tx``). The device tree holds one profile per chip, which
+sets the rates and the filters; the driver takes the framing of the main
+links from it.
 
-The single-chip boards take their clocks from an AD9528. FMCOMMS8 holds two
-ADRV9009 and an HMC7044. The system on module holds two ADRV9009 and an
-HMC7044, fed by further clock chips on the ADRV2CRR-FMC carrier (two
-HMC7044 and an AD9545), which are entered as ``BoardSpec.upstream`` with
-the design. With FMCOMMS8 fitted there are four ADRV9009 and a fourth
-HMC7044.
+The single-chip boards take their clocks from an AD9528. One output of it
+is the reference of all transceivers and of the clock generators in the
+fabric that make the link clocks.
+
+FMCOMMS8 holds two ADRV9009 and an HMC7044. The system on module holds two
+ADRV9009 and an HMC7044 as well, and sits on the ADRV2CRR-FMC carrier,
+which has an HMC7044 of its own, a second one for the outside (``ext``) and
+an AD9545. With FMCOMMS8 fitted there are four ADRV9009, and its HMC7044
+clocks two of them the way the one of the module clocks the other two. All
+chips of such a board share one FPGA link per direction. A slot states the
+link of one chip and how many chips there are.
+
+Every variant states what the release selects, and every preset is
+``blocked``: adijif has no model of the observation link, of the ADRV9008,
+of several chips on one link, and lacks two of the carriers. The blockers
+of a preset say what it waits for.
 """
 
 from adijif.boards.registry import register
-from adijif.boards.types import BoardSpec, ClockNode, ConverterSlot
+from adijif.boards.types import (
+    BoardSpec,
+    ClockNode,
+    ConverterSlot,
+    Deviation,
+    LinkSetup,
+    SysrefPolicy,
+    Variant,
+)
+
+_VCXO = 122_880_000
+_PLL2 = 2_949_120_000
+
+# drivers/iio/adc/adrv9009.c:5682-5710 and talise_jesd204.c:649,793,1036 at
+# Linux 4b2e305bc496: whole 16-bit samples, no control bits, no high density
+_COMMON = {
+    "jesd_class": "jesd204b",
+    "K": 32,
+    "Np": 16,
+    "N": 16,
+    "CS": 0,
+    "HD": 0,
+}
+
+_RX = {"M": 4, "L": 2, "F": 4, "S": 1}
+_TX = {"M": 4, "L": 4, "F": 2, "S": 1}
+# The profiles of FMCOMMS8 and of the module put two samples in a frame of
+# the observation link, those of the single-chip boards one
+_ORX = {"M": 2, "L": 2, "F": 2, "S": 1}
+_ORX_LONG = {"M": 2, "L": 2, "F": 4, "S": 2}
+
+
+def _links(
+    names: tuple[str, ...],
+    rate_hz: float,
+    filters: int,
+    orx: dict[str, int],
+    plls: dict[str, str] | None,
+) -> tuple[LinkSetup, ...]:
+    """Links of one transceiver.
+
+    Args:
+        names: The links the part has.
+        rate_hz: Sample rate, the same on all links of a tree.
+        filters: Decimation of the receivers and interpolation of the
+            transmitter, all stages together.
+        orx: Framing of the observation link.
+        plls: Transceiver PLL by link name. ``None`` on an Intel carrier,
+            which has nothing to select.
+
+    Returns:
+        tuple[LinkSetup, ...]: The links.
+    """
+    kinds = {
+        "rx": ("adc", _RX, "decimation"),
+        "orx": ("obs", orx, "decimation"),
+        "tx": ("dac", _TX, "interpolation"),
+    }
+    found = []
+    for name in names:
+        path, framing, stage = kinds[name]
+        # An ADRV9008-1 has one link, as the other single-link parts
+        if names == ("rx",):
+            path = ""
+        found.append(
+            LinkSetup(
+                name,
+                "trx",
+                path,
+                sample_rate_hz=rate_hz,
+                datapath={stage: filters},
+                xcvr_pll=plls[name] if plls else None,
+                out_clk="XCVR_REFCLK" if plls else None,
+                **framing,
+                **_COMMON,
+            )
+        )
+    return tuple(found)
+
+
+def _together(names: tuple[str, ...], kind: str) -> tuple[str, ...]:
+    """Roles of one kind that one output serves.
+
+    Args:
+        names: Link names.
+        kind: Role kind.
+
+    Returns:
+        tuple[str, ...]: One role per link.
+    """
+    return tuple(f"{name}.{kind}" for name in names)
+
+
+# --- ADRV9009, ADRV9008-1 and ADRV9008-2 on an AD9528
+
+# The FPGA model expects the transceiver reference to be the link clock. In
+# this HDL project a clock generator in the fabric makes the link clock from
+# the same clock chip output, so the reference is free.
+_CLKGEN = Deviation(
+    "fpga.ref_clock_constraint",
+    "Unconstrained",
+    "a clock generator in the fabric makes each link clock"
+    " (projects/adrv9009/common/adrv9009_bd.tcl:247-257,263-264,288,296-298,"
+    "319 at HDL 4840c81f2), so the transceiver reference need not equal it",
+)
+
+
+def _ad9528() -> ClockNode:
+    """The clock chip of the single-chip boards.
+
+    Returns:
+        ClockNode: An AD9528 whose channel dividers end at 256, as the part
+        and its driver have it (drivers/iio/frequency/ad9528.c:619,811).
+    """
+    return ClockNode(
+        "ad9528", "ad9528", vcxo_hz=_VCXO, attrs={"d": tuple(range(1, 257))}
+    )
+
+
+def _on_ad9528(
+    names: tuple[str, ...],
+    rate_hz: float,
+    filters: int,
+    plls: dict[str, str],
+) -> tuple[Variant, ...]:
+    """The one variant of a single-chip board on a carrier.
+
+    Args:
+        names: The links the part has.
+        rate_hz: Sample rate of every link.
+        filters: Decimation and interpolation.
+        plls: Transceiver PLL by link name.
+
+    Returns:
+        tuple[Variant, ...]: The variant.
+    """
+    shared = ()
+    if len(names) > 1:
+        # DEV_SYSREF and FMC_CLK
+        shared = (_together(names, "sysref"), _together(names, "fpga-ref"))
+    return (
+        Variant(
+            "default",
+            links=_links(names, rate_hz, filters, _ORX, plls),
+            clock_attrs={"m1": 3, "n2": 10, "r1": 1},
+            shared=shared,
+            # The trees set no limit: adi-adrv9009.dtsi has none of the
+            # adi,jesd204-*-sysref-frequency-hz properties
+            sysref=SysrefPolicy(
+                "ad9528", {"vcxo_hz": _VCXO, "m1": 3, "n2": 10, "r1": 1}
+            ),
+            deviations=(_CLKGEN,),
+        ),
+    )
+
+
+_ALL = ("rx", "orx", "tx")
+_TX_OBS = ("orx", "tx")
 
 register(
     BoardSpec(
@@ -26,7 +194,22 @@ register(
         aliases=("adrv9009-w-pcbz",),
         hdl_project="adrv9009",
         converters=(ConverterSlot("trx", "adrv9009"),),
-        clock=ClockNode("ad9528", "ad9528"),
+        clock=_ad9528(),
+        carriers={
+            "zcu102": _on_ad9528(
+                _ALL,
+                245.76e6,
+                8,
+                {"rx": "XCVR_CPLL", "orx": "XCVR_CPLL", "tx": "XCVR_QPLL"},
+            ),
+            # Half the rates. All links run on the one QPLL of the quad.
+            "zc706": _on_ad9528(
+                _ALL,
+                122.88e6,
+                16,
+                {"rx": "XCVR_QPLL", "orx": "XCVR_QPLL", "tx": "XCVR_QPLL"},
+            ),
+        },
     )
 )
 
@@ -37,10 +220,16 @@ register(
         aliases=("adrv9008-1w-pcbz",),
         hdl_project="adrv9009",
         converters=(ConverterSlot("trx", "adrv9008_1"),),
-        clock=ClockNode("ad9528", "ad9528"),
+        clock=_ad9528(),
+        carriers={
+            "zcu102": _on_ad9528(("rx",), 245.76e6, 8, {"rx": "XCVR_CPLL"}),
+            "zc706": _on_ad9528(("rx",), 122.88e6, 16, {"rx": "XCVR_CPLL"}),
+        },
         notes="RX only. Shares its BOOT.BIN with adrv9008_2",
     )
 )
+
+_ADRV9008_2_PLLS = {"orx": "XCVR_CPLL", "tx": "XCVR_QPLL"}
 
 register(
     BoardSpec(
@@ -49,7 +238,11 @@ register(
         aliases=("adrv9008-2w-pcbz",),
         hdl_project="adrv9009",
         converters=(ConverterSlot("trx", "adrv9008_2"),),
-        clock=ClockNode("ad9528", "ad9528"),
+        clock=_ad9528(),
+        carriers={
+            "zcu102": _on_ad9528(_TX_OBS, 245.76e6, 8, _ADRV9008_2_PLLS),
+            "zc706": _on_ad9528(_TX_OBS, 122.88e6, 16, _ADRV9008_2_PLLS),
+        },
         notes="TX and observation RX. Shares its BOOT.BIN with adrv9008_1",
     )
 )
