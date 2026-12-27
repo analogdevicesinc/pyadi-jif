@@ -211,7 +211,7 @@ def apply_objectives(
 _HELD, _HELD_MAX = 1e-12, 0.5
 """How far a criterion may move when it is held: relative to its value, for the
 last bits of a float, and at most. The latter keeps a divider that is summed
-with a rate of any weight."""
+with a rate of a large weight."""
 
 
 def settle_last_objectives(

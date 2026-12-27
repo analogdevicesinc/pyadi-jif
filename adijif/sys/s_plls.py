@@ -257,15 +257,19 @@ class SystemPLL:
         """Say whether a setting can ask the generator for a faster SYSREF.
 
         Without one the limit takes no solution away: the generator and the
-        links go down to a lower rate that fits just as well.
+        links go down to a lower rate that fits just as well. This can say
+        yes where the reason is another one, and the message is worded for
+        that. A constraint written to the solver model directly is not seen.
 
         Args:
             limit (int, float): Highest SYSREF of the model in hertz.
 
         Returns:
             bool: True for a K divider that is not free, a rate above the
-            limit that is given or that a clock constraint asks for, and a
-            constraint to another clock.
+            limit that is given or that a clock constraint asks for, a
+            constraint to another clock, and a lower bound above half the
+            limit: there may be no whole fraction of the multiframe clocks
+            between the two.
         """
         if self.clock._sysref_divider_is_set:
             return True
@@ -280,7 +284,9 @@ class SystemPLL:
         if any(given.get(name, 0) > limit for name in names):
             return True
         return any(
-            not record.is_numeric or np.max(record.value) > limit
+            not record.is_numeric
+            or np.max(record.value)
+            > (limit / 2 if record.kind == "min" else limit)
             for record in self._clock_constraints
             if record.name in names and record.kind != "max"
         )

@@ -147,6 +147,10 @@ def test_a_failed_solve_with_another_reason_does_not_name_the_limit():
     "asked, named",
     [
         ({"min": 80e3}, True),
+        # 7.68 MHz / 99 is 77.6 kHz, the next one 78.4 kHz is above the limit
+        ({"min": 78e3}, True),
+        ({"min": 77.7e3, "max": 80e3}, True),
+        ({"min": 30e3}, False),
         ({"choices": [60e3, 3.84e6]}, True),
         ({"equal_to": "adc_fpga_ref_clk"}, True),
         ({"equal_to": 60.1e3}, False),
@@ -162,6 +166,22 @@ def test_only_a_constraint_that_asks_for_more_names_the_limit(asked, named):
     with pytest.raises(Exception, match="^No solution found") as error:
         system.do_solve()
     assert (f"{LIMIT} Hz" in str(error.value)) is named
+
+
+def test_a_given_k_names_the_limit_whatever_the_generator_divides():
+    # 122.88 MHz / 2 / 400 is 153.6 kHz. R1 is not in the path here
+    system = build("adrv9371", sysref_external=True, r1=2, k=400)
+    with pytest.raises(Exception, match="No solution.*held to 78125 Hz"):
+        system.solve()
+
+
+def test_a_bound_no_shared_rate_within_the_limit_reaches_names_it():
+    # 122.88 MHz / 7 / 2 and a multiframe clock of 7.68 MHz share
+    # 1.0971 MHz / n: 73.1 kHz, and 78.4 kHz above the limit
+    system = build("adrv9371", r1=7)
+    system.initialize().constrain("adc_sysref", min=74e3)
+    with pytest.raises(Exception, match="No solution.*held to 78125 Hz"):
+        system.do_solve()
 
 
 def test_a_constraint_on_the_sysref_of_the_fpga_names_the_limit():
