@@ -209,7 +209,9 @@ solve_board(
 
 The override keys are `vcxo`, `<link>.sample_rate`, `<link>.jesd`, `<link>.datapath.<attr>`,
 `<link>.xcvr_pll`, `<link>.out_clk`, `clock.<attr>`, `pll.<name>.<attr>`, and `fpga.<attr>`. An
-override that contradicts a value of the release needs `pin="topology"`. For example, to run
+override that contradicts a value of the release needs `pin="topology"`. A value has to be of the
+kind the setting holds: `true` or `false` for a switch, a finite number for a rate or a divider.
+Anything else is an error that names the key. For example, to run
 both links of `daq2` at half the rate:
 
 ```json

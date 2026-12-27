@@ -24,9 +24,13 @@ stated with its source, and applies at both levels.
 from __future__ import annotations
 
 import dataclasses
+import math
 import warnings
 from fractions import Fraction
-from typing import Any, Mapping
+from numbers import Real
+from typing import Any, Iterator, Mapping
+
+import numpy as np
 
 from adijif.boards import roles
 from adijif.boards.jesd_modes import JESD_KEYS, resolve_mode
@@ -88,35 +92,166 @@ NOT_DATAPATH = ("sample_clock", "jesd_class", *JESD_KEYS)
 """Attributes of a link that ``<link>.datapath.<attr>`` does not set."""
 
 
-def _set(obj: Any, attr: str, value: Any, what: str) -> None:
+JESD_OPTIONAL = ("N", "CS", "HD")
+"""JESD values a link can leave to the mode table with ``None``."""
+
+SHOWN_CHOICES = 32
+"""Longest list of choices that is written in a message."""
+
+
+def _leaves(value: Any) -> Iterator[Any]:
+    """Go through the values in nested lists and mappings.
+
+    Args:
+        value: Value, sequence or mapping.
+
+    Yields:
+        Any: Every value that is not a list, tuple or mapping.
+    """
+    if isinstance(value, Mapping):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _leaves(item)
+    else:
+        yield value
+
+
+def _is_flag(value: Any) -> bool:
+    """Tell whether a value is a boolean.
+
+    Args:
+        value: Any value.
+
+    Returns:
+        bool: True for ``True``, ``False`` and the numpy booleans.
+    """
+    return isinstance(value, (bool, np.bool_))
+
+
+def _is_number(value: Any) -> bool:
+    """Tell whether a value is a number.
+
+    Args:
+        value: Any value.
+
+    Returns:
+        bool: True for a real number that is not a boolean.
+    """
+    return isinstance(value, Real) and not _is_flag(value)
+
+
+def _is_text(value: Any) -> bool:
+    """Tell whether a value is text.
+
+    Args:
+        value: Any value.
+
+    Returns:
+        bool: True for a string.
+    """
+    return isinstance(value, str)
+
+
+def _check_kind(obj: Any, attr: str, value: Any, key: str) -> None:
+    """Refuse a value of another kind than the attribute holds.
+
+    The models do not check this. A switch takes any object, and text such
+    as ``"False"`` or a list then counts as true.
+
+    Args:
+        obj: Object with the attribute.
+        attr: Attribute name.
+        value: New value.
+        key: Name of the setting for the error message.
+
+    Raises:
+        ValueError: The attribute holds switches, numbers or text and the
+            value is something else, or the value is a list and the
+            attribute takes one value. An attribute that holds ``None`` or
+            nothing is not checked here.
+    """
+    current = getattr(obj, attr)
+    held = list(_leaves(current))
+    is_list = isinstance(current, (list, tuple))
+    given_list = isinstance(value, (list, tuple))
+    if not held:
+        return
+    if all(_is_flag(item) for item in held):
+        kind, wanted = _is_flag, "true or false"
+        fits = given_list == is_list
+        wanted = f"a list of {wanted}" if is_list else wanted
+    elif all(_is_number(item) for item in held):
+        kind, wanted = _is_number, "a number"
+        # A setting with choices takes a list of them for the solver
+        fits = not given_list or is_list or hasattr(obj, f"{attr}_available")
+    elif all(_is_text(item) for item in held):
+        kind, wanted, fits = _is_text, "text", True
+    else:
+        return
+    if isinstance(value, Mapping) or not (
+        fits and all(kind(item) for item in _leaves(value))
+    ):
+        raise ValueError(f"{key} takes {wanted}, not {value!r}")
+
+
+def _assign(obj: Any, attr: str, value: Any, key: str) -> None:
+    """Set an attribute and name the setting when the model refuses it.
+
+    Args:
+        obj: Object with the attribute.
+        attr: Attribute name.
+        value: New value.
+        key: Name of the setting for the error message.
+
+    Raises:
+        ValueError: The model refuses the value.
+    """
+    try:
+        setattr(obj, attr, value)
+    except Exception as exc:
+        choices = getattr(obj, f"{attr}_available", None)
+        listed = ""
+        if isinstance(choices, list) and 0 < len(choices) <= SHOWN_CHOICES:
+            listed = f". Choices: {', '.join(str(item) for item in choices)}"
+        raise ValueError(
+            f"{key}={value!r} is refused by the model: {exc}{listed}"
+        ) from exc
+
+
+def _set(obj: Any, attr: str, value: Any, owner: str) -> None:
     """Set a public attribute that the object already has.
 
     Args:
         obj: Converter, clock, PLL or FPGA object.
         attr: Attribute name.
         value: New value.
-        what: Name of the object for the error message.
+        owner: The override key without the attribute (``"fpga"``,
+            ``"rx.datapath"``), or the name of the object, for the error
+            messages.
 
     Raises:
         ValueError: The attribute is private, the object does not have it,
-            or it is a method or part of the machinery of the model.
+            it is a method or part of the machinery of the model, or the
+            value is of another kind or refused by the model.
     """
+    key = f"{owner}.{attr}"
     if attr.startswith("_") or not hasattr(obj, attr):
         raise ValueError(
-            f"{what} has no public attribute {attr!r}, so the setting"
-            f" {attr}={value!r} cannot be applied"
+            f"{key}={value!r} cannot be applied:"
+            f" {type(obj).__name__} has no public attribute {attr!r}"
         )
     if attr in NOT_SETTINGS:
         raise ValueError(
-            f"{what}: {attr!r} is not a setting, so {attr}={value!r} cannot"
-            " be applied"
+            f"{key}={value!r} cannot be applied: {attr!r} is not a setting"
         )
     if callable(getattr(obj, attr)):
         raise ValueError(
-            f"{what}: {attr!r} is a method, not a setting, so"
-            f" {attr}={value!r} cannot be applied"
+            f"{key}={value!r} cannot be applied: {attr!r} is a method, not"
+            " a setting"
         )
-    setattr(obj, attr, _number(value))
+    _check_kind(obj, attr, value, key)
+    _assign(obj, attr, _number(value), key)
 
 
 def _rate(key: str, value: Any) -> None:
@@ -129,9 +264,49 @@ def _rate(key: str, value: Any) -> None:
     Raises:
         ValueError: The value is not a number.
     """
-    number = isinstance(value, (int, float, Fraction))
-    if isinstance(value, bool) or not number:
+    if not _is_number(value):
         raise ValueError(f"Override {key} takes a rate in hertz, not {value!r}")
+
+
+def _finite(key: str, value: Any) -> None:
+    """Refuse an override value that is or holds NaN or an infinity.
+
+    Args:
+        key: Override key.
+        value: Override value.
+
+    Raises:
+        ValueError: A number is not finite.
+    """
+    for item in _leaves(value):
+        # A whole number is finite, and may be too large for isfinite
+        if isinstance(item, (float, np.floating)) and not math.isfinite(item):
+            raise ValueError(f"Override {key}={value!r}: {item} is not finite")
+
+
+def _check_jesd(key: str, values: Mapping[str, Any]) -> None:
+    """Refuse JESD override values of the wrong kind.
+
+    Args:
+        key: Override key of the link.
+        values: JESD values by name.
+
+    Raises:
+        ValueError: A parameter is not a number, or the JESD class is not
+            text.
+    """
+    for name, value in values.items():
+        if name == "jesd_class":
+            if not _is_text(value):
+                raise ValueError(
+                    f"Override {key}.{name} takes text, not {value!r}"
+                )
+        elif value is None and name in JESD_OPTIONAL:
+            continue
+        elif not _is_number(value):
+            raise ValueError(
+                f"Override {key}.{name} takes a number, not {value!r}"
+            )
 
 
 @dataclasses.dataclass
@@ -210,6 +385,7 @@ def _link_override(
                 f"Override {key} has unknown name {unknown[0]!r}."
                 f" Choices: {', '.join(allowed)}"
             )
+        _check_jesd(key, value)
         applied = dict(value)
         if strict:
             for name, item in value.items():
@@ -244,6 +420,11 @@ def _link_override(
         datapath[attr] = value
         link = dataclasses.replace(link, datapath=datapath)
     elif rest in ("xcvr_pll", "out_clk"):
+        if rest == "xcvr_pll":
+            try:
+                roles.normalize_xcvr_pll(value)
+            except ValueError as exc:
+                raise ValueError(f"Override {key}: {exc}") from exc
         pinned = getattr(link, rest)
         if strict and pinned is not None:
             if rest == "xcvr_pll":
@@ -297,6 +478,7 @@ def _make_plan(
     names = [link.name for link in plan.links]
     pll_names = [node.name for node in preset.plls]
     for key, value in (overrides or {}).items():
+        _finite(key, value)
         head, _, rest = str(key).partition(".")
         if key == "vcxo":
             _rate(key, value)
@@ -363,14 +545,14 @@ def _configure_link(binding: roles.LinkBinding, link: LinkSetup) -> None:
         datapath = getattr(obj, "datapath", None)
         on_datapath = datapath is not None and hasattr(datapath, attr)
         target = datapath if on_datapath else obj
-        _set(target, attr, value, f"Link {link.name!r} ({obj.name})")
+        _set(target, attr, value, f"{link.name}.datapath")
     obj.sample_clock = _number(link.sample_rate_hz)
     mode = resolve_mode(obj, link.jesd_class, link.jesd, link.mode_hint)
     obj.set_quick_configuration_mode(mode, link.jesd_class)
     for name in ("K", "N", "CS", "HD"):
         value = getattr(link, name)
         if value is not None and getattr(obj, name) != value:
-            setattr(obj, name, value)
+            _assign(obj, name, value, f"{link.name}.jesd.{name}")
     if link.subclass == 0:
         if not hasattr(obj, "sysref_source"):
             raise BoardNotBuildable(
@@ -488,9 +670,36 @@ def _add_plls(system: Any, preset: Preset, vcxo: Any) -> dict[str, Any]:
             )
             pll = system.plls_sysref[-1]
         for attr, value in node.attrs.items():
-            _set(pll, attr, value, f"PLL {node.name!r}")
+            _set(pll, attr, value, f"pll.{node.name}")
         found[node.name] = pll
     return found
+
+
+def _select_per_link(
+    system: Any,
+    bindings: Mapping[str, roles.LinkBinding],
+    attr: str,
+    key: str,
+    values: Mapping[str, Any],
+) -> None:
+    """Set a transceiver choice of the FPGA per link.
+
+    Args:
+        system: System under construction.
+        bindings: Link bindings by link name.
+        attr: Attribute of the FPGA.
+        key: Override key of the choice, without the link.
+        values: Choice by link name.
+
+    Raises:
+        ValueError: The FPGA model refuses a choice.
+    """
+    choices = {bindings[name].link: value for name, value in values.items()}
+    try:
+        setattr(system.fpga, attr, choices)
+    except Exception as exc:
+        given = ", ".join(f"{n}.{key}={v!r}" for n, v in values.items())
+        raise ValueError(f"{given} is refused by the model: {exc}") from exc
 
 
 def _pin_transceivers(
@@ -508,13 +717,15 @@ def _pin_transceivers(
         out_clk: ``out_clk_select`` by link name.
 
     Raises:
-        ValueError: ``out_clk`` is given for some links and not for all.
+        ValueError: ``out_clk`` is given for some links and not for all, or
+            the FPGA model refuses a choice.
     """
     if xcvr_pll:
-        system.fpga.sys_clk_select = {
-            bindings[name].link: roles.normalize_xcvr_pll(value)
+        plls = {
+            name: roles.normalize_xcvr_pll(value)
             for name, value in xcvr_pll.items()
         }
+        _select_per_link(system, bindings, "sys_clk_select", "xcvr_pll", plls)
     if out_clk:
         missing = [name for name in bindings if name not in out_clk]
         if missing:
@@ -522,9 +733,37 @@ def _pin_transceivers(
                 "out_clk has to be given for every link or for none."
                 f" Missing: {', '.join(missing)}"
             )
-        system.fpga.out_clk_select = {
-            bindings[name].link: value for name, value in out_clk.items()
-        }
+        _select_per_link(system, bindings, "out_clk_select", "out_clk", out_clk)
+
+
+def _initialize(
+    system: Any, preset: Preset, overrides: Mapping[str, Any] | None
+) -> Any:
+    """Wire the model of a system.
+
+    Args:
+        system: Configured system.
+        preset: The preset.
+        overrides: Override values by key.
+
+    Returns:
+        ClocksBundle: The requested clocks.
+
+    Raises:
+        ValueError: The models refuse the settings together. They report
+            that with a bare ``Exception`` or an assertion; an exception of
+            another type is a failure and is passed on.
+    """
+    try:
+        return system.initialize()
+    except Exception as exc:
+        if type(exc) is not Exception and not isinstance(exc, AssertionError):
+            raise
+        given = ", ".join(f"{k}={v!r}" for k, v in (overrides or {}).items())
+        changed = f" with the overrides {given}" if given else ""
+        raise ValueError(
+            f"The models refuse {preset.name}{changed}: {exc}"
+        ) from exc
 
 
 def _apply_attr_key(
@@ -543,12 +782,12 @@ def _apply_attr_key(
     """
     head, _, rest = key.partition(".")
     if head == "clock" and rest:
-        _set(system.clock, rest, value, "The clock chip")
+        _set(system.clock, rest, value, "clock")
     elif head == "fpga" and rest:
-        _set(system.fpga, rest, value, "The FPGA")
+        _set(system.fpga, rest, value, "fpga")
     elif head == "pll" and rest.partition(".")[0] in plls:
         name, _, attr = rest.partition(".")
-        _set(plls[name], attr, value, f"PLL {name!r}")
+        _set(plls[name], attr, value, f"pll.{name}")
     else:
         raise ValueError(
             f"Setting {key!r} is not clock.<attr>, pll.<name>.<attr> or"
@@ -722,9 +961,9 @@ def build_preset(
     for slot in preset.converters:
         converter = slots[slot.slot]
         if slot.instances != 1:
-            _set(converter, "instances", slot.instances, f"Slot {slot.slot!r}")
+            _set(converter, "instances", slot.instances, f"slot {slot.slot}")
         for attr, value in slot.attrs.items():
-            _set(converter, attr, value, f"Slot {slot.slot!r}")
+            _set(converter, attr, value, f"slot {slot.slot}")
     bindings = roles.bind_links(system, preset)
     for link in plan.links:
         _configure_link(bindings[link.name], link)
@@ -733,7 +972,7 @@ def build_preset(
             _contradicts(preset, f"{link.name}.jesd.{name}", value, in_effect)
     plls = _add_plls(system, preset, plan.vcxo)
     for attr, value in spec.clock.attrs.items():
-        _set(system.clock, attr, value, "The clock chip")
+        _set(system.clock, attr, value, "clock")
     if design.configure is not None:
         design.configure(system, preset)
     for deviation in design.deviations:
@@ -753,10 +992,10 @@ def build_preset(
     _pin_transceivers(system, bindings, xcvr_pll, out_clk)
     if pin == "reference":
         for attr, value in design.fpga_attrs.items():
-            _set(system.fpga, attr, value, "The FPGA")
+            _set(system.fpga, attr, value, "fpga")
             pins.append(f"fpga.{attr} = {plan.fpga.get(attr, value)!r}")
         for attr, value in design.clock_attrs.items():
-            _set(system.clock, attr, value, "The clock chip")
+            _set(system.clock, attr, value, "clock")
             pins.append(f"clock.{attr} = {plan.clock.get(attr, value)!r}")
         for name, attrs in design.pll_attrs.items():
             for attr, value in attrs.items():
@@ -764,14 +1003,14 @@ def build_preset(
                 value = plan.plls.get(name, {}).get(attr, value)
                 pins.append(f"pll.{name}.{attr} = {value!r}")
     for attr, value in plan.fpga.items():
-        _set(system.fpga, attr, value, "The FPGA")
+        _set(system.fpga, attr, value, "fpga")
     for attr, value in plan.clock.items():
-        _set(system.clock, attr, value, "The clock chip")
+        _set(system.clock, attr, value, "clock")
     for name, attrs in plan.plls.items():
         for attr, value in attrs.items():
-            _set(plls[name], attr, value, f"PLL {name!r}")
+            _set(plls[name], attr, value, f"pll.{name}")
 
-    clocks = system.initialize()
+    clocks = _initialize(system, preset, overrides)
     system.board = BoardContext(
         preset=preset,
         pin=pin,
@@ -817,7 +1056,7 @@ def solve_upstream(preset: Preset, solver: str = "CPLEX") -> dict[str, Any]:
         part: Any = COMPONENT_REGISTRY["clock"][node.part.lower()]
         chip = part(solver=solver)
         for attr, value in node.attrs.items():
-            _set(chip, attr, value, f"Upstream chip {node.name!r}")
+            _set(chip, attr, value, f"upstream chip {node.name}")
         names = list(node.outputs)
         rates = [_number(Fraction(node.outputs[name])) for name in names]
         chip.set_requested_clocks(_number(node.vcxo_hz), rates, names)

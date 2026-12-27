@@ -1,9 +1,11 @@
 """Building, pinning, overriding and checking presets."""
 
 import dataclasses
+import math
 import warnings
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
 import adijif
@@ -488,6 +490,172 @@ def test_override_of_an_attribute_the_model_lacks():
         boards.build(
             "daq2", "zcu102", pin="topology", overrides={"clock._m1": 1}
         )
+
+
+def _refused(overrides, preset=None, pin="topology"):
+    """Message of the ValueError a build with the overrides raises."""
+    preset = preset or boards.get_preset("daq2", "zcu102")
+    with pytest.raises(ValueError) as info:
+        boards.build_preset(preset, pin=pin, overrides=overrides)
+    return str(info.value)
+
+
+@pytest.mark.parametrize(
+    "value", ["False", "FALSE", "no", "", 0, 1, None, [False], {"a": False}]
+)
+@pytest.mark.parametrize("pin", ["reference", "topology"])
+def test_a_switch_takes_a_boolean_only(pin, value):
+    # "False" is a true value in Python: it would switch the setting on
+    message = _refused({"fpga.disable_qpll1": value}, pin=pin)
+    assert "fpga.disable_qpll1" in message
+    assert "takes true or false" in message
+    assert repr(value) in message
+
+
+@pytest.mark.parametrize("value", [False, True, np.bool_(True)])
+def test_a_switch_takes_both_booleans(value):
+    system = boards.build(
+        "daq2",
+        "zcu102",
+        pin="topology",
+        overrides={"fpga.disable_qpll1": value, "clock.use_vcxo_double": False},
+    )
+    assert system.fpga.disable_qpll1 == value
+    assert system.clock.use_vcxo_double is False
+
+
+def test_a_list_of_switches_takes_a_list_of_booleans():
+    preset = synthetic.bench_mxfe()
+    key = "rx.datapath.cddc_enabled"
+    for value in (["no"] * 4, [0, 0, 0, 0], False):
+        message = _refused({key: value}, preset)
+        assert key in message
+        assert "takes a list of true or false" in message
+    system = boards.build_preset(
+        preset, pin="topology", overrides={key: [True] * 4}
+    )
+    link = system.board.links["rx"].link
+    assert link.datapath.cddc_enabled == [True] * 4
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "fpga.ref_clock_max",
+        "clock.vco_min",
+        "clock.m1",
+        "rx.datapath.decimation",
+    ],
+)
+@pytest.mark.parametrize("value", ["x", "3", None, True, {"a": 1}])
+def test_a_numeric_setting_takes_numbers_only(key, value):
+    message = _refused({key: value})
+    assert key in message
+    assert "takes a number" in message
+    assert repr(value) in message
+
+
+def test_a_list_of_numbers_is_for_a_setting_with_choices():
+    # A divider can be left to the solver within a list, a limit cannot
+    system = boards.build(
+        "daq2", "zcu102", pin="topology", overrides={"clock.m1": [3, 4]}
+    )
+    assert system.clock.m1 == [3, 4]
+    assert "clock.m1" in _refused({"clock.m1": [3, "4"]})
+    message = _refused({"fpga.ref_clock_max": [500e6]})
+    assert "fpga.ref_clock_max" in message
+    assert "takes a number, not [500000000.0]" in message
+
+
+@pytest.mark.parametrize("value", [5, True, None])
+def test_a_named_choice_takes_text(value):
+    message = _refused({"fpga.transceiver_type": value})
+    assert "fpga.transceiver_type" in message
+    assert "takes text" in message
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        ({"K": "x"}, "rx.jesd.K takes a number, not 'x'"),
+        ({"K": None}, "rx.jesd.K takes a number, not None"),
+        ({"M": [2]}, "rx.jesd.M takes a number, not [2]"),
+        ({"HD": True}, "rx.jesd.HD takes a number, not True"),
+        ({"jesd_class": [1]}, "rx.jesd.jesd_class takes text, not [1]"),
+    ],
+)
+@pytest.mark.parametrize("pin", ["reference", "topology"])
+def test_jesd_overrides_take_numbers(pin, value, text):
+    assert text in _refused({"rx.jesd": value}, pin=pin)
+
+
+def test_a_jesd_value_can_be_left_to_the_mode_table():
+    # HD is 1 on the four lanes of the board and 0 in this mode
+    overrides = {
+        "rx.sample_rate": 500e6,
+        "rx.jesd": {"L": 2, "F": 2, "HD": None},
+    }
+    system = boards.build("daq2", "zcu102", pin="topology", overrides=overrides)
+    adc = system.converter[0]
+    assert (adc.L, adc.HD) == (2, 0)
+
+
+@pytest.mark.parametrize(
+    "overrides, key",
+    [
+        ({"vcxo": math.nan}, "vcxo"),
+        ({"vcxo": math.inf}, "vcxo"),
+        ({"rx.sample_rate": math.nan}, "rx.sample_rate"),
+        ({"fpga.ref_clock_max": math.inf}, "fpga.ref_clock_max"),
+        ({"clock.vco_min": -math.inf}, "clock.vco_min"),
+        ({"clock.m1": [3, math.nan]}, "clock.m1"),
+        ({"rx.jesd": {"K": math.nan}}, "rx.jesd"),
+        ({"fpga.qpll_clkout_rate": [{"a": math.inf}]}, "qpll_clkout_rate"),
+    ],
+)
+@pytest.mark.parametrize("pin", ["reference", "topology"])
+def test_overrides_are_finite(pin, overrides, key):
+    message = _refused(overrides, pin=pin)
+    assert key in message
+    assert "is not finite" in message
+
+
+@pytest.mark.parametrize(
+    "overrides, texts",
+    [
+        ({"clock.m1": 99}, ["clock.m1=99", "[3, 4, 5]"]),
+        ({"fpga.max_lane_rate": 5}, ["fpga.max_lane_rate=5"]),
+        (
+            {"fpga.ref_clock_constraint": "nope"},
+            ["fpga.ref_clock_constraint='nope'", "Unconstrained"],
+        ),
+        (
+            {"rx.datapath.decimation": 3},
+            ["rx.datapath.decimation=3", "Choices: 1, 2, 4, 8, 16"],
+        ),
+        ({"rx.jesd": {"CS": 9}}, ["rx.jesd.CS=9", "Choices: 0, 1, 2, 3"]),
+        ({"rx.jesd": {"K": 16}}, ["rx.jesd={'K': 16}", "Invalid K value"]),
+        ({"rx.xcvr_pll": "nope"}, ["rx.xcvr_pll", "XCVR_CPLL"]),
+        (
+            {"rx.out_clk": "nope", "tx.out_clk": "XCVR_REFCLK"},
+            ["rx.out_clk='nope'", "XCVR_PROGDIV_CLK"],
+        ),
+    ],
+)
+def test_a_value_the_model_refuses_is_named(overrides, texts):
+    message = _refused(overrides)
+    for text in texts:
+        assert text in message
+
+
+def test_only_a_refusal_of_the_model_is_a_value_error(monkeypatch):
+    # A failure of another kind while wiring is a bug and stays visible
+    def fail(self):
+        raise KeyError("wiring")
+
+    monkeypatch.setattr(adijif.system, "initialize", fail)
+    with pytest.raises(KeyError, match="wiring"):
+        boards.build("daq2", "zcu102")
 
 
 def test_out_clk_for_one_link_only_is_refused():

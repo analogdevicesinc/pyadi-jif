@@ -11,6 +11,7 @@ import json
 import numpy as np
 import pytest
 
+import adijif
 import adijif.agent_api as agent_api
 from adijif import boards
 from adijif.boards import registry
@@ -321,6 +322,38 @@ def test_solve_board_refuses_bad_overrides(overrides_json, text):
     )
 
     assert text in result["error"]
+
+
+@pytest.mark.parametrize(
+    "overrides_json, text",
+    [
+        ('{"fpga.disable_qpll1": "False"}', "fpga.disable_qpll1 takes true"),
+        ('{"fpga.force_qpll": "no"}', "fpga.force_qpll takes true or false"),
+        ('{"fpga.ref_clock_max": "x"}', "fpga.ref_clock_max takes a number"),
+        ('{"rx.jesd": {"K": "x"}}', "rx.jesd.K takes a number, not 'x'"),
+        ('{"rx.jesd": {"K": 16}}', "rx.jesd={'K': 16}"),
+        ('{"fpga.ref_clock_max": Infinity}', "fpga.ref_clock_max=inf"),
+        ('{"fpga.ref_clock_max": 1e999}', "fpga.ref_clock_max=inf"),
+        ('{"clock.m1": [3, -Infinity]}', "clock.m1=[3, -inf]"),
+        ('{"vcxo": NaN}', "vcxo=nan: nan is not finite"),
+    ],
+)
+def test_solve_board_names_the_override_it_refuses(
+    monkeypatch, overrides_json, text
+):
+    # Nothing of this reaches the solver, which writes to the output of
+    # the process itself
+    def solve(self, *args, **kwargs):
+        raise RuntimeError("solved")
+
+    monkeypatch.setattr(adijif.system, "solve", solve)
+    result = agent_api.solve_board(
+        "daq2", "zcu102", pin="topology", overrides_json=overrides_json
+    )
+
+    assert result["error"].startswith("Configuration error: ")
+    assert text in result["error"]
+    json.dumps(result, allow_nan=False)
 
 
 def test_solve_board_refuses_an_unknown_pin_and_format():
