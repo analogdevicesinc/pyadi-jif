@@ -103,7 +103,8 @@ def _rx(
         out_clk: Output clock select of the transceiver.
         nodes: M whose data paths the tree has nodes for, when that is not
             the M of the link.
-        framing: JESD parameters and sample rate.
+        framing: JESD parameters, sample rate and any further field of the
+            link.
 
     Returns:
         LinkSetup: The link.
@@ -143,7 +144,8 @@ def _tx(
         out_clk: Output clock select of the transceiver.
         nodes: M whose data paths the tree has nodes for, when that is not
             the M of the link.
-        framing: JESD parameters and sample rate.
+        framing: JESD parameters, sample rate and any further field of the
+            link.
 
     Returns:
         LinkSetup: The link.
@@ -307,6 +309,36 @@ def _hd(value: int, dts: str, tx_line: int, rx_line: int) -> tuple:
     )
 
 
+# Dividers of the transceiver PLLs that the Linux driver finds first
+# (drivers/iio/jesd204/xilinx_transceiver.c:397-417,535-564 at Linux
+# 4b2e305bc496). M is 1 on every board here.
+
+
+def _qpll(n: int) -> dict[str, int]:
+    """Dividers of a QPLL.
+
+    Args:
+        n: Feedback divider.
+
+    Returns:
+        dict[str, int]: The set, as ``xcvr_pll_dividers`` takes it.
+    """
+    return {"m": 1, "n": n}
+
+
+def _cpll(n1: int, n2: int) -> dict[str, int]:
+    """Dividers of a CPLL.
+
+    Args:
+        n1: Feedback divider N1.
+        n2: Feedback divider N2.
+
+    Returns:
+        dict[str, int]: The set, as ``xcvr_pll_dividers`` takes it.
+    """
+    return {"m": 1, "n1": n1, "n2": n2}
+
+
 # util_adxcvr builds both QPLLs of a GTHE4 with CLKOUT_RATE "HALF":
 # library/xilinx/util_adxcvr/util_adxcvr_xcm.v:387,411 at HDL 4840c81f2
 _ZCU102 = {
@@ -323,6 +355,7 @@ def _m8_l4(
     rx: tuple[int, int] = (4, 4),
     tx: tuple[int, int] = (8, 6),
     rx_pll: str = "XCVR_CPLL",
+    n: int = 20,
     **more: object,
 ) -> Variant:
     """M = 8, L = 4 on zcu102: mode 10 for receive and 9 for transmit.
@@ -333,7 +366,9 @@ def _m8_l4(
         pll2_hz: Rate of the HMC7044 VCO.
         rx: Decimation of the main data paths and of the channelizers.
         tx: Interpolation of the main data paths and of the channelizers.
-        rx_pll: Transceiver PLL of the receive link.
+        rx_pll: Transceiver PLL of the receive link. A CPLL has the
+            dividers for a 500 MHz reference and 10 Gbps.
+        n: Feedback divider of the QPLL.
         more: Further fields of the variant.
 
     Returns:
@@ -342,8 +377,22 @@ def _m8_l4(
     framing = _framing(8, 4, 4, 16, sample_rate_hz, HD=0)
     return _variant(
         name,
-        _rx(*rx, rx_pll, "XCVR_REFCLK_DIV2", **framing),
-        _tx(*tx, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
+        _rx(
+            *rx,
+            rx_pll,
+            "XCVR_REFCLK_DIV2",
+            xcvr_pll_dividers=(
+                _cpll(5, 2) if rx_pll == "XCVR_CPLL" else _qpll(n)
+            ),
+            **framing,
+        ),
+        _tx(
+            *tx,
+            "XCVR_QPLL",
+            "XCVR_REFCLK_DIV2",
+            xcvr_pll_dividers=_qpll(n),
+            **framing,
+        ),
         pll2_hz,
         **_ZCU102,
         **more,
@@ -358,6 +407,8 @@ def _m4_l8(
 ) -> Variant:
     """M = 4, L = 8 at 1.5 GSPS on zcu102: mode 18 and 17, 15 Gbps lanes.
 
+    The one QPLL makes the 15 GHz of both links from a 750 MHz reference.
+
     Args:
         name: Variant name.
         decimation: Decimation of the main data paths and of the
@@ -369,6 +420,7 @@ def _m4_l8(
         Variant: The variant.
     """
     framing = _framing(4, 8, 1, 16, 1.5e9, HD=hd)
+    framing["xcvr_pll_dividers"] = _qpll(20)
     return _variant(
         name,
         _rx(*decimation, "XCVR_QPLL", "XCVR_REFCLK_DIV2", **framing),
@@ -382,8 +434,24 @@ def _m4_l8(
 # The slowest links of the family: 2 Gbps lanes to the FPGA, 4 Gbps from it
 _204B_TXMODE9_RXMODE4 = _variant(
     "204b_txmode9_rxmode4",
-    _rx(6, 16, "XCVR_CPLL", "XCVR_REFCLK_DIV2", **_framing(8, 2, 8, 16, 25e6)),
-    _tx(12, 4, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 100e6)),
+    # 100 MHz * 5 * 4 is 2 GHz, for 2 Gbps with an output divider of 2, and
+    # 100 MHz * 160 is 16 GHz, for 4 Gbps with one of 4
+    _rx(
+        6,
+        16,
+        "XCVR_CPLL",
+        "XCVR_REFCLK_DIV2",
+        xcvr_pll_dividers=_cpll(5, 4),
+        **_framing(8, 2, 8, 16, 25e6),
+    ),
+    _tx(
+        12,
+        4,
+        "XCVR_QPLL",
+        "XCVR_REFCLK",
+        xcvr_pll_dividers=_qpll(160),
+        **_framing(8, 4, 4, 16, 100e6),
+    ),
     2_400_000_000,
     fpga_attrs=_ZCU102["fpga_attrs"],
     deviations=(
@@ -395,6 +463,7 @@ _204B_TXMODE9_RXMODE4 = _variant(
 # JESD204C on zcu102: one lane each way, 5.98125 Gbps to the FPGA and twice
 # that from it.
 # The transceivers of a GTH make twice the link clock and divide it by two.
+# Both links run on 181.25 MHz * 66 = 11.9625 GHz.
 _204C_TXMODE0_RXMODE1 = _variant(
     "204c_txmode0_rxmode1",
     _rx(
@@ -402,6 +471,7 @@ _204C_TXMODE0_RXMODE1 = _variant(
         8,
         "XCVR_QPLL",
         "XCVR_PROGDIV_CLK",
+        xcvr_pll_dividers=_qpll(66),
         **_framing_c(8, 1, 12, 1, 64, Fraction(181_250_000, 3)),
     ),
     _tx(
@@ -409,6 +479,7 @@ _204C_TXMODE0_RXMODE1 = _variant(
         4,
         "XCVR_QPLL",
         "XCVR_PROGDIV_CLK",
+        xcvr_pll_dividers=_qpll(66),
         **_framing_c(8, 1, 12, 1, 64, Fraction(362_500_000, 3)),
     ),
     2_900_000_000,
@@ -428,11 +499,16 @@ _204C_TXMODE0_RXMODE1 = _variant(
 )
 
 # zc706 (GTXE2): one QPLL serves both directions, and the transceiver
-# reference is the link clock, 250 MHz.
+# reference is the link clock, 250 MHz. Times 40 it is the VCO, 10 GHz.
+_ZC706_XCVR = {
+    "xcvr_pll": "XCVR_QPLL",
+    "out_clk": "XCVR_REFCLK",
+    "xcvr_pll_dividers": _qpll(40),
+}
 _ZC706_M8_L4 = _variant(
     "default",
-    _rx(4, 4, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 250e6, HD=0)),
-    _tx(6, 8, "XCVR_QPLL", "XCVR_REFCLK", **_framing(8, 4, 4, 16, 250e6, HD=0)),
+    _rx(4, 4, **_ZC706_XCVR, **_framing(8, 4, 4, 16, 250e6, HD=0)),
+    _tx(6, 8, **_ZC706_XCVR, **_framing(8, 4, 4, 16, 250e6, HD=0)),
     3_000_000_000,
 )
 
@@ -443,15 +519,13 @@ _ZC706_NP12 = _variant(
     _rx(
         4,
         3,
-        "XCVR_QPLL",
-        "XCVR_REFCLK",
+        **_ZC706_XCVR,
         **_framing(8, 2, 6, 12, Fraction(500_000_000, 3)),
     ),
     _tx(
         6,
         6,
-        "XCVR_QPLL",
-        "XCVR_REFCLK",
+        **_ZC706_XCVR,
         **_framing(8, 2, 6, 12, Fraction(500_000_000, 3)),
     ),
     3_000_000_000,
@@ -556,6 +630,9 @@ register(
                     pll2_hz=2_880_000_000,
                     rx=(3, 8),
                     rx_pll="XCVR_QPLL",
+                    # 288 MHz * 40 is 11.52 GHz, for 5.76 Gbps: 20 would
+                    # put the VCO below its band
+                    n=40,
                 ),
                 _m4_l8(
                     "m4_l8",

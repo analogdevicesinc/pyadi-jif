@@ -16,6 +16,8 @@ Which source wins:
   when the links start (see ``sysref_policy``, rule ``hmc7044``);
 - the device clocks of the FPGA: the driver of the JESD204 link core, which
   sets them when the links start;
+- the reference and feedback dividers of a transceiver PLL on zcu102 and
+  zc706: the driver, which takes the first set its search finds;
 - the lane rate: the HDL project, or the JESD204 core driver where the
   device tree runs another rate than the project was built for;
 - the transceivers of a Versal carrier: the HDL project. No driver changes
@@ -58,6 +60,7 @@ _JESD_CORE = "drivers/jesd204/jesd204-core.c"
 _JESD_RX = "drivers/iio/jesd204/axi_jesd204_rx.c"
 _JESD_TX = "drivers/iio/jesd204/axi_jesd204_tx.c"
 _ADXCVR = "drivers/iio/jesd204/axi_adxcvr.c"
+_XCVR = "drivers/iio/jesd204/xilinx_transceiver.c"
 _AD9081 = "drivers/iio/adc/ad9081.c"
 _AD9081_ADC = "drivers/iio/adc/ad9081/adi_ad9081_adc.c"
 _AD9081_DEVICE = "drivers/iio/adc/ad9081/adi_ad9081_device.c"
@@ -472,6 +475,32 @@ _COMPACT = {
 }
 
 
+def _dividers(
+    vco: float, rates: str, d: int = 1, **feedback: int
+) -> dict[str, Val]:
+    """Dividers of a transceiver PLL as its driver computes them.
+
+    M is 1 in every set.
+
+    Args:
+        vco: VCO rate in hertz.
+        rates: Reference and lane rate the driver searches for.
+        d: Output divider D.
+        feedback: ``n1`` and ``n2`` of a CPLL, or ``n`` of a QPLL.
+
+    Returns:
+        dict[str, Val]: Expected values of the FPGA section of a link.
+    """
+    lines = "535-564" if "n" in feedback else "397-417"
+    cite = f"{_XCVR}:{lines} (first hit for {rates})"
+    values = {
+        key: Val(value, "runtime", cite=cite)
+        for key, value in {**feedback, "m": 1, "d": d}.items()
+    }
+    values["vco"] = Val(vco, "derived")
+    return values
+
+
 def _link(
     name: str,
     dts: str,
@@ -485,6 +514,7 @@ def _link(
     HD: int,
     jesd204c: _Framing | None = None,
     lines_apart: Mapping[str, int] = MappingProxyType(_SPACED),
+    fpga: Mapping[str, Val] = MappingProxyType({}),
 ) -> RefLink:
     """Reference of one link.
 
@@ -505,6 +535,7 @@ def _link(
         jesd204c: Parameters of a JESD204C link. A JESD204B link has S = 1
             and K = 32 in every tree.
         lines_apart: ``_SPACED`` or ``_COMPACT``.
+        fpga: Dividers of the transceiver PLL, from ``_dividers``.
 
     Returns:
         RefLink: Expected values of the link.
@@ -538,6 +569,7 @@ def _link(
         xcvr_pll=xcvr_pll,
         out_clk=out_clk,
         converter=converter,
+        fpga=fpga,
     )
 
 
@@ -729,6 +761,7 @@ def _m8_l4_reference(
             Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:18"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
             HD=0,
+            fpga=_dividers(5e9, "500 MHz and 10 Gbps", n1=5, n2=2),
         ),
         _link(
             "tx",
@@ -747,6 +780,7 @@ def _m8_l4_reference(
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
             HD=0,
+            fpga=_dividers(10e9, "500 MHz and 10 Gbps", n=20),
         ),
     )
     return _reference(
@@ -871,6 +905,7 @@ def _m8_l4_qpllrx_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{dts}:79"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:80"),
             HD=0,
+            fpga=_dividers(11.5e9, "575 MHz and 11.5 Gbps", n=20),
         ),
         _link(
             "tx",
@@ -889,6 +924,7 @@ def _m8_l4_qpllrx_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
             HD=0,
+            fpga=_dividers(11.5e9, "575 MHz and 11.5 Gbps", n=20),
         ),
     )
     return _reference(
@@ -949,6 +985,7 @@ def _m8_l4_overlay_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{dts}:445"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:446"),
             HD=0,
+            fpga=_dividers(11.52e9, "288 MHz and 5.76 Gbps", d=2, n=40),
         ),
         _link(
             "tx",
@@ -967,6 +1004,7 @@ def _m8_l4_overlay_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{dts}:466"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:467"),
             HD=0,
+            fpga=_dividers(11.52e9, "288 MHz and 5.76 Gbps", d=2, n=40),
         ),
     )
     return _reference(
@@ -1019,6 +1057,7 @@ def _m4_l8_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:132"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:133"),
             HD=0,
+            fpga=_dividers(15e9, "750 MHz and 15 Gbps", n=20),
         ),
         _link(
             "tx",
@@ -1037,6 +1076,7 @@ def _m4_l8_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
             HD=0,
+            fpga=_dividers(15e9, "750 MHz and 15 Gbps", n=20),
         ),
     )
     return _reference(
@@ -1094,6 +1134,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             Val("XCVR_CPLL", "dt", {"hdl": "XCVR_QPLL0"}, f"{dts}:52"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:53"),
             HD=1,
+            fpga=_dividers(2e9, "100 MHz and 2 Gbps", d=2, n1=5, n2=4),
         ),
         _link(
             "tx",
@@ -1112,6 +1153,7 @@ def _204b_txmode9_rxmode4_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{dts}:57"),
             Val("XCVR_REFCLK", "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:58"),
             HD=1,
+            fpga=_dividers(16e9, "100 MHz and 4 Gbps", d=4, n=160),
         ),
     )
     return _reference(
@@ -1203,6 +1245,7 @@ def _zc706_link(
             f"{_ZC706_DTS}:{out}",
         ),
         HD,
+        fpga=_dividers(10e9, "250 MHz and 10 Gbps", n=40),
     )
 
 
@@ -1396,6 +1439,7 @@ def _ad9082_m4_l8_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{dts}:19"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{dts}:20"),
             HD=1,
+            fpga=_dividers(15e9, "750 MHz and 15 Gbps", n=20),
         ),
         _link(
             "tx",
@@ -1414,6 +1458,7 @@ def _ad9082_m4_l8_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val("XCVR_REFCLK_DIV2", "dt", cite=f"{_DEFAULT}:154"),
             HD=1,
+            fpga=_dividers(15e9, "750 MHz and 15 Gbps", n=20),
         ),
     )
     return _reference(
@@ -2325,6 +2370,7 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{dts}:53"),
             Val(select, "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:54"),
             HD=1,
+            fpga=_dividers(11.9625e9, "181.25 MHz and 5.98125 Gbps", d=2, n=66),
             jesd204c=_Framing(1, 64),
         ),
         _link(
@@ -2347,6 +2393,7 @@ def _204c_txmode0_rxmode1_reference() -> Reference:
             Val("XCVR_QPLL", "dt", cite=f"{_DEFAULT}:153"),
             Val(select, "dt", {"hdl": "XCVR_REFCLK_DIV2"}, f"{dts}:59"),
             HD=1,
+            fpga=_dividers(11.9625e9, "181.25 MHz and 11.9625 Gbps", n=66),
             jesd204c=_Framing(1, 64),
         ),
     )

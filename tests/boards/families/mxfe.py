@@ -332,9 +332,10 @@ _204B_TXMODE9_RXMODE4 = {
     "jesd_dac.sample_clock": 100e6,
     "jesd_dac.HD": 1,
     "fpga_dac.out_clk_select": "XCVR_REFCLK",
+    # 100 MHz * 5 * 4 is 2 GHz, and 100 MHz * 160 is 16 GHz
+    "fpga_adc.vco": 2e9,
+    "fpga_dac.vco": 16e9,
 }
-# The VCO rates are a choice of the transceiver, not of the tree
-del _204B_TXMODE9_RXMODE4["fpga_adc.vco"], _204B_TXMODE9_RXMODE4["fpga_dac.vco"]
 
 # zynq-zc706-adv7511-ad9081-np12.dts: DAC 6 GHz over 6 and 6, ADC 2 GHz over 4
 # and 3, modes 4 and 5 with 12-bit samples at 10 Gbps
@@ -408,6 +409,53 @@ SPOT_CHECKS = {
         **_VCXO_122P88,
     },
     "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _DIRECT_CLOCK,
+}
+
+
+def _dividers(link, d=1, **feedback):
+    """Dividers of the PLL of one link. M is 1 on every board."""
+    values = {"m": 1, "d": d, **feedback}
+    return {f"fpga_{link}.{key}": value for key, value in values.items()}
+
+
+def _both(**dividers):
+    return {**_dividers("adc", **dividers), **_dividers("dac", **dividers)}
+
+
+# What the transceiver driver programs (xilinx_transceiver.c:397-417 for a
+# CPLL, N1 5 before 4 and N2 from 5 down, and :535-564 for a QPLL, N from the
+# bottom of its table). The lane rate is VCO * 2 / D for a CPLL and VCO / D
+# for a QPLL.
+# 500 MHz * 5 * 2 = 5 GHz and 500 MHz * 20 = 10 GHz, both 10 Gbps
+_CPLL_AND_QPLL = {**_dividers("adc", n1=5, n2=2), **_dividers("dac", n=20)}
+_DRIVER_DIVIDERS = {
+    "zynqmp-zcu102-rev10-ad9081/m8_l4": _CPLL_AND_QPLL,
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_vcxo122p88": _CPLL_AND_QPLL,
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_tdd": _CPLL_AND_QPLL,
+    # 575 MHz * 20 = 11.5 GHz
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_qpllrx": _both(n=20),
+    # 288 MHz * 40 / 2 = 5.76 Gbps
+    "zynqmp-zcu102-rev10-ad9081/m8_l4/m8_l4_overlay": _both(n=40, d=2),
+    # 750 MHz * 20 = 15 GHz
+    "zynqmp-zcu102-rev10-ad9081/m4_l8": _both(n=20),
+    # 100 MHz * 5 * 4 * 2 / 2 = 2 Gbps and 100 MHz * 160 / 4 = 4 Gbps
+    "zynqmp-zcu102-rev10-ad9081/204b_txmode9_rxmode4": {
+        **_dividers("adc", n1=5, n2=4, d=2),
+        **_dividers("dac", n=160, d=4),
+    },
+    # 250 MHz * 40 = 10 GHz
+    "zynq-zc706-adv7511-ad9081": _both(n=40),
+    "zynq-zc706-adv7511-ad9081/np12": _both(n=40),
+    "zynqmp-zcu102-rev10-ad9082-m4-l8": _both(n=20),
+    "zynq-zc706-adv7511-ad9082": _both(n=40),
+    "zynqmp-zcu102-rev10-stingray": _CPLL_AND_QPLL,
+    "zynqmp-zcu102-rev10-stingray/vcxo100": _CPLL_AND_QPLL,
+    "zynqmp-zcu102-rev10-stingray/direct-clk": _CPLL_AND_QPLL,
+    "zynqmp-zcu102-rev10-stingray/vcxo100-direct-clk": _CPLL_AND_QPLL,
+}
+SPOT_CHECKS = {
+    boot_dir: {**values, **_DRIVER_DIVIDERS[boot_dir]}
+    for boot_dir, values in SPOT_CHECKS.items()
 }
 
 
@@ -621,6 +669,21 @@ def check_the_links_of_the_blocked_204c_entries():
             assert link.jesd["jesd_class"].value == "jesd204c"
             assert abs(link.sample_rate_hz.value - of(rate)) < 1
             assert link.lane_rate_hz.value == of(lane_rate)
+
+
+def check_the_dividers_of_the_blocked_204c_entry_on_zcu102():
+    # 181.25 MHz * 66 = 11.9625 GHz: the transmit lane rate, and twice that
+    # of the receive link
+    preset = boards.get_preset(
+        "ad9081_fmca_ebz", "zcu102", "204c_txmode0_rxmode1"
+    )
+    assert preset.status == "blocked"
+    for link, d in (("rx", 2), ("tx", 1)):
+        (ref,) = (r for r in preset.reference.links if r.name == link)
+        (design,) = (r for r in preset.design.links if r.name == link)
+        found = {name: value.value for name, value in ref.fpga.items()}
+        assert found == {"m": 1, "n": 66, "d": d, "vco": 11.9625e9}
+        assert design.xcvr_pll_dividers == {"m": 1, "n": 66}
 
 
 def check_the_clocks_of_the_blocked_204c_entries():
