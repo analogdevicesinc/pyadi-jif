@@ -1051,7 +1051,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             List[str]: Allowed mux selections, as a new list.
 
         Raises:
-            Exception: Link layer output clock select invalid
+            Exception: Link layer output clock select invalid, or not given
+                for the converter
         """
         out_clk_select = self._out_clk_select
         if isinstance(out_clk_select, dict):
@@ -1061,6 +1062,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
                     + converter.name
                 )
             out_clk_select = out_clk_select[converter]
+        # The dict or list is the one in use, and can be changed in place
+        out_clk_select = self._check_out_clk_select(out_clk_select)
         if isinstance(out_clk_select, str):
             return [out_clk_select]
         return list(out_clk_select)

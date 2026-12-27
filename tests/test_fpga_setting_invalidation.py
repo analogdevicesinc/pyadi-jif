@@ -132,6 +132,14 @@ def test_per_link_dict_changed_in_place_after_a_solve_is_applied():
         ("device_clock_source", "fabric", ["external", "fabric"], "external"),
         ("link_clock_source", "out_clk", "outclk", "device_clock"),
         ("sysref_period", 128, 1024, 256),
+        ("out_clk_select", "XCVR_REFCLK", "REFCLK", "XCVR_PROGDIV_CLK"),
+        # One good name in the list is no reason to pass over the other
+        (
+            "out_clk_select",
+            "XCVR_REFCLK",
+            ["XCVR_REFCLK", "REFCLK"],
+            ["XCVR_REFCLK"],
+        ),
     ],
 )
 def test_entry_of_a_per_link_dict_changed_in_place_is_checked(
@@ -146,7 +154,7 @@ def test_entry_of_a_per_link_dict_changed_in_place_is_checked(
     system.solve()
 
     getattr(system.fpga, setting)[system.converter] = wrong
-    with pytest.raises(ValueError, match="Invalid"):
+    with pytest.raises(Exception, match="Invalid"):
         system.solve()
     getattr(system.fpga, setting)[system.converter] = right
     assert system.solve()
