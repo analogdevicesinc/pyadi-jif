@@ -6,6 +6,8 @@ FPGA have to reach that system, and a pin the board cannot do has to be
 reported as such, not as a mode without a solution.
 """
 
+import warnings
+
 import pytest
 
 import adijif
@@ -173,9 +175,98 @@ def test_clock_chain_search_skips_a_mode_a_setting_does_not_fit(monkeypatch):
         return get_required_clocks(self)
 
     monkeypatch.setattr(adijif.ad9680, "get_required_clocks", refuse_four_lanes)
-    result = _search(*_parts(), mode=None, jesd_class=None)
+    with pytest.warns(
+        UserWarning, match=r"\d+ are refused, the first.*with four lanes"
+    ):
+        result = _search(*_parts(), mode=None, jesd_class=None)
     assert result["L"] != 4
     assert result["bit_clock"] == 10.3125e9
+
+
+def _said(**kwargs):
+    """Result of a search with SYSREF from the FPGA, and its warnings."""
+    conv, clock, fpga = _parts()
+    conv.sysref_source = "fabric"
+    fpga.ref_clock_constraint = "Unconstrained"
+    fpga.sysref_period = kwargs.pop("period")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = _search(
+            conv, clock, fpga, target="sample", sense="min", **kwargs
+        )
+    return result, [str(w.message) for w in caught if w.category is UserWarning]
+
+
+def test_clock_chain_search_says_which_modes_a_setting_left_out():
+    # The multiframe of six modes is 16 cycles of the device clock, and one
+    # of these has the lowest sample rate
+    skip_solver("CPLEX")
+    best, said = _said(period=128, mode=None, jesd_class=None)
+    assert best["sample_clock"] == 300e6 and said == []
+
+    best, said = _said(period=8, mode=None, jesd_class=None)
+    assert best["sample_clock"] == 312.5e6
+    (text,) = said
+    assert "of the 15 JESD modes of AD9680" in text
+    assert "6 are refused, the first, mode '1' (jesd204b), because" in text
+    assert "sysref_period" in text and "A multiple of 16" in text
+
+
+# -- an error in the code of a model is no answer about the mode -------------
+
+
+def _break_the_model(monkeypatch, lanes=None):
+    """Make the converter model fail as one that needs a number does."""
+    get_required_clocks = adijif.ad9680.get_required_clocks
+
+    def fail(self):
+        if lanes is None or self.L == lanes:
+            raise TypeError("made up: not iterable")
+        return get_required_clocks(self)
+
+    monkeypatch.setattr(adijif.ad9680, "get_required_clocks", fail)
+
+
+@pytest.mark.parametrize("mode, count", [("64", 1), (None, 9)])
+def test_clock_chain_search_names_the_error_of_a_model(
+    monkeypatch, mode, count
+):
+    # Used to come back as "No feasible JESD configuration found"
+    skip_solver("CPLEX")
+    _break_the_model(monkeypatch)
+    with pytest.raises(RuntimeError) as error:
+        _search(*_parts(), mode=mode, jesd_class=None)
+    text = str(error.value)
+    assert "TypeError: made up: not iterable" in text
+    assert f"{count} stopped with an error in a model" in text
+    assert "feasible" not in text
+    assert isinstance(error.value.__cause__, TypeError)
+
+
+def test_clock_chain_search_goes_on_after_an_error_of_a_model(monkeypatch):
+    skip_solver("CPLEX")
+    _break_the_model(monkeypatch, lanes=4)
+    with pytest.warns(
+        UserWarning, match="stopped with an error in a model.*TypeError"
+    ):
+        result = _search(*_parts(), mode=None, jesd_class=None)
+    assert result["L"] != 4
+    assert result["bit_clock"] == 10.3125e9
+
+
+def test_clock_chain_search_names_the_error_of_a_mode_change(monkeypatch):
+    skip_solver("CPLEX")
+
+    def fail(self, mode, jesd_class):
+        raise KeyError("made up")
+
+    conv, clock, fpga = _parts()
+    monkeypatch.setattr(adijif.ad9680, "set_quick_configuration_mode", fail)
+    for kwargs in ({"clock": clock, "vcxo": 125e6}, {}):
+        with pytest.raises(RuntimeError, match="KeyError: 'made up'"):
+            adijif.utils.find_extreme_rate(
+                conv, fpga=fpga, mode="64", jesd_class="jesd204b", **kwargs
+            )
 
 
 # -- a gearbox in the link layer ---------------------------------------------

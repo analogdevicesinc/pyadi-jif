@@ -200,9 +200,24 @@ setting the transceiver cannot do, or one that contradicts another, raises
 suit some modes and not others: a [SYSREF made in the FPGA](#sysref-period)
 needs a period of whole multiframes, whose length depends on the mode. A
 mode that is refused, or that the solver finds no solution for, is skipped.
-If no mode is left, the error is that of the refused modes, and it names
-the first of them if they were refused for different reasons. Each solved
-mode is checked like any solve (see
+
+The clock-chain mode doesn't work with every part. Some models need the
+sample clock as a number, and here it is a variable of the solver. A mode
+such a model stops on is skipped as well, but that says nothing about the
+mode. So the search tells you what it left out:
+
+- If a mode was solved, one `UserWarning` counts the modes that were refused
+  and those that stopped with an error in a model, and gives the reason for
+  the first of each. One of them could have a better rate, for refused modes
+  with another setting.
+- If no mode was solved and a model stopped with an error, the search raises
+  `RuntimeError`. It names the error, which is also its `__cause__`.
+- If modes were only refused, the error is the `ValueError` of these. It names
+  the first of them if they were refused for different reasons.
+- `No feasible JESD configuration found` means that the solver found no
+  solution for any mode.
+
+Each solved mode is checked like any solve (see
 [Constraints and Optimization](optimization.md)).
 
 ## Result shape

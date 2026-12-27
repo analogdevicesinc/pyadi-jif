@@ -251,32 +251,102 @@ class _RefusedMode(_InfeasibleMode):
     can still do. If none does, the caller gets to see the error.
     """
 
-    @property
-    def error(self) -> ValueError:
-        """The error of the part."""
-        return self.args[0]
+
+class _CrashedMode(_InfeasibleMode):
+    """Internal sentinel: the code of a model failed with this mode.
+
+    The error is the argument. It says nothing about the mode: a model that
+    needs the sample clock as a number fails where the search has a variable.
+    """
 
 
-def _refusal(conv: converter, refused: List[tuple], tried: int) -> ValueError:
-    """Make the error of a search whose modes were refused.
+def _skipped(error: Exception) -> _InfeasibleMode:
+    """Sort the error that kept a mode from being solved.
+
+    Args:
+        error: What was raised while the mode was set, built or solved.
+
+    Returns:
+        _InfeasibleMode: ``_RefusedMode`` for a ``ValueError``, how a part
+            refuses a setting. The sentinel itself for a bare ``Exception``
+            and an assertion: the solver has no solution, or a model says
+            in the older way that it cannot do the mode. ``_CrashedMode``
+            for anything else.
+    """
+    if isinstance(error, ValueError):
+        return _RefusedMode(error)
+    if type(error) is Exception or isinstance(error, AssertionError):
+        return _InfeasibleMode(error)
+    return _CrashedMode(error)
+
+
+def _first_reason(what: str, skipped: List[tuple]) -> str:
+    """Count the modes that share a fate and say why, for the first.
+
+    Args:
+        what: What happened to them, after their number.
+        skipped: JESD class, mode and error of every one.
+
+    Returns:
+        str: The sentence, empty without one.
+    """
+    if not skipped:
+        return ""
+    jesd_class, mode, error = skipped[0]
+    kind = "" if isinstance(error, ValueError) else type(error).__name__ + ": "
+    return (
+        f" {len(skipped)} {what}, the first, mode {mode!r} ({jesd_class}), "
+        f"because: {kind}{error}"
+    )
+
+
+def _no_mode_left(
+    conv: converter,
+    tried: int,
+    refused: List[tuple],
+    crashed: List[tuple],
+    infeasible: List[tuple],
+) -> Exception:
+    """Make the error of a search without a result.
 
     Args:
         conv: Converter that was searched.
-        refused: JESD class, mode and error of every mode refused.
         tried: Number of modes tried.
+        refused: JESD class, mode and error of every mode a part refused.
+        crashed: The same for the modes a model failed on.
+        infeasible: The same for the modes without a solution, those that
+            have a reason.
 
     Returns:
-        ValueError: The error of the part where it says the same for every
-            mode that was refused, else one that names the first mode.
+        Exception: A ``RuntimeError`` that names the error of the model code
+            where there was one. Else, where modes were refused, the error
+            of the part if it says the same for all of these, or a
+            ``ValueError`` that names the first. A bare ``Exception`` when
+            no mode has a solution.
     """
-    jesd_class, mode, error = refused[0]
-    if len({str(item[2]) for item in refused}) == 1:
+    if crashed:
+        error = RuntimeError(
+            f"The search over the JESD modes of {conv.name} found nothing, "
+            f"and that does not say there is nothing. Of {tried} modes"
+            + _first_reason("stopped with an error in a model", crashed)
+            + ("." if refused else "")
+            + _first_reason("are refused", refused)
+        )
+        error.__cause__ = crashed[0][2]
         return error
-    return ValueError(
-        f"No JESD mode of {conv.name} can be solved with these settings. "
-        f"{len(refused)} of {tried} are refused, the first, mode {mode!r} "
-        f"({jesd_class}), because: {error}"
-    )
+    if refused:
+        if len({str(item[2]) for item in refused}) == 1:
+            return refused[0][2]
+        return ValueError(
+            f"No JESD mode of {conv.name} can be solved with these settings. "
+            f"Of {tried} modes" + _first_reason("are refused", refused)
+        )
+    text = f"No feasible JESD configuration found for {conv.name}"
+    for jesd_class, mode, error in infeasible:
+        if str(error) and str(error) != "No solution found":
+            text += f". Mode {mode!r} ({jesd_class}): {error}"
+            break
+    return Exception(text)
 
 
 def _fpga_max_lane_rate(fpga_obj: fpga) -> float:
@@ -390,7 +460,7 @@ def _solve_one_mode(
     try:
         conv.set_quick_configuration_mode(mode, jesd_class)
     except Exception as e:
-        raise _InfeasibleMode() from e
+        raise _skipped(e) from e
 
     lanes = conv.instances * conv.L
     if fpga_max_lanes is not None and lanes > fpga_max_lanes:
@@ -474,10 +544,11 @@ def _solve_one_mode_with_clock(
     can't tolerate a solver expression are bypassed (variable bounds enforce
     the same limits).
 
-    Raises ``_InfeasibleMode`` when the mode cannot be solved, and
+    Raises ``_InfeasibleMode`` when the mode cannot be solved,
     ``_RefusedMode``, which holds the ``ValueError``, when a part refuses
-    its settings with the framing of the mode. The solved configuration is
-    checked with ``system.verify_solution`` like the result of any solve.
+    its settings with the framing of the mode, and ``_CrashedMode``, which
+    holds the error, when the code of a model fails. The solved configuration
+    is checked with ``system.verify_solution`` like the result of any solve.
     """
     import adijif  # local: utils sits below system in the dependency graph
     from adijif.sys.verification import sysref_above_the_limit
@@ -494,7 +565,7 @@ def _solve_one_mode_with_clock(
     try:
         conv_local.set_quick_configuration_mode(mode, jesd_class)
     except Exception as e:
-        raise _InfeasibleMode() from e
+        raise _skipped(e) from e
 
     if conv_local.instances * conv_local.L > fpga_local.max_serdes_lanes:
         raise _InfeasibleMode()
@@ -558,17 +629,16 @@ def _solve_one_mode_with_clock(
     try:
         sys_obj.initialize()
         sys_obj._solve_cplex()
-    except ValueError as e:
-        # A part refuses a setting. Some hold for every mode: a PLL or
-        # QPLL output rate the transceiver lacks, settings that contradict
-        # each other, a dict keyed by a converter that is not the one
-        # searched. Then no mode is left, and the caller sees this. Others
-        # depend on the framing, as a SYSREF period does on F and K.
-        raise _RefusedMode(e) from e
     except Exception as e:
-        # "No solution found" from the solver, and the errors of model
-        # code that cannot take a solver expression as sample clock
-        raise _InfeasibleMode() from e
+        # A part refuses a setting with a ValueError. Some hold for every
+        # mode: a PLL or QPLL output rate the transceiver lacks, settings
+        # that contradict each other, a dict keyed by a converter that is
+        # not the one searched. Then no mode is left, and the caller sees
+        # this. Others depend on the framing, as a SYSREF period does on F
+        # and K. "No solution found" is the answer of the solver. The rest
+        # are errors of model code, such as one that cannot take a solver
+        # expression as sample clock.
+        raise _skipped(e) from e
 
     sc_value = sys_obj._solution.get_value(sc_var)
     # Rebind to a scalar so component get_config() calls (which compare
@@ -639,8 +709,13 @@ def find_extreme_rate(
     When ``mode`` is omitted, every mode in
     ``conv.quick_configuration_modes`` is tried and the best result is
     returned. A mode that a part refuses with its settings is left out,
-    such as one whose multiframe ``fpga.sysref_period`` does not fit; the
-    error of the part is raised only if no mode is left. The input ``conv`` (and ``clock``, ``fpga``) is not
+    such as one whose multiframe ``fpga.sysref_period`` does not fit, and so
+    is one the code of a model fails on. The best of the others is then the
+    result, and one ``UserWarning`` counts the modes left out and gives the
+    reason for the first: with another setting one of them can have a better
+    rate. If no mode is left, the error of the part is raised, or one that
+    names the error of the model. A mode without a solution is left out
+    without a word. The input ``conv`` (and ``clock``, ``fpga``) is not
     mutated; each attempt runs on a deep copy.
 
     With a clock chain every setting of ``fpga`` is applied as in a system
@@ -691,6 +766,8 @@ def find_extreme_rate(
         NotImplementedError: ``solver != "CPLEX"`` or CPLEX is not installed.
         adijif.SolutionVerificationError: A solved mode of the clock chain
             breaks a clock rule.
+        RuntimeError: No mode was solved, and the code of a model failed on
+            at least one. The error it failed with is named and is the cause.
         Exception: No feasible mode found, or the converter is nested.
     """
     if target not in ("lane", "sample"):
@@ -735,6 +812,8 @@ def find_extreme_rate(
 
     best: Optional[dict] = None
     refused: List[tuple] = []
+    crashed: List[tuple] = []
+    infeasible: List[tuple] = []
     for jc, m in modes_to_try:
         try:
             if clock is not None:
@@ -751,10 +830,10 @@ def find_extreme_rate(
                     fpga_max_lane_rate,
                     fpga_max_lanes,
                 )
-        except _RefusedMode as e:
-            refused.append((jc, m, e.error))
-            continue
-        except _InfeasibleMode:
+        except _InfeasibleMode as e:
+            kinds = {_RefusedMode: refused, _CrashedMode: crashed}
+            if e.args:
+                kinds.get(type(e), infeasible).append((jc, m, e.args[0]))
             continue
         if best is None:
             best = result
@@ -767,9 +846,18 @@ def find_extreme_rate(
                 best = result
 
     if best is None:
-        if refused:
-            raise _refusal(conv, refused, len(modes_to_try))
-        raise Exception(f"No feasible JESD configuration found for {conv.name}")
+        raise _no_mode_left(
+            conv, len(modes_to_try), refused, crashed, infeasible
+        )
+    if refused or crashed:
+        warnings.warn(
+            f"The search left out some of the {len(modes_to_try)} JESD modes "
+            f"of {conv.name}, and one of these could have a better rate."
+            + _first_reason("are refused", refused)
+            + ("." if refused and crashed else "")
+            + _first_reason("stopped with an error in a model", crashed),
+            stacklevel=2,
+        )
     note = best.pop("_note", "")
     if note:
         warnings.warn(note, stacklevel=2)
