@@ -104,6 +104,7 @@ def test_the_receiver_and_the_transmitter_of_one_part():
         ("ad9695", 125e6),
         ("ad9144", 125e6),
         ("ad9152", 125e6),
+        ("ad9154", 125e6),
         ("ad9081_rx", 100e6),
         ("ad9081_tx", 100e6),
         ("ad9082_rx", 100e6),

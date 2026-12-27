@@ -24,9 +24,9 @@ Which source wins on the AD9172 board:
   starts (rule ``hmc7044``).
 
 Every entry is ``blocked`` by a part adijif has no model of, which the
-registry reports by itself: the AD9516, the AD9154 or the AD9172. The
-references are the target of those models. Until then only their FPGA and
-clock rates can be solved, with other parts in place of the missing ones.
+registry reports by itself: the AD9516 or the AD9172. The references
+are the target of those models. Until then only their FPGA and clock rates can
+be solved, with other parts in place of the missing ones.
 
 Derived from source, not observed on hardware.
 """

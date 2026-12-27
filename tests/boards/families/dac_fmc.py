@@ -13,7 +13,7 @@ SPOT_CHECKS = {}
 
 _MISSING = {
     "zynqmp-zcu102-rev10-ad9144-fmc-ebz": ("'ad9516'",),
-    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": ("'ad9154'", "'ad9516'"),
+    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": ("'ad9516'",),
     "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": ("'ad9172'",),
     "zynq-zc706-adv7511-ad9172-fmc-ebz": ("'ad9172'",),
 }

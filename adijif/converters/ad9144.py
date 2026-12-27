@@ -6,6 +6,7 @@ import numpy as np
 
 from adijif.converters.ad9144_bf import ad9144_bf
 from adijif.converters.ad9144_draw import ad9144_draw
+from adijif.gekko_trans import _exceeds
 
 from ..solvers import CpoSolveResult  # noqa: I202
 
@@ -83,10 +84,10 @@ class ad9144(ad9144_draw, ad9144_bf):
     This model supports both direct clock configurations and on-board
     generation
 
-    Clocking: AD9144 has directly clocked DAC that have optional input dividers.
-    The sample rate can be determined as follows:
+    With a direct clock the DACs run on the input clock, and the sample rate of
+    the link is
 
-        baseband_sample_rate = (input_clock / input_clock_divider) / datapath_decimation
+        sample_clock = input_clock / interpolation
     """
 
     name = "AD9144"
@@ -141,6 +142,16 @@ class ad9144(ad9144_draw, ad9144_bf):
     # With integrated PLL
     input_clock_min = 35e6
     input_clock_max = 1e9
+
+    _lo_div_modes = (
+        (1, 1500e6, 2800e6),
+        (2, 750e6, 1500e6),
+        (3, 420e6, 750e6),
+    )
+    """LODivMode by DAC clock: the mode, and the lowest and the highest DAC
+    clock in hertz (Table 23 of the data sheet, Rev. D). It keeps the VCO, DAC
+    clock * 2^(LODivMode + 1), within 6 GHz to 12 GHz. At a bound of two rows
+    the first one is used."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
         """Initialize AD9144 class.
@@ -200,18 +211,54 @@ class ad9144(ad9144_draw, ad9144_bf):
         Returns:
             List[str]: List of strings of clock names in order
         """
-        # clk = (
-        # "AD9144_dac_clock" if self.clocking_option == "direct" else "AD9144_pll_ref"
-        # )
-        clk = "ad9144_ref_clk"
-        return [clk, "ad9144_sysref"]
+        name = self.name.lower()
+        return [f"{name}_ref_clk", f"{name}_sysref"]
 
     def _check_valid_internal_configuration(self) -> None:
+        """Verify K of the mode in use, and the DAC clock.
+
+        The lowest DAC clock is that of the on-chip PLL. The data sheet has
+        none for a direct clock.
+
+        Raises:
+            Exception: The DAC clock is faster than the part allows.
+        """
         mode = self._check_valid_jesd_mode()
         # cfg = self.quick_configuration_modes[self.jesd_class][mode]
 
         if mode in ["0", "4", "9"]:
             assert self.K == 32, "K must be 32 for JESD mode 0, 4, or 9"
+
+        if _exceeds(self.converter_clock, self.converter_clock_max):
+            raise Exception(
+                f"DAC Clock too fast: the {self.name} takes"
+                f" {self.converter_clock_max} Hz, and {self.sample_clock} Hz"
+                f" with an interpolation of {self.interpolation} need"
+                f" {self.converter_clock} Hz"
+            )
+
+    def _lo_div_mode(self, dac_clk: float) -> int:
+        """Find LODivMode of the on-chip PLL for a DAC clock.
+
+        Args:
+            dac_clk (float): DAC clock in hertz.
+
+        Returns:
+            int: The mode.
+
+        Raises:
+            Exception: No mode has the DAC clock in its range.
+        """
+        for mode, lowest, highest in self._lo_div_modes:
+            if not _exceeds(lowest, dac_clk) and not _exceeds(dac_clk, highest):
+                return mode
+        if _exceeds(dac_clk, self._lo_div_modes[0][2]):
+            raise Exception("DAC Clock too fast")
+        if _exceeds(self._lo_div_modes[-1][1], dac_clk):
+            raise Exception("DAC Clock too slow")
+        raise Exception(
+            f"DAC Clock and VCO range mismatch for dac_clk={dac_clk}"
+        )
 
     def _pll_config(self) -> Dict:
         dac_clk = self.interpolation * self.sample_clock
@@ -253,22 +300,10 @@ class ad9144(ad9144_draw, ad9144_bf):
                 / 2
             )
 
-        if dac_clk > 2800e6:
-            raise Exception("DAC Clock too fast")
-        elif dac_clk >= 1500e6:
-            self.config["lo_div_mode_p2"] = self._convert_input(
-                2 ** (1 + 1), name=self._variable_name("lo_div_mode_p2")
-            )
-        elif dac_clk >= 720e6:
-            self.config["lo_div_mode_p2"] = self._convert_input(
-                2 ** (2 + 1), name=self._variable_name("lo_div_mode_p2")
-            )
-        elif dac_clk >= 420e6:
-            self.config["lo_div_mode_p2"] = self._convert_input(
-                2 ** (3 + 1), name=self._variable_name("lo_div_mode_p2")
-            )
-        else:
-            raise Exception("DAC Clock too slow")
+        self.config["lo_div_mode_p2"] = self._convert_input(
+            2 ** (self._lo_div_mode(dac_clk) + 1),
+            name=self._variable_name("lo_div_mode_p2"),
+        )
 
         self.config["vco"] = self._add_intermediate(
             self.config["dac_clk"] * self.config["lo_div_mode_p2"]
@@ -298,7 +333,7 @@ class ad9144(ad9144_draw, ad9144_bf):
     def get_required_clocks(self) -> List:
         """Generate list required clocks.
 
-        For AD9144 this will contain [converter clock, sysref requirement SOS]
+        This will contain [converter clock, sysref requirement SOS]
 
         Returns:
             List: List of dictionaries of solver components
@@ -319,9 +354,9 @@ class ad9144(ad9144_draw, ad9144_bf):
         if self.clocking_option == "direct":
             clk = self.sample_clock * self.interpolation
             # LaneRate = (20 × DataRate × M)/L
-            assert (
-                self.bit_clock == (20 * self.sample_clock * self.M) / self.L
-            ), "AD9144 direct clock requirement invalid"
+            assert self._same_rate(
+                self.bit_clock, (20 * self.sample_clock * self.M) / self.L
+            ), f"{self.name} direct clock requirement invalid"
         else:
             # vco = dac_clk * 2^(LO_DIV_MODE + 1)
             # 6 GHz <= vco <= 12 GHz

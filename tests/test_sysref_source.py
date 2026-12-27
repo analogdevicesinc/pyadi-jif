@@ -108,7 +108,7 @@ def test_a_subclass_0_link_has_no_sysref_clock():
     assert system.converter.config == {}
 
 
-@pytest.mark.parametrize("name", ["ad9144", "ad9152"])
+@pytest.mark.parametrize("name", ["ad9144", "ad9152", "ad9154"])
 def test_a_dac_without_sysref(name):
     system = build(name, "hmc7044", 125e6)
     system.converter.sysref_source = "none"
@@ -419,6 +419,7 @@ def test_do_solve_refuses_the_old_model():
         "ad9680",
         "ad9695",
         "ad9144",
+        "ad9154",
         "ad9084_rx",
         "adrv9009_rx",
         "adrv9371_rx",
@@ -526,6 +527,7 @@ def test_a_system_without_sysref_is_drawn_without_it(
         "ad9209_rx",
         "ad9084_rx",
         "ad9144",
+        "ad9154",
         "ad9680",
         "ad9695",
         "adrv9009_rx",

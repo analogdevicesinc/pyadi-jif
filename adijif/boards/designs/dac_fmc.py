@@ -11,9 +11,9 @@ The DAC runs on the 2 GHz itself.
 The AD9172 board has an HMC7044 with a 122.88 MHz VCXO. The PLL of the DAC
 makes its 11796.48 MHz clock from a 368.64 MHz reference.
 
-adijif has no model of the AD9516, the AD9154 and the AD9172, so every
-preset of this family is ``blocked``. The variants state what the release
-selects, as the target of those models.
+adijif has no model of the AD9516 and the AD9172, so every preset of this
+family is ``blocked``. The variants state what the release selects, as the
+target of those models.
 """
 
 from adijif.boards.registry import register

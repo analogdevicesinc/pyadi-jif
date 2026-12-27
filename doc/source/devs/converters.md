@@ -490,6 +490,58 @@ AD9152 clock tree
    :show-inheritance:
 ```
 
+(adijif-converters-ad9154)=
+## AD9154
+
+Four 16-bit DACs with the modes, the direct clock, and the on-chip PLL of an AD9144. The part is slower: a DAC clock up to 2.4 GHz, sample rates up to 1.096 GSPS, and lanes of 1.44 Gbps to 10.96 Gbps.
+
+These limits are those of the data sheet for supplies of 1.3 V. At 1.2 V the part ends at 2.07 GHz and 9.65 Gbps, which the model doesn't check: it doesn't know the supplies of a board. The Linux driver has the limits of the AD9144 for this part, 2.8 GHz and 12.4 Gbps.
+
+### AD9154 diagram
+
+```{exec_code}
+:hide_output: True
+import adijif as jif
+
+conv = jif.ad9154()
+conv.validate_config()
+required_clocks = conv.get_required_clocks()
+required_clock_names = conv.get_required_clock_names()
+clks = []
+for clock, name in zip(required_clocks, required_clock_names):
+    clk = jif.types.arb_source(name)
+    conv._add_equation(clk(conv.model) == clock)
+    clks.append(clk)
+solution = conv.model.solve(LogVerbosity="Quiet")
+settings = conv.get_config(solution)
+clock_values = {}
+for clk in clks:
+    clock_values.update(clk.get_config(solution))
+settings["clocks"] = clock_values
+image_data = conv.draw(settings["clocks"])
+with open("ad9154_diagram.svg", "w") as f:
+    f.write(image_data)
+#HIDE:START
+import os, shutil
+if os.path.exists("ad9154_diagram.svg"):
+    shutil.move("ad9154_diagram.svg", "source/devs/ad9154_diagram.svg")
+#HIDE:STOP
+```
+
+```{figure} ad9154_diagram.svg
+---
+name: ad9154_diagram
+width: 80%
+---
+AD9154 clock tree
+```
+
+```{eval-rst}
+.. automodule:: adijif.converters.ad9154
+   :members:
+   :show-inheritance:
+```
+
 (adijif-converters-ad9371)=
 ## AD9371
 

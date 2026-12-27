@@ -28,6 +28,7 @@ from adijif.converters.ad9084 import (
 )
 from adijif.converters.ad9144 import ad9144
 from adijif.converters.ad9152 import ad9152
+from adijif.converters.ad9154 import ad9154
 from adijif.converters.ad9371 import ad9371, ad9371_obs, ad9371_rx, ad9371_tx
 from adijif.converters.ad9680 import ad9680
 from adijif.converters.ad9695 import ad9695
@@ -69,6 +70,7 @@ COMPONENT_REGISTRY: Dict[str, Dict[str, ComponentType]] = {
             ad9088_tx,
             ad9144,
             ad9152,
+            ad9154,
             ad9680,
             ad9695,
             ad9371,

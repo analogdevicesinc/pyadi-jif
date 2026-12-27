@@ -15,6 +15,7 @@ import adijif as jif
         "ad9081_tx",
         "ad9144",
         "ad9152",
+        "ad9154",
         "ad9084_rx",
         "ad9088_rx",
         "ad9082_rx",
