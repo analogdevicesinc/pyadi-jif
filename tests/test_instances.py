@@ -163,7 +163,7 @@ def test_a_gearbox_follows_from_the_ratios():
 
 
 def test_an_mxfe_in_64b66b():
-    # The two sides of an AD9084 on 24 lanes, M 4 L 4 each: 1.25 GSPS * 4 *
+    # The two sides of an AD9084 on a VCK190, M 4 L 4 each: 1.25 GSPS * 4 *
     # 16 * 66/64 / 4 = 20.625 Gbps, and 4 * 64 / (4 * 16) = 4 samples per
     # clock (projects/ad9084_ebz/vck190/system_project.tcl: 2 links)
     system = build("ad9084", vcxo=125e6, carrier="vck190")
@@ -395,6 +395,31 @@ def test_rate_searches_leave_room_for_every_chip():
     with pytest.raises(Exception, match="No feasible JESD configuration"):
         dac.instances = 9
         find_extreme_rate(dac, fpga=fpga, target="sample")
+
+
+@pytest.mark.parametrize(
+    "instances, lanes, rate, total",
+    [
+        # M 1 L 4 reaches the highest rate the AD9680 samples at
+        (1, 4, 1.25e9, None),
+        # Three chips on 8 lanes have 2 each. The QPLL of a ZC706 stops at
+        # 10.3125 Gbps: 10.3125 Gbps * 2 * 8/10 / 16 = 1.03125 GSPS
+        (3, 2, 1.03125e9, {"instances": 3, "M": 3, "L": 6}),
+    ],
+)
+def test_a_rate_search_with_a_clock_chip_leaves_room_for_every_chip(
+    instances, lanes, rate, total
+):
+    skip_solver("CPLEX")
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zc706")
+    adc = adijif.ad9680()
+    adc.instances = instances
+    best = find_extreme_rate(
+        adc, fpga=fpga, clock=adijif.hmc7044(), vcxo=125e6, target="sample"
+    )
+    assert (best["M"], best["L"], best["sample_clock"]) == (1, lanes, rate)
+    assert best["fpga_config"]["fpga_AD9680"].get("jesd") == total
 
 
 def test_parts_check_their_lanes_per_chip():

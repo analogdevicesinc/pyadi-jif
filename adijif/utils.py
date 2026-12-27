@@ -106,6 +106,9 @@ def get_max_sample_rates(
     cannot solve; :func:`find_extreme_rate` with a clock chain applies
     them all.
 
+    ``M`` and ``L`` are those of one chip. Where several share the FPGA
+    link (``conv.instances``) the lanes of all of them have to fit.
+
     Args:
         conv (converter): Converter object of desired device
         fpga (Optional[fpga]): FPGA object of desired fpga device
@@ -628,7 +631,9 @@ def find_extreme_rate(
         ``mode``, ``jesd_class``, ``M``, ``L``, ``Np``, ``F``, ``S``, ``K``,
         ``clock_config``, ``fpga_config``, ``objective_value``.
         ``clock_config`` and ``fpga_config`` are populated only when the
-        respective component is supplied.
+        respective component is supplied. ``M`` and ``L`` are those of one
+        chip. Where several share the FPGA link (``conv.instances``) the
+        lanes of all of them have to fit.
 
     Raises:
         ValueError: Invalid ``target``, ``sense``, or mode arguments, or
