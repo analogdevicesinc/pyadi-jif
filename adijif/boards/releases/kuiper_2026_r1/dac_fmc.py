@@ -27,6 +27,8 @@ Every entry is ``blocked`` by a part adijif has no model of, which the
 registry reports by itself: the AD9516, the AD9154 or the AD9172. The
 references are the target of those models. Until then only their FPGA and
 clock rates can be solved, with other parts in place of the missing ones.
+Every entry also has a blocker about the reference divider of the QPLL,
+which adijif has no rule for.
 
 Derived from source, not observed on hardware.
 """
@@ -56,6 +58,12 @@ _HDL = "projects/dac_fmc_ebz"
 _BD = f"{_HDL}/common/dac_fmc_ebz_bd.tcl"
 _CONFIG = f"{_HDL}/common/config.tcl"
 _LINK_CORE = "library/jesd204/scripts/jesd204.tcl"
+_JESD_TX = "drivers/iio/jesd204/axi_jesd204_tx.c"
+# The board of the AD9136, which shares the clock chip and the HDL project
+# with those of the AD9144 and the AD9154
+_AD9136_DTSI = "arch/arm/boot/dts/adi-ad9136-fmc-ebz.dtsi"
+_AD9136_LINK = "arch/arm/boot/dts/xilinx/adi-xilinx-dac-fmc-ebz.dtsi"
+_AD9136_ZC706 = "arch/arm/boot/dts/xilinx/zynq-zc706-adv7511-ad9136-fmc-ebz.dts"
 _OUT_CLK_SEL = "library/xilinx/axi_adxcvr/axi_adxcvr.v:60"
 
 
@@ -113,10 +121,10 @@ def _ad9516_reference(
     dts = f"{_ARM64}/zynqmp-zcu102-rev10-{part}-fmc-ebz.dts"
     dtsi = f"{_ARM64}/adi-{part}-fmc-ebz.dtsi"
     number, line, built = mode
+    in_table = f"{_AD9144}:{line} (mode {number}, {dtsi}:46)"
 
     def table(value: object) -> Val:
-        cite = f"{_AD9144}:{line} (mode {number}, {dtsi}:46)"
-        return Val(value, "runtime", cite=cite)
+        return Val(value, "runtime", cite=in_table)
 
     def out(
         label: str,
@@ -145,7 +153,7 @@ def _ad9516_reference(
                     "L": table(lanes),
                     "S": table(1),
                     "F": table(1),
-                    "HD": table(1),
+                    "HD": Val(1, "runtime", {"dt": 0}, in_table),
                     "N": table(16),
                     "Np": table(16),
                     # The driver leaves it at zero, and the mode has none
@@ -184,16 +192,35 @@ def _ad9516_reference(
             out("out0", 0, (), 2e9, 1, "38,49"),
             out("out1", 1, ("dac.device-clock",), 2e9, 1, "39,49"),
             out("out6", 6, ("tx.sysref",), 31.25e6, 64, "44,57-60"),
-            out("out7", 7, (), 31.25e6, 64, "45,57-60"),
+            out("out7", 7, ("tx.fpga-sysref",), 31.25e6, 64, "45,57-60"),
             out("out9", 9, ("tx.fpga-ref",), 250e6, 8, "47,62-65"),
         ),
         # The link clock is the output clock of the transceiver, which is
         # its reference
         model_only=("tx.fpga-link",),
         # The register file has both switched on and no node of the tree
-        # takes them. What they drive is on the schematic of the board
+        # takes them. OUT7 is the SYSREF of the FPGA, which the model does
+        # not request; the tree of the AD9136 board names it. What OUT0
+        # drives is not in the sources
         board_only=("out0", "out7"),
         conflicts=(
+            Conflict(
+                path="tx.jesd.HD",
+                chosen="runtime",
+                values={"runtime": 1, "dt": 0},
+                cites={
+                    "runtime": f"{in_table}; {_AD9144}:1435,317",
+                    "dt": f"{dts}:71-75 has no adi,high-density, which"
+                    f" {_JESD_TX}:410 takes as 0",
+                },
+                note="The DAC driver sets the DAC to HD 1, as the mode has"
+                " it: F 1 with 16 bit samples needs it. The driver of the"
+                " link layer in the FPGA takes HD from its own node and"
+                " sends 0 in the ILAS"
+                f" ({_JESD_TX}:1030-1031,862-882,311). No jesd204 node in"
+                " the tree joins the two drivers, so neither takes the value"
+                " of the other.",
+            ),
             Conflict(
                 path="tx.out_clk",
                 chosen="dt",
@@ -213,6 +240,17 @@ def _ad9516_reference(
             f"{dts}:85 transceiver reference = AD9516 output 9; :71-75 the"
             f" link layer: F 1, K 32, N 16, Np 16, M {converters}",
             f"{dtsi}:43-44 dac_clk = output 1, dac_sysref = output 6",
+            "OUT7 is the FPGA SYSREF: this tree does not name it, the one of"
+            f" the sister board AD9136-FMC-EBZ does. {_AD9136_DTSI}:57,69-70"
+            " the same AD9516-1, with DAC clock, DAC SYSREF, FPGA clock and"
+            f" FPGA SYSREF on outputs 1, 6, 9 and 7; {_AD9136_LINK}:25-26"
+            " output 7 is the sysref_clk of the link layer in the FPGA;"
+            f" {_AD9136_ZC706}:5,9 the same HDL project, on zc706",
+            f"{_HDL}/zcu102/system_constr.xdc:12-13 and"
+            f" {_HDL}/zc706/system_constr.xdc:30-31 the FPGA takes SYSREF on"
+            " the same FMC pins, G06 and G07, on both carriers;"
+            f" {_HDL}/zcu102/system_constr.xdc:22 names the AD9136, AD9144"
+            " and AD9154 boards together",
             f"{_CONFIG}:{built} the mode in the HDL project: M {converters}"
             f" L {lanes} S 1 F 1 HD 1; {dts}:10-11 names it, and"
             f" {_HDL}/zcu102/README.md:29-55 gives the build of each tree",
@@ -454,12 +492,28 @@ _AD9172_ZC706 = _ad9172_reference(
 # xilinx_transceiver.c:535-564 takes the smallest M; the solver has no
 # objective for it. The AD9144 design solved with an LTC6953 in place of the
 # AD9516 gave 160 / 4, and with an LTC6952 120 / 3. The AD9154 design, as an
-# AD9144 with an LTC6952, gave 120 / 3.
-_XCVR_M = (
-    "the transceiver model leaves the reference divider M of the QPLL free:"
-    " 250 MHz * 160 / 4 is as good a solution to it as the 250 MHz * 40 / 1"
-    " the Linux driver programs, and a design has no setting for it"
-)
+# AD9144 with an LTC6952, gave 120 / 3. The AD9172 designs, with an AD9144 in
+# place of the DAC, gave the 40 / 1 and 20 / 1 of the driver, and also solved
+# with M held at 2 or 4. Check M again when the AD9172 has a model.
+def _xcvr_m(other: str, driver: str) -> str:
+    """Blocker about the reference divider M of the QPLL.
+
+    Args:
+        other: Another product that gives the same VCO rate.
+        driver: The product the Linux driver programs.
+
+    Returns:
+        str: The sentence.
+    """
+    return (
+        "adijif has no rule for the reference divider M of the QPLL:"
+        f" {other} is as good a solution to the transceiver model as the"
+        f" {driver} the Linux driver programs, and a design has no setting"
+        " for it"
+    )
+
+
+_AD9516_XCVR_M = _xcvr_m("250 MHz * 160 / 4", "250 MHz * 40 / 1")
 
 
 def _entry(
@@ -510,7 +564,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9144-fmc-ebz",
         "ad9144_fmc_ebz",
         reference=_AD9144_ZCU102,
-        blockers=(_XCVR_M,),
+        blockers=(_AD9516_XCVR_M,),
     ),
     _entry(
         "zynqmp",
@@ -519,7 +573,7 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9154-fmc-ebz",
         "ad9154_fmc_ebz",
         reference=_AD9154_ZCU102,
-        blockers=(_XCVR_M,),
+        blockers=(_AD9516_XCVR_M,),
     ),
     _entry(
         "zynqmp",
@@ -529,6 +583,7 @@ ENTRIES = (
         "ad9172_fmc_ebz",
         "mode4",
         _AD9172_ZCU102,
+        (_xcvr_m("368.64 MHz * 80 / 2", "368.64 MHz * 40 / 1"),),
     ),
     _entry(
         "zynq",
@@ -537,5 +592,6 @@ ENTRIES = (
         "zynq-zc706-adv7511-ad9172-fmc-ebz",
         "ad9172_fmc_ebz",
         reference=_AD9172_ZC706,
+        blockers=(_xcvr_m("368.64 MHz * 40 / 2", "368.64 MHz * 20 / 1"),),
     ),
 )

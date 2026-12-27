@@ -18,6 +18,14 @@ _MISSING = {
     "zynq-zc706-adv7511-ad9172-fmc-ebz": ("'ad9172'",),
 }
 
+# Reference, N and M of the QPLL as the driver programs it
+_DRIVER_QPLL = {
+    "zynqmp-zcu102-rev10-ad9144-fmc-ebz": "250 MHz * 40 / 1",
+    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": "250 MHz * 40 / 1",
+    "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": "368.64 MHz * 40 / 1",
+    "zynq-zc706-adv7511-ad9172-fmc-ebz": "368.64 MHz * 20 / 1",
+}
+
 
 def _plain(values):
     return {key: value.value for key, value in values.items()}
@@ -45,6 +53,9 @@ def check_dac_fmc_ebz_boards_wait_for_their_parts():
         assert preset.design is not None and preset.reference is not None
         for part in parts:
             assert any(part in text for text in preset.blockers)
+        # adijif has no rule for M; the driver takes the smallest one
+        (text,) = (t for t in preset.blockers if "reference divider M" in t)
+        assert "no rule" in text and _DRIVER_QPLL[boot_dir] in text
         with pytest.raises(NotImplementedError):
             boards.build(preset.board.name, preset.carrier, preset.variant)
 
@@ -89,12 +100,20 @@ def check_ad9144_and_ad9154_state_the_shipped_numbers():
             "dac.device-clock": 1,
             "tx.sysref": 6,
             "tx.fpga-ref": 9,
+            "tx.fpga-sysref": 7,
         }
-        # What OUT0 and OUT7 drive is not in the sources
+        # The model requests no FPGA SYSREF. What OUT0 drives is not in the
+        # sources; the tree of the AD9136 board names OUT7
         assert reference.board_only == ("out0", "out7")
-        # The reference itself is the link clock, not half of it
-        (conflict,) = reference.conflicts
-        assert (conflict.path, conflict.chosen) == ("tx.out_clk", "dt")
+        (sister,) = (t for t in reference.evidence if "sister board" in t)
+        assert "adi-ad9136-fmc-ebz.dtsi:57,69-70" in sister
+        # The link layer node has no adi,high-density, so the FPGA side has
+        # HD 0. The reference itself is the link clock, not half of it
+        assert dict(tx.jesd["HD"].alt) == {"dt": 0}
+        assert {item.path: item.chosen for item in reference.conflicts} == {
+            "tx.jesd.HD": "runtime",
+            "tx.out_clk": "dt",
+        }
 
 
 def check_ad9172_mode4_states_the_shipped_numbers():
