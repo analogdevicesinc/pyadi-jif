@@ -1,12 +1,17 @@
 """Xilinx Common PLL class."""
 
 import copy
-from typing import Any, Optional, Tuple, Union
+import math
+from itertools import product
+from typing import Any, Dict, List, Optional, Tuple, Union
 
+from docplex.cp.modeler import allowed_assignments, if_then, logical_and
 from docplex.cp.solution import CpoSolveResult  # type: ignore
 
 from ...common import core
-from ...gekko_trans import gekko_translation
+from ...converters.converter import converter as conv
+from ...gekko_trans import RATE_TOLERANCE, _is_known, gekko_translation
+from ...optimization import apply_objectives, remove_objectives
 from ...solvers import CpoModel
 
 
@@ -178,7 +183,12 @@ class XilinxPLL(core, gekko_translation):
     #     pass
 
     def _solve_cplex(self) -> CpoSolveResult:
-        self._solution = self.model.solve(LogVerbosity="Normal")
+        # A system applies the objectives of its parts. Here nobody else does
+        applied = apply_objectives(self.model, self.solver, self._objectives)
+        try:
+            self._solution = self.model.solve(LogVerbosity="Normal")
+        finally:
+            remove_objectives(self.model, self.solver, applied)
         if self._solution.solve_status not in ["Feasible", "Optimal"]:
             raise Exception("Solution Not Found")
         return self._solution
@@ -265,3 +275,325 @@ class PLLCommon(gekko_translation):
             CpoSolveResult: Solution object from solver
         """
         return self.parent._solution
+
+
+class FractionalN(PLLCommon):
+    """A transceiver PLL whose feedback divider can have a fractional part.
+
+    A sigma-delta modulator adds the fraction, so that the divider is
+    ``n + sdm_data / 2**sdm_width``, and a solution has these numbers as the
+    registers take them. Without a fraction it has ``n`` alone.
+
+    A whole divider is the rule, and a fraction the exception that
+    ``force_integer_mode = False`` allows. The solver then takes one only
+    where no whole divider makes the lane rate.
+    """
+
+    force_integer_mode = True
+    """The feedback divider is a whole number."""
+
+    fraction_limits: Tuple[Tuple[float, int, int], ...] = ()
+    """What the PLL takes with a fraction, by rising lane rate: the highest
+    lane rate in bits per second, and the lowest and the highest whole part
+    of N up to it. None above the last one."""
+
+    max_fraction_error = 0.25
+    """Largest offset in hertz of the VCO a fraction makes from the one the
+    lane rate needs."""
+
+    N_available: List[int]
+    """Numbers N can have without a fraction."""
+
+    _pname: str
+
+    SDMDATA_min_max = [0, 2**24 - 1]
+    _SDMDATA_min = 0
+    _SDMDATA_max = 2**24 - 1
+
+    @property
+    def SDMDATA_min(self) -> int:
+        """Get the SDMDATA_min value."""
+        return self._SDMDATA_min
+
+    @SDMDATA_min.setter
+    def SDMDATA_min(self, val: int) -> None:
+        """Set the SDMDATA_min.
+
+        Args:
+            val (int): SDMDATA_min value.
+
+        Raises:
+            ValueError: If SDMDATA_min is out of range.
+        """
+        self._check_sdmdata(val, "SDMDATA_min")
+        self._SDMDATA_min = val
+
+    @property
+    def SDMDATA_max(self) -> int:
+        """Get the SDMDATA_max value."""
+        return self._SDMDATA_max
+
+    @SDMDATA_max.setter
+    def SDMDATA_max(self, val: int) -> None:
+        """Set the SDMDATA_max.
+
+        Args:
+            val (int): SDMDATA_max value.
+
+        Raises:
+            ValueError: If SDMDATA_max is out of range.
+        """
+        self._check_sdmdata(val, "SDMDATA_max")
+        self._SDMDATA_max = val
+
+    def _check_sdmdata(self, val: int, name: str) -> None:
+        """Check a bound of SDMDATA.
+
+        Args:
+            val (int): The bound.
+            name (str): Name of the setting, for the error message.
+
+        Raises:
+            ValueError: The register cannot hold the value.
+        """
+        low, high = self.SDMDATA_min_max
+        if val < low or val > high:
+            raise ValueError(f"{name} must be between {low} and {high}")
+
+    SDMWIDTH_available = [16, 20, 24]
+    _SDMWIDTH = [16, 20, 24]
+
+    @property
+    def SDMWIDTH(self) -> Union[int, List[int]]:
+        """Get the SDMWIDTH value."""
+        return self._SDMWIDTH
+
+    @SDMWIDTH.setter
+    def SDMWIDTH(self, val: Union[int, List[int]]) -> None:
+        """Set the SDMWIDTH.
+
+        Args:
+            val (int, List[int]): SDMWIDTH value, or a list of them for the
+                solver to choose from.
+        """
+        self._check_in_range(val, self.SDMWIDTH_available, "SDMWIDTH")
+        self._SDMWIDTH = self._own_selection(val)
+
+    def _fractional_n(self, converter: conv) -> List[int]:
+        """List the whole parts of N that can have a fraction next to them.
+
+        Args:
+            converter (conv): Converter object of the link.
+
+        Returns:
+            List[int]: The numbers, empty when the divider of the link is
+            whole: in integer mode, above the highest lane rate of
+            ``fraction_limits`` and with an N none of them allows. For a
+            lane rate that is not known yet, those of any lane rate.
+        """
+        if self.force_integer_mode:
+            return []
+        limits = self.fraction_limits
+        if _is_known(converter.bit_clock):
+            limits = [at for at in limits if converter.bit_clock <= at[0]][:1]
+        found = {n for _, low, high in limits for n in range(low, high + 1)}
+        given = self.N if isinstance(self.N, list) else [self.N]
+        if set(given) != set(self.N_available):
+            found &= set(given)
+        return sorted(found)
+
+    clkout_rates: Union[int, List[int]] = 1
+    """Divider between the VCO and the output of the PLL."""
+
+    def makes(
+        self,
+        bit_clock: Union[int, float],
+        reference: Union[int, float],
+        fraction: bool = False,
+    ) -> bool:
+        """Whether the PLL can make a lane rate from a reference.
+
+        Args:
+            bit_clock (int, float): Lane rate in bits per second.
+            reference (int, float): Reference in hertz.
+            fraction (bool): With a feedback divider that has a fraction,
+                instead of a whole one.
+
+        Returns:
+            bool: Whether a set of the dividers the PLL has now does.
+        """
+
+        def items(value: Union[int, List[int]]) -> List[int]:
+            return value if isinstance(value, list) else [value]
+
+        ranges = [
+            (low, high + 1)
+            for highest, low, high in self.fraction_limits
+            if bit_clock <= highest
+        ][:1]
+        for d, rate in product(items(self.D), items(self.clkout_rates)):
+            vco = bit_clock * d * rate / 2
+            if not self.vco_min <= vco <= self.vco_max:
+                continue
+            for m in items(self.M):
+                n = vco * m / reference
+                if fraction:
+                    if any(low < n < high for low, high in ranges):
+                        return True
+                elif any(
+                    math.isclose(n, whole, rel_tol=RATE_TOLERANCE)
+                    for whole in items(self.N)
+                ):
+                    return True
+        return False
+
+    def _add_feedback_divider(
+        self,
+        config: dict,
+        converter: conv,
+    ) -> None:
+        """Add the feedback divider of the PLL to the model.
+
+        Puts it in the configuration as ``n_dot_frac``, and the whole part
+        as ``n``. ``fractional`` is 1 for a divider with a fraction. The
+        rules are on whole numbers: the solver holds an equation or a limit
+        on a float within a tolerance, and takes ``sdm_data = 2**sdm_width``
+        for a fraction below 1.
+
+        Args:
+            config (dict): Configuration of the link. It has the ``use`` of
+                the PLL.
+            converter (conv): Converter object of the link.
+        """
+        link, pname = converter.name, self._pname
+        partial = self._fractional_n(converter)
+        if not partial:
+            n = self._convert_input(self.N, f"{link}_n_{pname}")
+            config[f"{link}_n_{pname}"] = n
+            config[f"{link}_n_dot_frac_{pname}"] = self._add_intermediate(n)
+            return
+
+        given = self.N if isinstance(self.N, list) else [self.N]
+        whole = [value for value in given if value in self.N_available]
+        use = config[f"{link}_use_{pname}"]
+        n = self._convert_input(sorted({*whole, *partial}), f"{link}_n_{pname}")
+        fractional = self.model.integer_var(
+            min=0, max=1, name=f"{link}_fractional_{pname}"
+        )
+        data = self.model.integer_var(
+            min=0, max=self.SDMDATA_max, name=f"{link}_sdm_data_{pname}"
+        )
+        width = self._convert_input(self.SDMWIDTH, f"{link}_sdm_width_{pname}")
+        widths = self.SDMWIDTH
+        widths = widths if isinstance(widths, list) else [widths]
+        rules = [
+            allowed_assignments(
+                (n, fractional),
+                [(value, 0) for value in whole]
+                + [(value, 1) for value in partial],
+            ),
+            (data >= 1) == (fractional == 1),
+            fractional <= use,
+        ]
+        for value in widths:
+            below_one = data <= 2**value - 1
+            rules.append(
+                below_one
+                if len(widths) == 1
+                else if_then(width == value, below_one)
+            )
+        if self.SDMDATA_min:
+            enough = data >= self.SDMDATA_min
+            rules.append(
+                enough if _is_known(use) else if_then(use == 1, enough)
+            )
+        if not _is_known(converter.bit_clock):
+            slower = 0.0
+            for highest, _, high in self.fraction_limits:
+                rules.append(
+                    if_then(
+                        logical_and(
+                            fractional == 1, converter.bit_clock > slower
+                        ),
+                        n <= high,
+                    )
+                )
+                slower = highest
+            rules.append(
+                if_then(fractional == 1, converter.bit_clock <= slower)
+            )
+        self._add_equation(rules)
+
+        config[f"{link}_n_{pname}"] = n
+        config[f"{link}_fractional_{pname}"] = fractional
+        config[f"{link}_sdm_data_{pname}"] = data
+        config[f"{link}_sdm_width_{pname}"] = width
+        config[f"{link}_n_dot_frac_{pname}"] = self._add_intermediate(
+            n + data / 2**width
+        )
+        # In front of every other objective: with a tier behind one of them
+        # a fraction could pay for a better clock tree
+        owner = self.parent.parent or self.parent
+        owner._add_objective(
+            fractional, tier=-1, name="xilinx.whole_feedback_divider"
+        )
+
+    def _hold_fraction(
+        self,
+        config: dict,
+        converter: conv,
+        vco: Any,  # noqa: ANN401
+    ) -> None:
+        """Keep a fraction to the lane rate, closer than the solver does.
+
+        One step of ``sdm_data`` moves the VCO by a few hertz. That is
+        within the tolerance of the solver for an equation of two rates, and
+        not for their difference.
+
+        Args:
+            config (dict): Configuration of the link.
+            converter (conv): Converter object of the link.
+            vco (Any): VCO the lane rate needs in hertz, an expression.
+        """
+        link, pname = converter.name, self._pname
+        fractional = config.get(f"{link}_fractional_{pname}")
+        if fractional is None:
+            return
+        offset = config[f"{link}_vco_{pname}"] - vco
+        self._add_equation(
+            [
+                if_then(fractional == 1, offset <= self.max_fraction_error),
+                if_then(fractional == 1, offset >= -self.max_fraction_error),
+            ]
+        )
+
+    def _get_feedback_divider(
+        self, config: dict, converter: conv
+    ) -> Dict[str, Union[int, float]]:
+        """Read the feedback divider of a solution.
+
+        Args:
+            config (dict): Configuration of the link.
+            converter (conv): Converter object of the link.
+
+        Returns:
+            Dict[str, Union[int, float]]: ``n``, the whole part, and
+            ``n_dot_frac``, the divider. With a fraction also ``frac`` and
+            the ``sdm_data`` and ``sdm_width`` that make it.
+        """
+        link, pname = converter.name, self._pname
+        n = self._get_val(config[f"{link}_n_{pname}"])
+        data = 0
+        if f"{link}_sdm_data_{pname}" in config:
+            data = self._get_val(config[f"{link}_sdm_data_{pname}"])
+        if not data:
+            return {"n": n, "n_dot_frac": n}
+        width = self._get_val(config[f"{link}_sdm_width_{pname}"])
+        fraction = data / 2**width
+        return {
+            "n": n,
+            "sdm_data": data,
+            "sdm_width": width,
+            "frac": fraction,
+            "n_dot_frac": n + fraction,
+        }

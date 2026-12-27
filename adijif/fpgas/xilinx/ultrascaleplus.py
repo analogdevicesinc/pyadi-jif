@@ -8,7 +8,7 @@ from ...common import core
 from ...converters.converter import converter as conv
 from ...gekko_trans import gekko_translation
 from ...solvers import CpoIntVar, GK_Intermediate, GK_Operators, GKVariable
-from .pll import XilinxPLL
+from .pll import FractionalN, XilinxPLL
 from .sevenseries import CPLL as SevenSeriesCPLL
 from .sevenseries import QPLL as SevenSeriesQPLL
 
@@ -131,7 +131,7 @@ class CPLL(SevenSeriesCPLL):
         )
 
 
-class QPLL(SevenSeriesQPLL):
+class QPLL(FractionalN, SevenSeriesQPLL):
     """QPLL model for UltraScale and UltraScale+ transceivers.
 
     Equations, from UG576 v1.7.1 (GTH) and UG578 v1.4 (GTY): Figure 2-13,
@@ -166,7 +166,7 @@ class QPLL(SevenSeriesQPLL):
     driver's out_div and the HDL TX_OUT_DIV / RX_OUT_DIV.
     """
 
-    force_integer_mode = True
+    fraction_limits = ((28.1e9, 16, 160),)
 
     shared_in_a_quad = ("m", "n", "clkout_rate")
 
@@ -257,73 +257,6 @@ class QPLL(SevenSeriesQPLL):
                 f"QPLL_CLKOUTRATE not available for {self.parent.transceiver_type}"
             )
 
-    SDMDATA_min_max = [0, 2**24 - 1]
-    _SDMDATA_min = 0
-
-    @property
-    def SDMDATA_min(self) -> int:
-        """Get the SDMDATA_min value."""
-        return self._SDMDATA_min
-
-    @SDMDATA_min.setter
-    def SDMDATA_min(self, val: int) -> None:
-        """Set the SDMDATA_min.
-
-        Args:
-            val (int): SDMDATA_min value.
-
-        Raises:
-            ValueError: If SDMDATA_min is out of range.
-        """
-        if val < self.SDMDATA_min_max[0] or val > self.SDMDATA_min_max[1]:
-            raise ValueError(
-                f"SDMDATA_min must be between {self.SDMDATA_min_max[0]} and"
-                + f" {self.SDMDATA_min_max[1]}"
-            )
-        self._SDMDATA_min = val
-
-    _SDMDATA_max = 2**24 - 1
-
-    @property
-    def SDMDATA_max(self) -> int:
-        """Get the SDMDATA_max value."""
-        return self._SDMDATA_max
-
-    @SDMDATA_max.setter
-    def SDMDATA_max(self, val: int) -> None:
-        """Set the SDMDATA_max.
-
-        Args:
-            val (int): SDMDATA_max value.
-
-        Raises:
-            ValueError: If SDMDATA_max is out of range.
-        """
-        if val < self.SDMDATA_min_max[0] or val > self.SDMDATA_min_max[1]:
-            raise ValueError(
-                f"SDMDATA must be between {self.SDMDATA_min_max[0]} and"
-                + f" {self.SDMDATA_min_max[1]}"
-            )
-        self._SDMDATA_max = val
-
-    SDMWIDTH_available = [16, 20, 24]
-    _SDMWIDTH = [16, 20, 24]
-
-    @property
-    def SDMWIDTH(self) -> int:
-        """Get the SDMWIDTH value."""
-        return self._SDMWIDTH
-
-    @SDMWIDTH.setter
-    def SDMWIDTH(self, val: int) -> None:
-        """Set the SDMWIDTH.
-
-        Args:
-            val (int): SDMWIDTH value.
-        """
-        self._check_in_range(val, self.SDMWIDTH_available, "SDMWIDTH")
-        self._SDMWIDTH = self._own_selection(val)
-
     _pname = "qpll"
 
     def get_config(
@@ -341,33 +274,12 @@ class QPLL(SevenSeriesQPLL):
         """
         pname = self._pname
         pll_config = {"type": self._pname}
-        pll_config["n"] = self._get_val(config[converter.name + f"_n_{pname}"])
         pll_config["m"] = self._get_val(config[converter.name + f"_m_{pname}"])
         pll_config["d"] = self._get_val(config[converter.name + f"_d_{pname}"])
         pll_config["clkout_rate"] = self._get_val(
             config[converter.name + f"_clkout_rate_{pname}"]
         )
-        if converter.bit_clock < 28.1e9 and not self.force_integer_mode:
-            sdm_data = self._get_val(
-                config[converter.name + f"_sdm_data_{pname}"]
-            )
-            if sdm_data > 0:
-                pll_config["sdm_data"] = sdm_data
-                pll_config["sdm_width"] = self._get_val(
-                    config[converter.name + f"_sdm_width_{pname}"]
-                )
-                pll_config["frac"] = self._solution.get_kpis()[
-                    converter.name + f"_frac_{pname}"
-                ]
-                pll_config["n_dot_frac"] = self._solution.get_kpis()[
-                    converter.name + f"_n_dot_frac_{pname}"
-                ]
-            else:
-                pll_config["n_dot_frac"] = pll_config["n"]
-        else:
-            pll_config["n_dot_frac"] = pll_config["n"]
-
-        pll_config["n"] = pll_config["n_dot_frac"]
+        pll_config.update(self._get_feedback_divider(config, converter))
 
         # config['vco'] = self._get_val(config[converter.name + f"_vco_{pname}"])
         pll_config["vco"] = self._solution.get_kpis()[
@@ -434,58 +346,10 @@ class QPLL(SevenSeriesQPLL):
         config[converter.name + f"_d_{pname}"] = self._convert_input(
             self.D, converter.name + f"_d_{pname}"
         )
-        config[converter.name + f"_n_{pname}"] = self._convert_input(
-            self.N, converter.name + f"_n_{pname}"
-        )
+        self._add_feedback_divider(config, converter)
         config[converter.name + f"_clkout_rate_{pname}"] = self._convert_input(
             self.QPLL_CLKOUTRATE, converter.name + f"_clkout_rate_{pname}"
         )
-
-        # Frac part
-        if converter.bit_clock < 28.1e9 and not self.force_integer_mode:
-            config[converter.name + f"_sdm_data_{pname}"] = (
-                self.model.integer_var(
-                    min=self.SDMDATA_min,
-                    max=self.SDMDATA_max,
-                    name=converter.name + f"_sdm_data_{pname}",
-                )
-            )
-            config[converter.name + f"_sdm_width_{pname}"] = (
-                self._convert_input(
-                    self.SDMWIDTH, converter.name + f"_sdm_width_{pname}"
-                )
-            )
-            config[converter.name + f"_HIGH_RATE_{pname}"] = (
-                self._convert_input(
-                    self.QPLL_CLKOUTRATE, converter.name + f"_HIGH_RATE_{pname}"
-                )
-            )
-
-        # Add intermediate variables
-        if converter.bit_clock < 28.1e9 and not self.force_integer_mode:
-            config[converter.name + f"_frac_{pname}"] = self._add_intermediate(
-                config[converter.name + f"_sdm_data_{pname}"]
-                / (2 ** config[converter.name + f"_sdm_width_{pname}"])
-            )
-            self.model.add_kpi(
-                config[converter.name + f"_frac_{pname}"],
-                name=converter.name + f"_frac_{pname}",
-            )
-            self._add_equation([config[converter.name + f"_frac_{pname}"] < 1])
-            config[converter.name + f"_n_dot_frac_{pname}"] = (
-                self._add_intermediate(
-                    config[converter.name + f"_n_{pname}"]
-                    + config[converter.name + f"_frac_{pname}"]
-                )
-            )
-            self.model.add_kpi(
-                config[converter.name + f"_n_dot_frac_{pname}"],
-                name=converter.name + f"_n_dot_frac_{pname}",
-            )
-        else:
-            config[converter.name + f"_n_dot_frac_{pname}"] = (
-                self._add_intermediate(config[converter.name + f"_n_{pname}"])
-            )
 
         # f_VCO = f_REFCLK * N / M. The output rate divides the clock that
         # leaves the PLL, not the VCO, so the VCO limits below are the same
@@ -519,12 +383,15 @@ class QPLL(SevenSeriesQPLL):
                     converter.bit_clock * config[converter.name + f"_d_{pname}"]
                     == config[converter.name + f"_pll_out_{pname}"] * 2,
                 ),
-                # if_then(
-                #     config[converter.name + f"_use_{pname}"] == 1,
-                #     config[converter.name + f"_HIGH_RATE_{pname}"]
-                #     == (converter.bit_clock >= 28.1e9),
-                # ),
             ]
+        )
+        self._hold_fraction(
+            config,
+            converter,
+            converter.bit_clock
+            * config[converter.name + f"_d_{pname}"]
+            * config[converter.name + f"_clkout_rate_{pname}"]
+            / 2,
         )
 
         # FULL rate with output divider D is the N, M and VCO of HALF rate

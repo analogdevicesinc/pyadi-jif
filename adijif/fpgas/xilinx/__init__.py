@@ -76,6 +76,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
     ``xcvr_pll_dividers`` pins the reference and feedback dividers of the
     transceiver PLL, in a dict keyed by the converter object of a link.
     Several sets make the same VCO, and the solver returns any of them.
+    ``xcvr_pll_fractional_n`` lets the feedback divider of a Versal LCPLL
+    have a fraction where no whole divider makes the lane rate.
 
     ``shared_quads`` says which links are in one transceiver quad. Those
     that run from its QPLL then have one setting for it.
@@ -331,6 +333,19 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         output divider D is none: it follows from the VCO and the lane
         rate """
 
+    xcvr_pll_fractional_n = False
+    """ Let the feedback divider of the LCPLL of a Versal transceiver have a
+        fraction where no whole divider makes the lane rate. True for every
+        link, or a dict {converter: bool} like the force_* flags.
+
+        By default the divider is a whole number, as in the ADI HDL designs,
+        and a lane rate that needs a fraction is not solved. The solution of
+        a link with one has the divider as n + sdm_data / 2**sdm_width: the
+        whole part in n, the fraction in frac and the two together in
+        n_dot_frac. A divider n given in xcvr_pll_dividers stays whole. The
+        RPLL never has a fraction, because AM002 does not allow one for a
+        PLL that drives lanes """
+
     _per_converter_settings = {
         "force_cpll": False,
         "force_qpll": False,
@@ -339,6 +354,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "sys_clk_select": None,
         "qpll_clkout_rate": None,
         "xcvr_pll_dividers": None,
+        "xcvr_pll_fractional_n": False,
         "device_clock_source": ["external"],
         "link_clock_source": None,
         "sysref_period": 128,
@@ -404,6 +420,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "sys_clk_select",
         "qpll_clkout_rate",
         "xcvr_pll_dividers",
+        "xcvr_pll_fractional_n",
         "shared_quads",
     )
     """Every setting that is read while the solver model is built, by the
@@ -1370,7 +1387,8 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         only others.
 
         On a Versal transceiver a feedback divider that is given is a
-        whole number: the PLL then has no fractional part.
+        whole number: the PLL then has no fractional part, whatever
+        ``xcvr_pll_fractional_n`` says.
 
         Returns:
             None, dict: Dividers per link.
@@ -1522,8 +1540,78 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
                 continue
             for divider, value in dividers.items():
                 setattr(pll, divider.upper(), [value])
-            if "n" in dividers and hasattr(pll, "force_integer_mode"):
-                pll.force_integer_mode = True
+
+    def _allows_fractional_n(self, converter: conv) -> bool:
+        """Whether the feedback divider of a link can have a fraction.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            bool: What xcvr_pll_fractional_n says for the link, False when
+                xcvr_pll_dividers gives the divider.
+        """
+        dividers = self._get_for_converter("xcvr_pll_dividers", converter)
+        return bool(
+            self._get_for_converter("xcvr_pll_fractional_n", converter)
+        ) and "n" not in (dividers or {})
+
+    def _set_fractional_n(self, converter: conv) -> None:
+        """Apply xcvr_pll_fractional_n to the transceiver model of a link.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Raises:
+            ValueError: The transceiver is not one the setting is for.
+        """
+        if not self._get_for_converter("xcvr_pll_fractional_n", converter):
+            return
+        if self.fpga_generation() != "Versal":
+            raise ValueError(
+                f"xcvr_pll_fractional_n for {converter.name} cannot be "
+                + "applied: it is for the LCPLL of a Versal transceiver, "
+                + f"and this is a {self.transceiver_type}. Leave it at False"
+            )
+        lcpll = self._transceiver_models[converter.name].plls["LCPLL"]
+        lcpll.force_integer_mode = not self._allows_fractional_n(converter)
+
+    def _needs_fractional_n(
+        self, converter: conv, fpga_ref: Union[int, float]
+    ) -> bool:
+        """Whether only a fraction makes a lane rate from a reference.
+
+        For the message of a solve that found nothing.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            fpga_ref (int, float): Reference of the transceiver in hertz.
+
+        Returns:
+            bool: True when no whole feedback divider of a PLL the link can
+                use makes its lane rate, and xcvr_pll_fractional_n would
+                help. False when that cannot be told.
+        """
+        model = self._transceiver_models.get(converter.name)
+        plls = self._link_plls.get(converter.name, [])
+        dividers = self._get_for_converter("xcvr_pll_dividers", converter)
+        if (
+            self.fpga_generation() != "Versal"
+            or "lcpll" not in plls
+            or "n" in (dividers or {})
+            or self._allows_fractional_n(converter)
+            or not _is_known(converter.bit_clock)
+            or not self.ref_clock_min <= fpga_ref <= self.ref_clock_max
+        ):
+            return False
+        if any(
+            model.plls[pll.upper()].makes(converter.bit_clock, fpga_ref)
+            for pll in plls
+        ):
+            return False
+        return model.plls["LCPLL"].makes(
+            converter.bit_clock, fpga_ref, fraction=True
+        )
 
     def _check_converter_keys(
         self, name: str, value: Dict, links: Optional[List[conv]] = None
@@ -2570,6 +2658,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
         self._pin_qpll_clkout_rate(converter)
         self._pin_xcvr_pll_dividers(converter, excluded_plls)
+        self._set_fractional_n(converter)
 
         config = self._transceiver_models[converter.name].add_constraints(
             config, fpga_ref, converter

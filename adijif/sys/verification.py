@@ -858,6 +858,8 @@ def check_fpga_pll_dividers(system: "systemc", config: Dict) -> List[Violation]:
 
     ``fpga.xcvr_pll_dividers`` says which of the sets with one VCO a link
     has. The rates of a solution with another set are right all the same.
+    A fraction next to a feedback divider needs
+    ``fpga.xcvr_pll_fractional_n``.
 
     Args:
         system: Solved system.
@@ -865,17 +867,30 @@ def check_fpga_pll_dividers(system: "systemc", config: Dict) -> List[Violation]:
 
     Returns:
         List[Violation]: One entry per divider with another value, or that
-        the PLL of the solution does not have.
+        the PLL of the solution does not have, and per fraction that no
+        setting allows.
     """
     fpga = system.fpga
-    if not getattr(fpga, "xcvr_pll_dividers", None):
+    if not hasattr(fpga, "xcvr_pll_dividers"):
         return []
     violations: List[Violation] = []
     for name, link in system._named_links():
         fpga_cfg = config.get(f"fpga_{name}")
-        dividers = fpga._get_for_converter("xcvr_pll_dividers", link)
-        if dividers is None or not isinstance(fpga_cfg, dict):
+        if not isinstance(fpga_cfg, dict):
             continue
+        fraction = fpga_cfg.get("sdm_data", 0)
+        if fraction and not fpga._allows_fractional_n(link):
+            violations.append(
+                Violation(
+                    f"sdm_data of the transceiver PLL of {name}",
+                    0,
+                    fraction,
+                    "the feedback divider is a whole number unless "
+                    "xcvr_pll_fractional_n of the FPGA allows a fraction",
+                    unit="",
+                )
+            )
+        dividers = fpga._get_for_converter("xcvr_pll_dividers", link) or {}
         for divider, expected in dividers.items():
             actual = fpga_cfg.get(divider, float("nan"))
             if actual != expected:

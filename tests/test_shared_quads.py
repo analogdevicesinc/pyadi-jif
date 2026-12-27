@@ -201,6 +201,7 @@ def test_versal_shares_the_fractional_part_of_n():
     adc, dac = system.converter.adc, system.converter.dac
     adc.set_quick_configuration_mode("2.0", "jesd204c")
     system.fpga.shared_quads = [[adc, dac]]
+    system.fpga.xcvr_pll_fractional_n = True
     system.initialize({"adc_fpga_ref_clk": 300e6})
     # Said of one link: 0.25 is 2**18 / 2**20, and 2**14 / 2**16 as well
     width = system.fpga._quad_config(adc)[f"{adc.name}_sdm_width_lcpll"]
@@ -212,7 +213,8 @@ def test_versal_shares_the_fractional_part_of_n():
     for name in ("adc", "dac"):
         link = cfg[f"fpga_{name}"]
         assert _reference(system, cfg, name) == 300e6
-        assert (link["type"], link["m"], link["n"]) == ("lcpll", 1, 41.25)
+        assert (link["type"], link["m"], link["n"]) == ("lcpll", 1, 41)
+        assert link["n_dot_frac"] == 41.25
         assert (link["clkout_rate"], link["d"]) == (1, 1)
         assert (link["sdm_data"], link["sdm_width"]) == (2**18, 20)
 
@@ -223,6 +225,21 @@ def test_versal_shares_the_fractional_part_of_n():
         "sdm_data",
         "sdm_width",
     ]
+
+
+def test_a_fraction_of_one_link_needs_it_allowed_for_the_quad():
+    skip_solver("CPLEX")
+    system = _mxfe("vck190")
+    system.fpga.force_qpll = False
+    adc, dac = system.converter.adc, system.converter.dac
+    adc.set_quick_configuration_mode("2.0", "jesd204c")
+    system.fpga.shared_quads = [[adc, dac]]
+    # The other link has the same LCPLL, so its divider would have it too
+    system.fpga.xcvr_pll_fractional_n = {adc: True}
+    with pytest.raises(Exception, match="xcvr_pll_fractional_n") as error:
+        system.solve({"adc_fpga_ref_clk": 300e6, "dac_fpga_ref_clk": 300e6})
+    assert "dac (24.75 Gbps from 300 MHz)" in str(error.value)
+    assert "adc (" not in str(error.value)
 
 
 # -- which PLLs go together -------------------------------------------------

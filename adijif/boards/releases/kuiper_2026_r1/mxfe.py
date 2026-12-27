@@ -2465,13 +2465,6 @@ _GAPS: dict[str, str] = {
         "The receive link runs at 5.98125 Gbps, and the AD9081 model of"
         " adijif takes no JESD204C lane rate below 6 Gbps"
     ),
-    "bug-versal-lcpll-frac-one": (
-        "The release states no dividers of the LCPLL: the transceiver wizard"
-        " of Vivado works them out from the lane rate and the reference. The"
-        " ones adijif finds instead cannot be programmed, because it can add"
-        " a fraction of 65536 / 65536 to a whole feedback divider, and the"
-        " fraction has to be below 1"
-    ),
     # For vpk180 only. The registry finds it on a carrier adijif has, so it
     # goes when the carrier is added.
     "fpga-vpk180-lcpll-pin": (
@@ -2632,7 +2625,6 @@ ENTRIES = (
         "versal-vck190-reva-ad9081",
         "ad9081_fmca_ebz",
         "default",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_ad9081_reference("vck190"),
     ),
     _entry(
@@ -2642,7 +2634,6 @@ ENTRIES = (
         "versal-vck190-reva-ad9081-204c-txmode22-rxmode23",
         "ad9081_fmca_ebz",
         "204c_txmode22_rxmode23",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_txmode22_rxmode23_reference("ad9081"),
     ),
     _entry(
@@ -2652,7 +2643,6 @@ ENTRIES = (
         "versal-vck190-reva-ad9081-204c-txmode23-rxmode25",
         "ad9081_fmca_ebz",
         "204c_txmode23_rxmode25",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_txmode23_rxmode25_reference(),
     ),
     _entry(
@@ -2663,7 +2653,6 @@ ENTRIES = (
         "ad9081_fmca_ebz",
         "default",
         "fpga-vpk180-lcpll-pin",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_ad9081_reference("vpk180"),
     ),
     _entry(
@@ -2698,7 +2687,6 @@ ENTRIES = (
         "versal-vck190-reva-ad9082",
         "ad9082_fmca_ebz",
         "default",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_ad9082_vck190_reference(),
     ),
     _entry(
@@ -2708,7 +2696,6 @@ ENTRIES = (
         "versal-vck190-reva-ad9082-204c-txmode22-rxmode23",
         "ad9082_fmca_ebz",
         "204c_txmode22_rxmode23",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_txmode22_rxmode23_reference("ad9082"),
     ),
     _entry(
@@ -2719,7 +2706,6 @@ ENTRIES = (
         "ad9082_fmca_ebz",
         "default",
         "fpga-vpk180-lcpll-pin",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_ad9082_vpk180_reference(),
     ),
     _entry(
@@ -2731,7 +2717,6 @@ ENTRIES = (
         "m1_l8",
         "conv-ad9082-limits",
         "fpga-vpk180-lcpll-pin",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_m1_l8_reference(),
     ),
     _entry(
@@ -2742,7 +2727,6 @@ ENTRIES = (
         "ad9209_fmca_ebz",
         "default",
         "sys-datapath-single-converter",
-        "bug-versal-lcpll-frac-one",
         reference=_versal_ad9209_reference(),
     ),
     _entry(

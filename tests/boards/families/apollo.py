@@ -42,8 +42,6 @@ def check_the_apollo_entries_stay_blocked():
         assert not preset.reference.not_modelled
         for text in (
             "high density",
-            "no dividers of the LCPLL",
-            "65536",
             "XCVR_LCPLL",
         ):
             assert any(text in item for item in preset.blockers), text

@@ -48,6 +48,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **disable_qpll1**: Never use QPLL1. ADI HDL designs wire only QPLL0 on several boards (UltraScale/UltraScale+ only)
 - **qpll_clkout_rate**: Output rate of the QPLLs (the *QPLL0CLKOUT_RATE* / *QPLL1CLKOUT_RATE* attribute): *2* for HALF, where lane rate = VCO / D, or *1* for FULL, where lane rate = 2 × VCO / D. GTH transceivers have HALF only, and ADI HDL designs are built with HALF. GTY transceivers have both. Unless this is set, a GTY solve uses HALF wherever HALF can make the lane rate and FULL, with `d` = 1, only where it cannot (lane rates above the VCO range); FULL with a larger `d` is the same VCO as HALF with `d` / 2 and is reported as that, as the Linux driver does. Set to *1*, any `d` can be used at FULL. Not set by default; the rate in use is reported as `clkout_rate` (UltraScale/UltraScale+ only)
 - **`xcvr_pll_dividers`**: Reference and feedback dividers of the transceiver PLL, per link. See [Dividers of the Transceiver PLL](#xcvr-pll-dividers)
+- **`xcvr_pll_fractional_n`**: Let the feedback divider of an LCPLL have a fraction where no whole divider makes the lane rate (Versal only). See [Fractional Feedback Divider](#xcvr-pll-fractional-n)
 - **`shared_quads`**: Groups of links whose lanes are in one transceiver quad. See [Links in One Quad](#shared-quads)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
@@ -137,7 +138,7 @@ sys.solve()
 
 The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names. How strictly the keys are checked depends on the setting:
 
-- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1**, **qpll_clkout_rate** and **`xcvr_pll_dividers`**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
+- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1**, **qpll_clkout_rate**, **`xcvr_pll_dividers`** and **`xcvr_pll_fractional_n`**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. **link_clock_source**: a link that is left out has the default. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
 - **out_clk_select** needs an entry for every link, and a key that is not a converter object is an error. A converter object that is not a link of the system is ignored.
 - **requires_separate_link_layer_out_clock**: the keys are not checked.
 
@@ -166,7 +167,7 @@ print({key: link[key] for key in ("type", "m", "n", "d", "vco")})
 - **Form**: the dividers depend on the rates of a link, so there is no form for every link at once. A divider that isn't named is left to the solver, and so is a link with `None`. The output divider `d` can't be given: it follows from the VCO and the lane rate.
 - **PLL**: the dividers are those of the PLL the link uses, so they also restrict which one that is. `n1` and `n2` imply the CPLL, `n` rules it out, and a PLL that can't hold one of the values is left out. If the solver has several PLLs left, it chooses. If none is left, or only one that `sys_clk_select`, a **force_** flag or **disable_qpll1** rules out, building the model raises an error that lists what each PLL takes.
 - **Rates**: a set that doesn't make the lane rate, or takes the VCO out of its range, has no solution.
-- **Versal**: a given `n` is a whole number, and the PLL then has no fractional part.
+- **Versal**: a given `n` is a whole number, and the PLL then has no fractional part, whatever `xcvr_pll_fractional_n` says.
 
 The solution repeats the dividers. That they are in it means that the PLL can run with them, not that the solver has found them.
 
@@ -182,6 +183,40 @@ The ADI driver for 7 Series, UltraScale and UltraScale+ transceivers works the d
 | QPLL (:535-591) | the same with 33, 99 and 132 as well; HALF rate before FULL rate at each `n` | GTYE4 |
 
 A smaller `m` comes first, but that is no rule to rely on: the reference is compared in whole kilohertz with integer divisions. At the 616.67 MHz and 12.33 Gbps of the AD-FMCDAQ3-EBZ the set `m` = 1, `n` = 20 fails that comparison, and the driver takes `m` = 2, `n` = 40. The [board presets](../boards/index.md) that are `ready` state the set of each link with its source. The driver has no code for Versal. There the HDL project gives the rates to the transceiver wizard, which works the dividers out.
+
+(xcvr-pll-fractional-n)=
+### Fractional Feedback Divider
+
+The feedback divider of a transceiver PLL is a whole number, as in the ADI HDL designs. An LCPLL of a Versal transceiver can add a fraction to it, which a sigma-delta modulator makes. Set `xcvr_pll_fractional_n` to allow one: *True* for every link, or a dict keyed by the converter object of a link.
+
+```{exec_code}
+:caption_output: "System output"
+import adijif
+
+sys = adijif.system("ad9680", "fixed_clock", "xilinx", None)
+sys.fpga.setup_by_dev_kit_name("vck190")
+sys.fpga.ref_clock_constraint = "Unconstrained"
+sys.converter.sample_clock = 1e9
+sys.converter.decimation = 1
+sys.converter.set_quick_configuration_mode("136")
+sys.clock.rates = {
+    "AD9680_ref_clk": 1e9,
+    "AD9680_sysref": 7.8125e6,
+    "vck190_AD9680_ref_clk": 256e6,
+    "vck190_AD9680_device_clk": 250e6,
+}
+sys.fpga.xcvr_pll_fractional_n = True
+
+link = sys.solve()["fpga_AD9680"]
+keys = ("m", "n", "sdm_data", "sdm_width", "frac", "n_dot_frac", "vco")
+print({key: link[key] for key in keys})
+```
+
+- **Whole dividers first**: the solver takes a fraction only where no whole divider makes the lane rate from a reference that fits. This comes before every other objective.
+- **Result**: the VCO runs at **ref clock** × (`n` + `sdm_data` / 2^`sdm_width`) / `m`. `n` is the whole part, `frac` the fraction and `n_dot_frac` the two together. Without a fraction, `n_dot_frac` is `n` and the solution has no `sdm_data`, `sdm_width` or `frac`.
+- **Limits**: `n` is 16 to 160 with a fraction for lane rates up to 25.78125 Gbps and 16 to 80 up to 30.5 Gbps. Above that, the LCPLL has none (AM002).
+- **RPLL**: it always has a whole divider here. AM002 allows a fraction only for a clock to the FPGA fabric, not for a PLL that drives lanes.
+- **Without the setting**: a solve that fails because the lane rate needs a fraction names the link and the setting, if the reference of the link is given.
 
 (shared-quads)=
 ### Links in One Quad
