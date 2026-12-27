@@ -7,6 +7,7 @@ sample rate / (S * K).
 """
 
 import copy
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -333,6 +334,60 @@ def test_no_period_gives_the_links_one_sysref(monkeypatch):
     system.fpga.sysref_period = 2
     with pytest.raises(ValueError, match="No sysref_period up to 30"):
         system.solve()
+
+
+def adrv9042(periods, **frames):
+    """ADRV9042 with K per link, S1 at 61.44 MSPS, SYSREF from the FPGA."""
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9042", "ad9528", "xilinx", 122.88e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    part = system.converter
+    part.reference_clock = 122.88e6
+    for name, k in frames.items():
+        link = getattr(part, name)
+        link.set_quick_configuration_mode("M4L2Np16S1", "jesd204b")
+        link.sample_clock, link.K = 61_440_000, k
+        link.sysref_source = "fabric"
+    system.fpga.sysref_period = {
+        getattr(part, name): cycles for name, cycles in periods.items()
+    }
+    return system
+
+
+@pytest.mark.parametrize(
+    "framer, deframer, count",
+    # The clock of the counter, LMFC * cycles, is 61.44 MHz for both, and
+    # 61439999.99999999 where K leaves a remainder
+    [(28, 20, 140), (20, 28, 140), (28, 12, 84), (32, 20, 160)],
+)
+def test_the_periods_of_links_whose_multiframe_clock_is_rounded(
+    framer, deframer, count
+):
+    system = adrv9042(
+        {"framer0": 2 * count, "deframer0": count},
+        framer0=framer,
+        deframer0=deframer,
+    )
+    with pytest.raises(ValueError, match="has one SYSREF") as error:
+        system.solve()
+    text = str(error.value)
+    assert "No sysref_period" not in text
+    found = re.search(r"with framer0 (\d+), deframer0 (\d+)$", text)
+    periods = [int(cycles) for cycles in found.groups()]
+    # The highest rate that is not above the slower counter
+    assert periods == [2 * count, 2 * count]
+
+    part = system.converter
+    system.fpga.sysref_period = {
+        part.framer0: periods[0],
+        part.deframer0: periods[1],
+    }
+    config = system.solve()
+    for name in ("framer0", "deframer0"):
+        rate = config[f"fpga_{name}"]["sysref_rate"]
+        lmfc = config[f"jesd_{name}"]["multiframe_clock"]
+        assert lmfc / rate == pytest.approx(round(lmfc / rate), rel=1e-9)
 
 
 def test_the_check_of_one_sysref_after_the_solve():

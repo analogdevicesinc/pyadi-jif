@@ -848,19 +848,35 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             }
         if max(rates.values()) - min(rates.values()) <= 1:
             return
-        common = set.intersection(*(set(option) for option in options.values()))
+        # The multiframe clocks are rounded, so equal rates differ in the
+        # last bit. The hertz above goes for the rates to choose from too
+        common = {}
+        for rate in options[links[0][0]]:
+            near = {
+                name: min(option, key=lambda other: abs(other - rate))
+                for name, option in options.items()
+                if option
+            }
+            if len(near) == len(options) and (
+                max(near.values()) - min(near.values()) <= 1
+            ):
+                common[rate] = {
+                    name: options[name][other] for name, other in near.items()
+                }
         advice = (
             f"No sysref_period up to {self._sysref_period_max} gives them "
             "one rate"
         )
         if common:
-            slower = [rate for rate in common if rate <= min(rates.values())]
+            slower = [
+                rate for rate in common if rate <= min(rates.values()) + 1
+            ]
             rate = max(slower) if slower else min(common)
             advice = (
                 f"A sysref_period per link gives {float(rate) / 1e3:g} kHz "
                 "with "
                 + ", ".join(
-                    f"{name} {option[rate]}" for name, option in options.items()
+                    f"{name} {count}" for name, count in common[rate].items()
                 )
             )
         raise ValueError(
