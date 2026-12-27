@@ -4,11 +4,18 @@ daq2 carries an AD9680 (two ADCs, 1 GSPS), an AD9144 (two of its four DACs
 in use, 1 GSPS) and an AD9523-1 clock chip with a 125 MHz VCXO. PLL1 of the
 clock chip is bypassed and PLL2 runs from the VCXO.
 
+daq3 carries an AD9680 and an AD9152 (two DACs) at 1233.33 MSPS and an
+AD9528 clock chip with a 100 MHz VCXO. PLL1 is bypassed here too. Every rate
+of the board is a fraction of the 3.7 GHz VCO: the converters run at a third
+of it, which is no whole number of hertz.
+
 The variants state what the device tree of each carrier selects: the JESD
 framing of both links, the transceiver PLL and the output clock select.
-Framing and rates are in ``adi-daq2.dtsi``; the transceiver settings differ
-per carrier and are in the carrier's own tree.
+Framing and rates are in ``adi-daq2.dtsi`` and ``adi-daq3.dtsi``; the
+transceiver settings differ per carrier and are in the carrier's own tree.
 """
+
+from fractions import Fraction
 
 from adijif.boards.registry import register
 from adijif.boards.types import (
@@ -187,6 +194,115 @@ register(
     )
 )
 
+# AD9528 PLL2 as the Linux driver sets it from adi,vcxo-freq (100 MHz) and
+# adi,pll2-m1-frequency (1233333333 Hz): ad9528_calc_dividers,
+# drivers/iio/frequency/ad9528.c:695-744. M1 is the first of 3, 4, 5 that
+# puts the VCO in its range (3), and N2/R1 is the best rational for
+# 1233333/100000 (37/3) without the doubler. The VCO runs at
+# 100 MHz * 37 * 3 / 3 = 3700 MHz.
+_DAQ3_CLOCK = {"m1": 3, "n2": 37, "r1": 3, "use_vcxo_double": False}
+
+_DAQ3_RATE = Fraction(3_700_000_000, 3)
+
+# SYSREF comes from the generator of the AD9528. The driver takes the LMFC of
+# the links that lead to the clock chip and sets the K divider from it when
+# they start. In both trees only the RX transceiver names the clock chip in
+# jesd204-inputs (zynqmp-zcu102-rev10-fmcdaq3.dts:121,
+# zynq-zc706-adv7511-fmcdaq3.dts:135). The TX link has the same LMFC.
+_DAQ3_SYSREF = SysrefPolicy(
+    "ad9528",
+    {
+        "vcxo_hz": 100_000_000,
+        "m1": 3,
+        "n2": 37,
+        "r1": 3,
+        "doubler": False,
+        "links": ("rx",),
+    },
+)
+
+_DAQ3_LINK_CLOCK = Deviation(
+    "fpga.ref_clock_constraint",
+    "Unconstrained",
+    "the link clock of both links is the transceiver output clock"
+    " (projects/daq3/common/daq3_bd.tcl:171,199 at HDL 4840c81f2:"
+    " util_daq3_xcvr/tx_out_clk_0 and rx_out_clk_0 drive link_clk), so the"
+    " transceiver reference (daq3_bd.tcl:160-161), 616.67 MHz, need not"
+    " equal it, 308.33 MHz",
+)
+
+_DAQ3_ZC706_PART = Deviation(
+    "fpga.speed_grade",
+    -3,
+    "the project is implemented for xc7z045ffg900-3"
+    " (projects/daq3/zc706/system_project.tcl:79-80 at HDL 4840c81f2). The"
+    " QPLL of a -2 part ends at 10.3125 GHz, and the device tree raises"
+    " that limit of the driver to 12.33334 GHz"
+    " (zynq-zc706-adv7511-fmcdaq3.dts:129,152, adi,vco1-max-khz)",
+)
+
+
+def _daq3(
+    rx_pll: str,
+    tx_pll: str,
+    out_clk: str,
+    deviations: tuple[Deviation, ...] = (),
+    **pins: object,
+) -> Variant:
+    """Both daq3 converters at 1233.33 MSPS over four 12.33 Gbps lanes.
+
+    Args:
+        rx_pll: Transceiver PLL of the AD9680 link.
+        tx_pll: Transceiver PLL of the AD9152 link.
+        out_clk: Output clock select of both links.
+        deviations: What the carrier's HDL does further.
+        pins: FPGA attributes the carrier's HDL fixes.
+
+    Returns:
+        Variant: The ``default`` variant of a carrier.
+    """
+    framing = {
+        "jesd_class": "jesd204b",
+        "M": 2,
+        "L": 4,
+        "F": 1,
+        "S": 1,
+        "Np": 16,
+        "K": 32,
+        "HD": 1,
+        "sample_rate_hz": _DAQ3_RATE,
+        "out_clk": out_clk,
+    }
+    return Variant(
+        "default",
+        (
+            LinkSetup(
+                "rx",
+                "adc",
+                "",
+                N=14,
+                CS=2,
+                datapath={"decimation": 1},
+                xcvr_pll=rx_pll,
+                **framing,
+            ),
+            LinkSetup(
+                "tx",
+                "dac",
+                "",
+                N=16,
+                datapath={"interpolation": 1},
+                xcvr_pll=tx_pll,
+                **framing,
+            ),
+        ),
+        clock_attrs=_DAQ3_CLOCK,
+        fpga_attrs=pins,
+        sysref=_DAQ3_SYSREF,
+        deviations=(_DAQ3_LINK_CLOCK, *deviations),
+    )
+
+
 register(
     BoardSpec(
         name="daq3",
@@ -197,6 +313,27 @@ register(
             ConverterSlot("adc", "ad9680"),
             ConverterSlot("dac", "ad9152"),
         ),
-        clock=ClockNode("clk0", "ad9528"),
+        clock=ClockNode("clk0", "ad9528", vcxo_hz=100e6),
+        carriers={
+            # zcu102 (GTHE4): as on daq2, RX on the CPLL and TX on QPLL0
+            # with QPLL0CLKOUT_RATE "HALF" (qpll_clkout_rate 2)
+            "zcu102": (
+                _daq3(
+                    "XCVR_CPLL",
+                    "XCVR_QPLL",
+                    "XCVR_PROGDIV_CLK",
+                    qpll_clkout_rate=2,
+                ),
+            ),
+            # zc706 (GTXE2): one QPLL serves both directions
+            "zc706": (
+                _daq3(
+                    "XCVR_QPLL",
+                    "XCVR_QPLL",
+                    "XCVR_REFCLK_DIV2",
+                    (_DAQ3_ZC706_PART,),
+                ),
+            ),
+        },
     )
 )

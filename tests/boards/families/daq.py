@@ -5,6 +5,8 @@ dividers and rates are those of ``adi-daq2.dtsi``; the transceiver PLL of
 each link is the one the carrier's device tree selects.
 """
 
+from fractions import Fraction
+
 import pytest
 
 from adijif import boards
@@ -199,11 +201,99 @@ def check_daq3_waits_for_the_sysref_generator():
     for carrier in ("zcu102", "zc706"):
         preset = boards.get_preset("daq3", carrier)
         assert preset.status == "blocked"
-        assert any("AD9528 SYSREF generator" in t for t in preset.blockers)
-        assert any("no design is entered" in t for t in preset.blockers)
-        assert any("designs/daq.py" in t for t in preset.blockers)
+        assert preset.design is not None and preset.reference is not None
+        text = " ".join(preset.blockers)
+        # Each converter model and the clock chip refuse the SYSREF rate
+        for part in ("the AD9680 model", "the AD9152 model"):
+            assert f"{part} allows a SYSREF only at LMFC" in text
+        assert "AD9528 SYSREF generator" in text
+        assert "reference divider M" in text and "M 2" in text
+        # The -3 part of the zc706 project reaches the lane rate
+        assert "speed grade" not in text
         with pytest.raises(NotImplementedError):
             boards.solve("daq3", carrier)
+
+
+def check_daq3_states_the_shipped_numbers():
+    """Typed from adi-daq3.dtsi and the two carrier trees."""
+    # A third of the 3.7 GHz VCO, the tree cuts it to whole hertz
+    rate = Fraction(3_700_000_000, 3)
+    # VCXO 100 MHz over R1 3 and 2, over K 16
+    sysref = Fraction(3_125_000, 3)
+    assert int(rate) == 1233333333 and int(sysref) == 1041666
+    for carrier in ("zcu102", "zc706"):
+        reference = boards.reference("daq3", carrier)
+        rx, tx = reference.links
+        assert _plain(rx.jesd) == {
+            "M": 2,
+            "L": 4,
+            "F": 1,
+            "S": 1,
+            "K": 32,
+            "N": 14,
+            "Np": 16,
+            "CS": 2,
+            "HD": 1,
+            "subclass": 1,
+            "jesd_class": "jesd204b",
+        }
+        assert _plain(tx.jesd) == {**_plain(rx.jesd), "N": 16, "CS": 0}
+        for link in reference.links:
+            assert link.sample_rate_hz.value == rate
+            assert link.lane_rate_hz.value == 10 * rate
+        assert _plain(reference.clock) == {
+            "vcxo": 100e6,
+            "vco": 3.7e9,
+            "m1": 3,
+            "n2": 37,
+            "r1": 3,
+            "m1_out": rate,
+        }
+        assert _outputs(reference) == {
+            "DAC_CLK": (2, rate, 1),
+            "DAC_CLK_FMC": (4, rate / 2, 2),
+            "DAC_SYSREF": (5, sysref, 16),
+            "CLKD_DAC_SYSREF": (6, sysref, 16),
+            "CLKD_ADC_SYSREF": (7, sysref, 16),
+            "ADC_SYSREF": (8, sysref, 16),
+            "ADC_CLK_FMC": (9, rate / 2, 2),
+            "ADC_CLK": (13, rate, 1),
+        }
+        # The tree starts with K 128, the driver replaces it
+        for out in reference.outputs:
+            if out.label.endswith("SYSREF"):
+                assert out.divider.source == "runtime"
+                assert dict(out.divider.alt) == {"dt": 128}
+                assert dict(out.rate_hz.alt) == {"dt": sysref / 8}
+                assert out.parent.value == 16 * sysref
+    # zcu102: CPLL for RX, QPLL for TX
+    rx, tx = boards.reference("daq3", "zcu102").links
+    assert (rx.xcvr_pll.value, tx.xcvr_pll.value) == ("XCVR_CPLL", "XCVR_QPLL")
+    for link in (rx, tx):
+        assert link.out_clk.value == "XCVR_PROGDIV_CLK"
+        assert dict(link.lane_rate_hz.alt) == {"hdl": 12.33e9}
+    assert _plain(rx.fpga) == {
+        "n1": 5,
+        "n2": 4,
+        "m": 2,
+        "d": 1,
+        "vco": 5 * rate,
+    }
+    assert _plain(tx.fpga) == {"n": 40, "m": 2, "d": 1, "vco": 10 * rate}
+    # zc706: the one QPLL for both, above the band of a -2 part
+    for link in boards.reference("daq3", "zc706").links:
+        assert link.xcvr_pll.value == "XCVR_QPLL"
+        assert link.out_clk.value == "XCVR_REFCLK_DIV2"
+        assert dict(link.lane_rate_hz.alt) == {"hdl": 10e9}
+        assert _plain(link.fpga) == {
+            "n": 40,
+            "m": 2,
+            "d": 1,
+            "vco": 10 * rate,
+        }
+    design = boards.get_preset("daq3", "zc706").design
+    found = {item.key: item.value for item in design.deviations}
+    assert found["fpga.speed_grade"] == -3
 
 
 def check_daq2_reference_states_what_bring_up_needs():
