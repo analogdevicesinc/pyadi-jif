@@ -58,11 +58,14 @@ The report has one row per value. A clock output has one set of rows for each cl
 | --- | --- |
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
-| `reported` | Shown and not compared: a derived value, or one the models have nothing to compare with |
+| `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. Examples are the K divider of an AD9528 SYSREF output, and an output listed in `board_only` |
+| `design` | The model only repeats this value from the design of the preset, such as the subclass. It agrees with the reference, but the solver didn't work it out |
+| `reported` | Shown and not compared: a derived value |
+| `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
 | `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
 | `overridden` | An override of `vcxo`, `<link>.sample_rate`, or `<link>.jesd` replaced the setting behind the value |
 | `waived` | The value is known to differ. The reference gives the reason |
-| `not_modelled` | The models have no such value. The reference lists it |
+| `not_modelled` | The models have no such value. The reference gives the reason |
 
 Framing, sample rates, and lane rates have to match at both pin levels, unless you override them.
 

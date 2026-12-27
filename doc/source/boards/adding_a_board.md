@@ -75,13 +75,13 @@ If **pyadi-jif** can't reproduce something, say so in the data:
 - `not_modelled` maps the path of a value that the models don't have to the reason.
 - `blockers` of the entry holds sentences about what stops the whole entry, for a cause that the registry can't work out from the parts. Users read these sentences, so say what is missing, without issue numbers or notes to other developers.
 
-The first two make the preset `partial`, and the last one `blocked`. A test fails when a gap is declared that no longer exists.
+The first two make the preset `partial`, and the last one `blocked`. A preset is also `partial` when its reference leaves something out that every board has: the framing and rates of a link, the VCO, or the rate and divider of a converter clock, a SYSREF, or a transceiver reference. `gaps(preset)` lists what is missing (`from adijif.boards.reference import gaps`). A test fails when a gap isn't declared, and when a gap is declared that no longer exists.
 
 ## 3. The tests
 
 Set the status of the entry in the manifest to `ready` or `partial`. The status is compared with the one that the registry works out, so an entry can't become blocked again unnoticed.
 
-In `tests/boards/families/<family>.py`, add a few solved values to `SPOT_CHECKS` under the boot directory. Read them from the release again. Values copied from the reference would repeat its mistakes. Functions whose names start with `check_` run as tests, for whatever is particular to your board.
+In `tests/boards/families/<family>.py`, add solved values to `SPOT_CHECKS` under the boot directory: at least the converter clocks, SYSREFs, transceiver references, lane rates, and the VCO. The test names the ones you left out. Read them from the release again. Values copied from the reference would repeat its mistakes. Functions whose names start with `check_` run as tests, for whatever is particular to your board.
 
 The shared tests cover the rest for every entry that has a reference: framing and lane rate arithmetic, dividers, SYSREF, citations, and one pinned and one free solve.
 

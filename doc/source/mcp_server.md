@@ -142,11 +142,11 @@ list_boards(carrier: str = "", converter: str = "", status: str = "") -> dict
 | `converter` | str  | Only presets with this converter part (for example `"ad9680"`). |
 | `status`    | str  | Only presets of this status, see below.                         |
 
-| Status      | Meaning                                                                          |
-|-------------|----------------------------------------------------------------------------------|
-| `"ready"`   | Can be solved and compared with the configuration the Kuiper release ships.       |
-| `"partial"` | As `"ready"`, except for values the reference lists as waived or not modelled.   |
-| `"blocked"` | Cannot be solved yet. `get_board` returns the reasons in `blockers`.             |
+| Status      | Meaning                                                                                       |
+|-------------|-----------------------------------------------------------------------------------------------|
+| `"ready"`   | Can be solved and compared with the configuration the Kuiper release ships.                   |
+| `"partial"` | As `"ready"`, except for values that are waived, not modelled, or missing from the reference. |
+| `"blocked"` | Cannot be solved yet. `get_board` returns the reasons in `blockers`.                          |
 
 **Returns** a dict with a `"boards"` list. Each board has `name`, `title`, `aliases`,
 `hdl_project`, `converters`, `clock`, and the `presets` that match the filters. Each preset has
