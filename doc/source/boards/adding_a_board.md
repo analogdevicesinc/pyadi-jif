@@ -92,9 +92,10 @@ These are the outputs. `out` is a helper that makes a `RefOut`:
 
 Rules for the values:
 
-- Every compared value is a `Val` with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source `derived`, and isn't compared.
+- Every compared value is a `Val` with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source `derived`, and isn't compared, except on a Versal carrier.
 - Rates are exact. Write `Fraction(3_700_000_000, 3)` and not `1233333333`. The rounded number of a device tree goes in `alt`.
 - State `CS` and `HD` of a link if the mode table of the part has them. If the release doesn't, use the source `derived`.
+- On a Versal carrier, state the PLL and the output clock of every link from the HDL project, and derive `vco` and `sdm_data` of its transceiver. No source has the dividers, see [Transceivers of a Versal carrier](#board-versal-transceivers).
 - State the settings of the PLL in the clock chip, such as `vcxo_doubler`, `r1`, `r2` and `n2`. Other settings can make the same VCO rate, so the rate alone doesn't show a difference.
 - Dividers and counts are integers. A float is treated as a rate.
 - Rate and divider of a `RefOut` come from the same source, and `parent` says what the divider divides. It's a key of the values of the chip, or a `Val` with the rate.

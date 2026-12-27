@@ -228,6 +228,54 @@ def bench_mxfe(reference=False):
     return preset(BENCH_MXFE, "zcu102", reference=expected)
 
 
+# --- the MxFE bench on a Versal carrier: no source of a release has the
+# --- dividers of its transceivers.
+
+VERSAL_FPGA = {
+    # 10 Gbps * 2 / 2. 5 GHz and 20 GHz are out of 8 to 16.375 GHz
+    "vco": val(10e9, "derived"),
+    # 250 MHz * 40
+    "sdm_data": val(0, "derived"),
+}
+
+
+def bench_versal(pinned="XCVR_LCPLL", carrier="vck190", fpga=None, **stated):
+    """The MxFE bench with 10 Gbps lanes from 250 MHz on a Versal carrier.
+
+    Args:
+        pinned: Transceiver PLL the design gives both links.
+        carrier: Name of the carrier.
+        fpga: Transceiver values of the reference, in place of VERSAL_FPGA.
+        stated: Other fields of each link of the reference.
+    """
+    variant = BENCH_MXFE.carriers["zcu102"][0]
+    links = tuple(
+        dataclasses.replace(
+            link,
+            xcvr_pll=pinned,
+            out_clk="XCVR_PROGDIV_CLK",
+            xcvr_pll_dividers=None,
+        )
+        for link in variant.links
+    )
+    variant = dataclasses.replace(variant, links=links)
+    spec = dataclasses.replace(BENCH_MXFE, carriers={carrier: (variant,)})
+    changed = {
+        "xcvr_pll": val("XCVR_LCPLL", "hdl"),
+        "out_clk": val("XCVR_PROGDIV_CLK", "hdl"),
+        "fpga": VERSAL_FPGA if fpga is None else fpga,
+        **stated,
+    }
+    reference = dataclasses.replace(
+        BENCH_MXFE_REFERENCE,
+        links=tuple(
+            dataclasses.replace(link, **changed)
+            for link in BENCH_MXFE_REFERENCE.links
+        ),
+    )
+    return preset(spec, carrier, reference=reference)
+
+
 # --- bench_new_part: a converter adijif has no model for yet. The preset
 # --- is blocked; its reference can be entered and checked all the same.
 

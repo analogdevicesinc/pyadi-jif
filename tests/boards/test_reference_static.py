@@ -386,6 +386,47 @@ def test_transceiver_dividers_are_those_the_driver_finds(preset):
             assert stated == found, ref.name
 
 
+# Lane rate in bits per second and reference in hertz of each Versal tree, with
+# the VCO of the LCPLL in hertz and the whole feedback divider over M = 1.
+VERSAL_VCO = {
+    (24.75e9, 375e6): (12.375e9, 33),
+    (11.88e9, 360e6): (11.88e9, 33),
+    (11.88e9, 180e6): (11.88e9, 66),
+    (20.625e9, 312.5e6): (10.3125e9, 33),
+}
+
+
+def test_a_versal_reference_derives_the_vco_and_states_no_dividers(preset):
+    # The wizard of Vivado works the dividers out, and no source has them: a
+    # number for one could only be copied from the solver
+    if preset.entry.arch != "versal":
+        pytest.skip("a carrier with a driver for the transceivers")
+    rates = {
+        role: output.rate_hz.value
+        for output in preset.reference.outputs
+        for role in output.roles
+    }
+    for ref in preset.reference.links:
+        assert ref.xcvr_pll.value == "XCVR_LCPLL"
+        assert ref.out_clk.value == "XCVR_PROGDIV_CLK"
+        assert {ref.xcvr_pll.source, ref.out_clk.source} == {"hdl"}
+        assert set(ref.fpga) == {"vco", "sdm_data"}, ref.name
+        lane = ref.lane_rate_hz.value
+        vco, n = VERSAL_VCO[lane, rates[f"{ref.name}.fpga-ref"]]
+        assert ref.fpga["vco"].value == vco
+        assert ref.fpga["sdm_data"].value == 0
+        assert {value.source for value in ref.fpga.values()} == {"derived"}
+        assert rates[f"{ref.name}.fpga-ref"] * n == vco
+        # DS957 and DS959: the VCO of the LCPLL runs at 8 to 16.375 GHz
+        products = {d * rate for d in (1, 2, 4, 8, 16) for rate in (1, 2)}
+        in_range = {
+            lane * product / 2
+            for product in products
+            if 8e9 <= lane * product / 2 <= 16.375e9
+        }
+        assert in_range == {vco}
+
+
 def test_asserted_transceiver_dividers_are_pinned(preset):
     # Without the pin the solver may return another set of the same VCO,
     # and a match is luck

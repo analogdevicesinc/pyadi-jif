@@ -27,7 +27,7 @@ All values were read from source files. None was measured on a board.
 | `runtime` | A value that a Linux driver works out when it starts or when the links start, read from the driver source |
 | `hdl` | A parameter of the HDL project or its build |
 | `profile` | A device profile file |
-| `derived` | Worked out from the other values. It's shown and never compared |
+| `derived` | Worked out from the other values. It's shown and not compared, except for the VCO and the feedback divider of a [Versal transceiver](#board-versal-transceivers) |
 
 When sources disagree, the reference uses the one that decides what the chip is programmed with:
 
@@ -61,6 +61,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
 | `design` | The model only repeats this value from the design of the preset, such as the subclass, the period of a SYSREF made in the FPGA, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, the dividers of a transceiver PLL that the design gives, or the rate of an oscillator or of a clock from outside the board. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
+| `not_stated` | Shown and not compared: a value of the solver that no source of the release has. This is how the VCO of a [Versal transceiver](#board-versal-transceivers) is split into dividers |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
 | `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
 | `overridden` | An override of `vcxo`, `<link>.sample_rate`, or `<link>.jesd` replaced the setting behind the value |
@@ -87,6 +88,22 @@ Two kinds of rows compare the clock tree of the model with the one of the board,
 
 - `model_only` lists clocks that the model asks the clock chip for and that the board doesn't have. An example is a device clock that the board takes from the transceiver, on a link whose `device_clock` is left at `"external"`.
 - An output that the board has and the model doesn't ask for is listed in `board_only`. Its row matches when the model indeed has no clock for it.
+
+(board-versal-transceivers)=
+## Transceivers of a Versal carrier
+
+On a Versal carrier the HDL project gives the transceiver wizard of Vivado the lane rate, the reference, the PLL and the output clock (`library/xilinx/scripts/versal_xcvr_subsystem.tcl`). The wizard works out the dividers. The HDL project, the Linux kernel and the shipped files don't have them: Linux has no driver for these transceivers. This is true for every Versal carrier, so no reference declares it as `not_modelled`:
+
+| Value | In the reference | In the report |
+| --- | --- | --- |
+| PLL, output clock, lane rate, reference clock | Stated by the release | Compared |
+| `<link>.fpga.vco` | `derived`: lane rate × D × `clkout_rate` / 2, in the range of the PLL (8 to 16.375 GHz for an LCPLL) | Compared |
+| `<link>.fpga.sdm_data` | `derived`: 0, because the VCO is a whole multiple of the reference | Compared |
+| `m`, `n`, `d`, `clkout_rate` | Not in it | `not_stated`, with the values of the solver |
+
+The VCO can be derived only if one product of D and `clkout_rate` takes it into the range. If several do, the VCO is a gap and the preset is `partial`. A reference that lacks the PLL, the output clock, the VCO, or `sdm_data` is `partial` as well.
+
+Don't copy the dividers of a solve into a reference. If you know the set of your own board, state it in the design and the reference, and it's compared as on any other carrier.
 
 (board-several-chips)=
 ## Boards with several identical chips

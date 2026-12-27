@@ -277,6 +277,18 @@ class PLLCommon(gekko_translation):
         return self.parent._solution
 
 
+def _items(selection: Union[int, List[int]]) -> List[int]:
+    """Give a selection of divider values as a list.
+
+    Args:
+        selection (int, List[int]): One value or several.
+
+    Returns:
+        List[int]: The values.
+    """
+    return selection if isinstance(selection, list) else [selection]
+
+
 class FractionalN(PLLCommon):
     """A transceiver PLL whose feedback divider can have a fractional part.
 
@@ -397,13 +409,29 @@ class FractionalN(PLLCommon):
         if _is_known(converter.bit_clock):
             limits = [at for at in limits if converter.bit_clock <= at[0]][:1]
         found = {n for _, low, high in limits for n in range(low, high + 1)}
-        given = self.N if isinstance(self.N, list) else [self.N]
+        given = _items(self.N)
         if set(given) != set(self.N_available):
             found &= set(given)
         return sorted(found)
 
     clkout_rates: Union[int, List[int]] = 1
     """Divider between the VCO and the output of the PLL."""
+
+    def vcos(self, bit_clock: Union[int, float]) -> List[Tuple[Any, int, int]]:
+        """List the VCO rates that make a lane rate.
+
+        Args:
+            bit_clock (int, float): Lane rate in bits per second.
+
+        Returns:
+            List[Tuple[Any, int, int]]: Rate in hertz, output divider D and
+            ``clkout_rate`` of each, for the dividers the PLL has now.
+        """
+        return [
+            (bit_clock * d * rate / 2, d, rate)
+            for d, rate in product(_items(self.D), _items(self.clkout_rates))
+            if self.vco_min <= bit_clock * d * rate / 2 <= self.vco_max
+        ]
 
     def makes(
         self,
@@ -422,27 +450,20 @@ class FractionalN(PLLCommon):
         Returns:
             bool: Whether a set of the dividers the PLL has now does.
         """
-
-        def items(value: Union[int, List[int]]) -> List[int]:
-            return value if isinstance(value, list) else [value]
-
         ranges = [
             (low, high + 1)
             for highest, low, high in self.fraction_limits
             if bit_clock <= highest
         ][:1]
-        for d, rate in product(items(self.D), items(self.clkout_rates)):
-            vco = bit_clock * d * rate / 2
-            if not self.vco_min <= vco <= self.vco_max:
-                continue
-            for m in items(self.M):
+        for vco, _, _ in self.vcos(bit_clock):
+            for m in _items(self.M):
                 n = vco * m / reference
                 if fraction:
                     if any(low < n < high for low, high in ranges):
                         return True
                 elif any(
                     math.isclose(n, whole, rel_tol=RATE_TOLERANCE)
-                    for whole in items(self.N)
+                    for whole in _items(self.N)
                 ):
                     return True
         return False
@@ -473,7 +494,7 @@ class FractionalN(PLLCommon):
             config[f"{link}_n_dot_frac_{pname}"] = self._add_intermediate(n)
             return
 
-        given = self.N if isinstance(self.N, list) else [self.N]
+        given = _items(self.N)
         whole = [value for value in given if value in self.N_available]
         use = config[f"{link}_use_{pname}"]
         n = self._convert_input(sorted({*whole, *partial}), f"{link}_n_{pname}")
@@ -484,8 +505,7 @@ class FractionalN(PLLCommon):
             min=0, max=self.SDMDATA_max, name=f"{link}_sdm_data_{pname}"
         )
         width = self._convert_input(self.SDMWIDTH, f"{link}_sdm_width_{pname}")
-        widths = self.SDMWIDTH
-        widths = widths if isinstance(widths, list) else [widths]
+        widths = _items(self.SDMWIDTH)
         rules = [
             allowed_assignments(
                 (n, fractional),

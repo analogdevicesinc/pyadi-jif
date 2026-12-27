@@ -376,6 +376,17 @@ def _link(
         xcvr_pll=Val("XCVR_LCPLL", "hdl", cite=f"{_XCVR}:{pll}"),
         out_clk=Val("XCVR_PROGDIV_CLK", "hdl", cite=f"{_XCVR}:{out}"),
         converter=_converter(name, profile),
+        fpga={
+            # Lane rate * D * CLKOUT_RATE / 2, in the 8 to 16.375 GHz of the
+            # LCPLL: 1 is the only value of D * CLKOUT_RATE. The wizard of
+            # Vivado works the dividers out, and no source states them
+            "vco": Val(
+                10.3125e9,
+                "derived",
+                cite="20.625 Gbps * 1 / 2; 20.625 GHz is over the range",
+            ),
+            "sdm_data": Val(0, "derived", cite="312.5 MHz * 33"),
+        },
         fpga_jesd=fpga,
     )
     conflict = Conflict(

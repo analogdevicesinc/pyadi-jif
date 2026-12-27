@@ -1,8 +1,9 @@
 """Compare a solved system with the values a release ships.
 
 Every expected value carries its source. A value whose source is
-``derived`` is reported next to the solved one and not compared; every other
-value is compared:
+``derived`` is reported next to the solved one and not compared, except for
+the two of a Versal transceiver described below; every other value is
+compared:
 
 - JESD parameters, dividers, counts and names: exactly;
 - rates: within :data:`TOLERANCE_HZ`. The link rates and the rate of an
@@ -54,6 +55,22 @@ PLL. An Intel transceiver has no PLL to choose. Where the design does not give a
 set that the reference asserts, a solve can come out with another one and be
 a mismatch.
 
+A Versal transceiver has no such set in any source of a release. The HDL
+project gives the lane rate, the reference, the PLL and the output clock to
+the transceiver wizard of Vivado, which works the dividers out, and Linux has
+no driver for these transceivers. So a reference of a Versal carrier states
+the PLL and the output clock of every link and derives two values, which are
+compared all the same (:func:`compared_derivations`):
+
+- ``fpga.vco``: lane rate * D * CLKOUT_RATE / 2. It can be derived when one
+  such rate only is in the range of the PLL, and is a gap when several are;
+- ``fpga.sdm_data``: 0, the feedback divider is a whole number.
+
+How the VCO is split into M, N, D and CLKOUT_RATE (:data:`VERSAL_DIVIDERS`)
+is shown as the solver has it, with the verdict ``not_stated``. A design and
+a reference for a board of which more is known can state them, and they are
+then compared as on any other carrier.
+
 Any other row says ``match`` whether the solver chose the value or the
 design gave it (``system.board.pins``, under ``pin="reference"``). That
 holds for the dividers of a clock chip (R1, N2) and for the PLL and the
@@ -100,6 +117,7 @@ from adijif.boards.types import (
 )
 from adijif.fpgas.carriers import get_carrier
 from adijif.fpgas.fpga import fpga_link_size
+from adijif.fpgas.xilinx.versal import Versal
 from adijif.registry import COMPONENT_REGISTRY
 
 TOLERANCE_HZ = 1.0
@@ -532,14 +550,16 @@ def _stated_paths(preset: Preset) -> list[str]:
     Returns:
         list[str]: CS and HD of every link whose mode table has them. Not
         every release states them, and left out in silence a difference
-        would go unseen.
+        would go unseen. On a Versal carrier also the VCO and the fraction
+        of the transceiver PLL of every link.
     """
-    return [
+    found = [
         f"{link.name}.jesd.{key}"
         for link in (preset.design.links if preset.design else ())
         for key in ("CS", "HD")
         if key in _mode_columns(preset, link)
     ]
+    return found + sorted(compared_derivations(preset))
 
 
 PLL_SETTINGS = ("vcxo_doubler", "r1", "r2", "n2")
@@ -547,6 +567,98 @@ PLL_SETTINGS = ("vcxo_doubler", "r1", "r2", "n2")
 model has. Other settings make the same VCO rate, so the rate alone does
 not tell them. The doubler of a chip that does not report it follows from
 these and the rates."""
+
+
+VERSAL_DIVIDERS = ("m", "n", "d", "clkout_rate")
+"""Dividers of a Versal transceiver PLL, by their name in a solution. No
+release states them, see the text of this module."""
+
+
+def _versal_transceiver(carrier: str) -> str:
+    """Transceiver type of a carrier with a Versal part.
+
+    Args:
+        carrier: adijif carrier name.
+
+    Returns:
+        str: Such as ``"GTYE5"``. Empty for a carrier with another part and
+        for one adijif does not have.
+    """
+    try:
+        found = get_carrier(carrier)
+    except ValueError:
+        return ""
+    return found.transceiver_type if found.fpga_family == "Versal" else ""
+
+
+def compared_derivations(preset: Preset) -> frozenset[str]:
+    """Paths of the derived values that are compared all the same.
+
+    Args:
+        preset: Preset with a design.
+
+    Returns:
+        frozenset[str]: The VCO of the transceiver PLL and the fraction of
+        its feedback divider for every link on a Versal carrier, empty on
+        any other.
+    """
+    if not _versal_transceiver(preset.carrier) or preset.design is None:
+        return frozenset()
+    return frozenset(
+        f"{link.name}.fpga.{name}"
+        for link in preset.design.links
+        for name in ("vco", "sdm_data")
+    )
+
+
+@functools.lru_cache(maxsize=None)
+def _versal_vcos(
+    transceiver: str, pll: str, lane_rate: float
+) -> tuple[float, ...]:
+    """VCO rates with which a Versal PLL makes a lane rate.
+
+    Args:
+        transceiver: Transceiver type.
+        pll: PLL as :func:`~adijif.boards.roles.normalize_xcvr_pll` spells
+            it.
+        lane_rate: Lane rate in bits per second.
+
+    Returns:
+        tuple[float, ...]: Rates in hertz, rising. Empty for a PLL the
+        transceiver does not have.
+    """
+    plls = Versal(transceiver_type=transceiver, solver="CPLEX").plls
+    model = plls.get(pll.replace("XCVR_", ""))
+    found = model.vcos(lane_rate) if model else ()
+    return tuple(sorted({vco for vco, _, _ in found}))
+
+
+def _open_vcos(preset: Preset, reference: Reference) -> dict[str, str]:
+    """Derived VCO rates of Versal links that do not follow.
+
+    Args:
+        preset: Preset with a design.
+        reference: Expected values.
+
+    Returns:
+        dict[str, str]: Reason by path, for each link whose lane rate the
+        PLL makes with several VCO rates, or with none.
+    """
+    transceiver = _versal_transceiver(preset.carrier)
+    found = {}
+    for link in reference.links if transceiver else ():
+        vco = link.fpga.get("vco")
+        if vco is None or vco.asserted or link.xcvr_pll is None:
+            continue
+        pll = roles.normalize_xcvr_pll(link.xcvr_pll.value)
+        rates = _versal_vcos(transceiver, pll, float(link.lane_rate_hz.value))
+        if len(rates) != 1:
+            several = ", ".join(f"{rate / 1e9:g} GHz" for rate in rates)
+            found[f"{link.name}.fpga.vco"] = (
+                f"the {pll} makes the lane rate with"
+                f" {several or 'no VCO rate'}, so one cannot be derived"
+            )
+    return found
 
 
 def _has_xcvr_pll_choice(carrier: str) -> bool:
@@ -577,8 +689,9 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         list[str]: Framing and rates of every link; M and L of the FPGA
         link where several chips share it; the transceiver PLL of every
         link, except on a carrier that has one only, and its reference and
-        feedback dividers, pinned or not; the output clock select the
-        design pins; the rate into the clock chip, its PLL settings and the
+        feedback dividers, pinned or not, on a Versal carrier only the ones
+        the design gives; the output clock select the design pins, and on a
+        Versal carrier that of every link; the rate into the clock chip, its PLL settings and the
         rate its channel dividers divide; rate and divider of every output
         with a role, and the rate of a device clock that is made in the
         FPGA.
@@ -587,6 +700,7 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
     design = preset.design
     stated = {link.name: link.xcvr_pll for link in reference.links}
     choice = _has_xcvr_pll_choice(preset.carrier)
+    versal = bool(_versal_transceiver(preset.carrier))
     several = {s.slot for s in preset.converters if s.instances > 1}
     for link in design.links if design else ():
         found += [f"{link.name}.jesd.{key}" for key in REQUIRED_JESD]
@@ -600,9 +714,9 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
             pll = stated[link.name].value
         if choice or pll is not None:
             found.append(f"{link.name}.xcvr_pll")
-        if link.out_clk is not None:
+        if versal or link.out_clk is not None:
             found.append(f"{link.name}.out_clk")
-        dividers = roles.xcvr_pll_dividers(pll)
+        dividers = () if versal else roles.xcvr_pll_dividers(pll)
         dividers += tuple(link.xcvr_pll_dividers or ())
         found += [
             f"{link.name}.fpga.{name}" for name in dict.fromkeys(dividers)
@@ -651,7 +765,8 @@ def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:
     Returns:
         dict[str, str]: Reason by path: an asserted value nothing is
         compared with, a value every reference asserts that this one lacks
-        or only derives, and ``roles.<role>`` for a clock every board has
+        or only derives, a VCO that does not follow from what it is derived
+        of, and ``roles.<role>`` for a clock every board has
         that no output states. Empty for a preset without a reference or a
         design.
     """
@@ -673,6 +788,7 @@ def gaps(preset: Preset, reference: Reference | None = None) -> dict[str, str]:
     for path in _stated_paths(preset):
         if path not in values:
             found.setdefault(path, "the reference does not state it")
+    found.update(_open_vcos(preset, reference))
     for role, others in required_roles(preset).items():
         if not _served(reference, role, *others):
             found[f"roles.{role}"] = "no output of the reference states it"
@@ -835,6 +951,7 @@ class _Rows:
         self.free = free
         self.overridden = overridden
         self.incomparable = incomparable(reference, preset)
+        self.compared = compared_derivations(preset)
         self.rows: list[ReportRow] = []
 
     def add(
@@ -871,7 +988,7 @@ class _Rows:
             same = _equal(value, actual, rate)
         if is_not_modelled(self.reference, *paths):
             verdict = "not_modelled"
-        elif not expected.asserted:
+        elif not expected.asserted and paths[1] not in self.compared:
             verdict = "reported"
         elif paths[1] in self.incomparable:
             verdict = "not_compared"
@@ -887,6 +1004,23 @@ class _Rows:
             verdict = "mismatch"
         self.rows.append(
             ReportRow(path, value, actual, expected.source, verdict, paths[1])
+        )
+
+    def add_not_stated(self, path: str, actual: Any) -> None:
+        """Add the row of a solved value that no source of a release has.
+
+        Args:
+            path: Row path.
+            actual: Solved value.
+        """
+        self.rows.append(
+            ReportRow(
+                path,
+                "not stated by the release",
+                actual,
+                "",
+                "not_stated",
+            )
         )
 
     def add_gaps(self) -> None:
@@ -1031,6 +1165,9 @@ def _extra_link_rows(
     fpga = (config.get(f"fpga_{prefix}"),)
     for key, expected in ref.fpga.items():
         actual = _lookup(fpga, key) if binding else None
+        if key == "sdm_data" and actual is None and _lookup(fpga, "n"):
+            # A solution has the fraction only where the divider has one
+            actual = 0
         rows.add(
             f"{ref.name}.fpga.{key}",
             expected,
@@ -1038,6 +1175,12 @@ def _extra_link_rows(
             tree=True,
             agrees="design" if key in given else "match",
         )
+    if binding and _versal_transceiver(rows.preset.carrier):
+        for key in VERSAL_DIVIDERS:
+            actual = _lookup(fpga, key)
+            stated = key in ref.fpga or key in given
+            if not stated and actual is not None:
+                rows.add_not_stated(f"{ref.name}.fpga.{key}", actual)
     # Over all chips of the slot. The framing is that of one of them.
     size = fpga_link_size(fpga[0], jesd) if fpga[0] and jesd else {}
     for key, expected in ref.fpga_jesd.items():

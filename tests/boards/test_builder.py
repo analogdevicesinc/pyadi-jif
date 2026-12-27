@@ -1085,55 +1085,10 @@ def test_transceiver_pll_names():
     assert "XCVR_LCPLL" in str(info.value)
 
 
-def _bench_on_vck190(xcvr_pll):
-    """The AD9081 bench on a Versal carrier, with the PLL of both links."""
-    variant = _BENCH.carriers["zcu102"][0]
-    links = tuple(
-        dataclasses.replace(
-            link, xcvr_pll=xcvr_pll, out_clk=None, xcvr_pll_dividers=None
-        )
-        for link in variant.links
-    )
-    variant = dataclasses.replace(variant, links=links)
-    spec = dataclasses.replace(_BENCH, carriers={"vck190": (variant,)})
-    reference = synthetic.BENCH_MXFE_REFERENCE
-    reference = dataclasses.replace(
-        reference,
-        links=tuple(
-            dataclasses.replace(
-                link,
-                xcvr_pll=Val("XCVR_LCPLL", "hdl", cite="x"),
-                out_clk=None,
-                # 250 MHz * 40 / 1 = 10 GHz
-                fpga={
-                    name: Val(value, "hdl", cite="x")
-                    for name, value in (("m", 1), ("n", 40))
-                },
-            )
-            for link in reference.links
-        ),
-    )
-    return synthetic.preset(spec, "vck190", reference=reference)
-
-
-def test_versal_transceiver_pll_in_a_reference():
-    # A reference can state the PLL of a Versal link, and check() compares
-    # it with the PLL the solve reports
-    preset = _bench_on_vck190(None)
-    assert preset.status == "ready"
-    solution = boards.solve_preset(preset, pin="topology")
-    for name, prefix in (("rx", "adc"), ("tx", "dac")):
-        row = solution.report.row(f"{name}.xcvr_pll")
-        chosen = solution.config[f"fpga_{prefix}"]["sys_clk_select"]
-        assert chosen in ("XCVR_LCPLL", "XCVR_RPLL")
-        assert (row.expected, row.actual) == ("XCVR_LCPLL", chosen)
-        assert row.verdict == ("match" if chosen == "XCVR_LCPLL" else "differs")
-
-
 def test_a_pll_pin_the_fpga_model_cannot_apply_blocks_the_preset():
     # xilinx.sys_clk_select does not take the Versal names yet. The preset
     # says so instead of failing in the build.
-    preset = _bench_on_vck190("XCVR_LCPLL")
+    preset = synthetic.bench_versal("XCVR_LCPLL")
     assert preset.status == "blocked"
     assert any(
         "XCVR_LCPLL" in text and "sys_clk_select" in text
@@ -1142,7 +1097,7 @@ def test_a_pll_pin_the_fpga_model_cannot_apply_blocks_the_preset():
     with pytest.raises(boards.BoardNotBuildable, match="XCVR_LCPLL"):
         boards.build_preset(preset)
     # A name that is no transceiver PLL at all
-    preset = _bench_on_vck190("ATX")
+    preset = synthetic.bench_versal("ATX")
     assert any("Unknown transceiver PLL 'ATX'" in t for t in preset.blockers)
     assert boards.get_preset("daq2", "zcu102").blockers == ()
 

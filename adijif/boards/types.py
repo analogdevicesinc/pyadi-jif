@@ -37,7 +37,9 @@ SOURCES = ("dt", "runtime", "hdl", "profile", "derived")
 ``profile``
     a device profile file.
 ``derived``
-    worked out from the other values. It is reported and never compared.
+    worked out from the other values. It is reported and not compared,
+    except for two values of a Versal transceiver, see
+    :func:`adijif.boards.reference.compared_derivations`.
 """
 
 JESD_ENCODINGS = {"jesd204b": (10, 8), "jesd204c": (66, 64)}
@@ -118,7 +120,12 @@ class Val:
 
     @property
     def asserted(self) -> bool:
-        """Whether a solved value is compared with this one."""
+        """Whether a source of the release states the value.
+
+        A solved value is compared with it. One that is derived is only
+        reported, except as
+        :func:`adijif.boards.reference.compared_derivations` says.
+        """
         return self.source != "derived"
 
 
@@ -806,7 +813,13 @@ class RefLink:
     ``n2``, make the same VCO. Assert the set the driver works out for the
     PLL of the link (:attr:`xcvr_pll`), or the preset is ``partial``, and pin it there (:attr:`LinkSetup.xcvr_pll_dividers`), or
     a solve may return another. The rates and what follows from them can
-    have the source ``derived``."""
+    have the source ``derived``.
+
+    No source of a release has the dividers of a Versal transceiver. State
+    ``vco`` and ``sdm_data`` there, both ``derived``: ``{"vco":
+    Val(12.375e9, "derived", cite="24.75 Gbps / 2"), "sdm_data": Val(0,
+    "derived", cite="375 MHz * 33")}``. They are compared, and the preset is
+    ``partial`` without them."""
 
     fpga_jesd: Mapping[str, Val] = field(default_factory=dict)
     """The link as the FPGA has it, where it differs from ``jesd``: chips
@@ -1091,6 +1104,9 @@ class ReportRow:
       ``fixed_clock``, the rate of a clock from outside the board, and the
       period of a SYSREF made in the FPGA);
     - ``reported``: derived in the reference, shown and not compared;
+    - ``not_stated``: a value of the solver that no source of the release
+      has, shown and not compared: how the VCO of a Versal transceiver is
+      split into M, N, D and CLKOUT_RATE. ``expected`` says so;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;
     - ``not_modelled``: the same, declared in the reference;

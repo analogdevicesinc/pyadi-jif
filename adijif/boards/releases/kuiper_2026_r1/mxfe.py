@@ -1685,6 +1685,47 @@ _CARRIER_WIRING = {
 }
 
 
+# VCO of the LCPLL by lane rate: lane rate * D * CLKOUT_RATE / 2, where
+# D * CLKOUT_RATE is 1, 2, 4 and so on, and the VCO runs at 8 to 16.375 GHz.
+# That leaves one rate for each:
+# - 24.75 Gbps: 12.375 GHz at 1. 2 is 24.75 GHz;
+# - 11.88 Gbps: 11.88 GHz at 2. 1 is 5.94 GHz and 4 is 23.76 GHz.
+_LCPLL_VCO = {
+    24.75e9: (12.375e9, "24.75 Gbps * 1 / 2; 24.75 GHz is over the range"),
+    11.88e9: (
+        11.88e9,
+        "11.88 Gbps * 2 / 2; 5.94 GHz and 23.76 GHz are out of the range",
+    ),
+}
+
+
+def _lcpll(lane_rate: Val, reference: tuple[float, int]) -> dict[str, Val]:
+    """What follows for the LCPLL of a link from its rates.
+
+    The dividers are not stated by any source: the transceiver wizard of
+    Vivado works them out.
+
+    Args:
+        lane_rate: Lane rate.
+        reference: Transceiver reference in hertz, and the whole number it
+            takes to make the VCO.
+
+    Returns:
+        dict[str, Val]: VCO, and that the feedback divider has no fraction.
+
+    Raises:
+        ValueError: The whole number is not the one.
+    """
+    vco, how = _LCPLL_VCO[lane_rate.value]
+    ref, n = reference
+    if ref * n != vco:
+        raise ValueError(f"{ref} Hz * {n} is not the VCO of {vco} Hz")
+    return {
+        "vco": Val(vco, "derived", cite=how),
+        "sdm_data": Val(0, "derived", cite=f"{ref / 1e6:g} MHz * {n}"),
+    }
+
+
 def _versal_link(
     name: str,
     dts: str,
@@ -1696,6 +1737,7 @@ def _versal_link(
     lane_rate: Val,
     HD: int,
     lines_apart: Mapping[str, int] = MappingProxyType(_COMPACT),
+    reference: tuple[float, int] = (375e6, 33),
 ) -> RefLink:
     """Reference of one link on a Versal carrier.
 
@@ -1711,6 +1753,8 @@ def _versal_link(
         lane_rate: Lane rate.
         HD: High density, see ``_link``.
         lines_apart: ``_SPACED`` or ``_COMPACT``.
+        reference: Transceiver reference and the feedback divider that makes
+            the VCO of it, see ``_lcpll``.
 
     Returns:
         RefLink: Expected values of the link.
@@ -1729,6 +1773,7 @@ def _versal_link(
         HD,
         jesd204c,
         lines_apart,
+        _lcpll(lane_rate, reference),
     )
 
 
@@ -2104,6 +2149,7 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
             Val(11.88e9, "hdl", cite=f"{params} RX_LANE_RATE=11.88"),
             HD=0,
             lines_apart=_SPACED,
+            reference=(360e6, 33),
         ),
         _versal_link(
             "tx",
@@ -2122,6 +2168,7 @@ def _versal_txmode22_rxmode23_reference(part: str) -> Reference:
             Val(11.88e9, "hdl", cite=f"{params} TX_LANE_RATE=11.88"),
             HD=0,
             lines_apart=_SPACED,
+            reference=(360e6, 33),
         ),
     )
     reference = _reference(
@@ -2217,6 +2264,7 @@ def _versal_m1_l8_reference() -> Reference:
             Val(11.88e9, "hdl", cite=f"{params} RX_LANE_RATE=11.88"),
             HD=1,
             lines_apart=_SPACED,
+            reference=(180e6, 66),
         ),
         _versal_link(
             "tx",
@@ -2235,6 +2283,7 @@ def _versal_m1_l8_reference() -> Reference:
             Val(11.88e9, "hdl", cite=f"{params} TX_LANE_RATE=11.88"),
             HD=1,
             lines_apart=_SPACED,
+            reference=(180e6, 66),
         ),
     )
     return _reference(
