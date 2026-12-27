@@ -36,6 +36,27 @@ def _is_known(value: Any) -> bool:
     return isinstance(value, Real) and not isinstance(value, bool)
 
 
+def _fraction_noise(*rates: Any) -> float:  # noqa: ANN401
+    """Tell how far a PLL with a fraction can be off its lane rate.
+
+    A fraction has to make the lane rate exactly: the two ends of a link run
+    from one clock, and a lane that is off slips against its device clock. A
+    step of the modulator can come close without that. From 108.03 MHz it
+    comes within 6e-4 Hz of 10 Gbps.
+
+    Args:
+        rates (Any): Lane rate and reference in hertz, each a number or an
+            expression.
+
+    Returns:
+        float: Offset of VCO times M in hertz. It is float arithmetic, four
+        steps at 64 GHz, unless a given rate is not a whole number of hertz.
+        That one can be typed to a millionth of a hertz.
+    """
+    typed = any(_is_known(rate) and rate % 1 for rate in rates)
+    return 1e-4 if typed else 3e-5
+
+
 def _exceeds(rate: Union[int, float], limit: Union[int, float]) -> bool:
     """Whether a rate is above a limit, and not only by float arithmetic.
 

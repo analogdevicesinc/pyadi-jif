@@ -12,11 +12,13 @@ starts as a copy of :data:`DEFAULT_CHECKS`.
 """
 
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import combinations
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from adijif.fpgas.fpga import fpga_link_size
+from adijif.gekko_trans import _fraction_noise
 
 if TYPE_CHECKING:
     from adijif.system import system as systemc
@@ -920,8 +922,9 @@ def check_fpga_pll_rates(system: "systemc", config: Dict) -> List[Violation]:
 
     Returns:
         List[Violation]: One entry per VCO that the reference and the
-        dividers do not make, per lane rate that the VCO does not make, and
-        per feedback divider that is not its whole part and its fraction.
+        dividers do not make, per lane rate that the VCO does not make, per
+        fraction that does not make it exactly, and per feedback divider that
+        is not its whole part and its fraction.
     """
     fpga = system.fpga
     lane_rate_of = getattr(fpga, "_lane_rate_of", None)
@@ -965,10 +968,31 @@ def check_fpga_pll_rates(system: "systemc", config: Dict) -> List[Violation]:
                     )
                 )
         lane_rate = lane_rate_of(pll)
-        if (
+        off = (
             _is_number(link.bit_clock)
             and abs(lane_rate - link.bit_clock) > TOLERANCE_HZ
+        )
+        if (
+            pll.get("sdm_data")
+            and not off
+            and all(map(_is_number, (link.bit_clock, reference, divider)))
         ):
+            # The solver holds a rule within a tolerance of its own, and a
+            # lane next to its rate slips. Hence in exact numbers
+            behind = Fraction(pll["vco"] / lane_rate).limit_denominator(64)
+            needed = Fraction(link.bit_clock) * behind * pll["m"]
+            missed = Fraction(reference) * Fraction(divider) - needed
+            if abs(missed) > _fraction_noise(link.bit_clock, reference):
+                violations.append(
+                    Violation(
+                        f"VCO times M {what}",
+                        float(needed),
+                        float(needed + missed),
+                        "a fraction in N has to make the lane rate exactly, "
+                        f"and this one is {float(missed):.1e} Hz off",
+                    )
+                )
+        if off:
             violations.append(
                 Violation(
                     f"lane rate {what}",

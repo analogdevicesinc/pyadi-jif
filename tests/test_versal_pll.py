@@ -622,6 +622,52 @@ def test_a_fraction_that_is_close_makes_no_lane_rate(
 
 
 @pytest.mark.parametrize(
+    "sample_clock, reference",
+    [
+        (1e9 / 3, 256e6),
+        # The same rate, typed to a millionth of a hertz
+        (333333333.333333, 256e6),
+        (333333333.333333, 256e6 / 3),
+    ],
+)
+@pytest.mark.parametrize("kit", ["vck190", "vpk180"])
+def test_a_typed_lane_rate_keeps_its_fraction(kit, sample_clock, reference):
+    sys = _daq2(kit, reference=reference, sample_clock=sample_clock)
+    sys.fpga.xcvr_pll_fractional_n = True
+    link = sys.solve()["fpga_AD9680"]
+    made = reference * link["n_dot_frac"] / link["m"]
+    assert made == pytest.approx(link["vco"], abs=1e-3)
+    assert sys.fpga._missing_divider(sys.converter, reference) == ""
+
+
+def test_a_fraction_beside_the_lane_rate_is_found_after_a_solve():
+    """The solver holds a bound within a tolerance of its own."""
+    sys = _daq2(reference=256e6)
+    sys.fpga.xcvr_pll_fractional_n = True
+    cfg = sys.solve()
+    assert cfg["fpga_AD9680"]["n_dot_frac"] / cfg["fpga_AD9680"]["m"] == 39.0625
+    assert check_fpga_pll_rates(sys, cfg) == []
+
+    # What e.g. a reference of 108.03 MHz comes to, 6e-4 Hz off
+    n, data = 92, 9510661
+    cfg["clock"]["output_clocks"]["vck190_AD9680_ref_clk"]["rate"] = 108.03e6
+    cfg["fpga_AD9680"].update(
+        {
+            "m": 1,
+            "d": 2,
+            "clkout_rate": 1,
+            "n": n,
+            "sdm_data": data,
+            "sdm_width": 24,
+            "n_dot_frac": n + data / 2**24,
+        }
+    )
+    (item,) = check_fpga_pll_rates(sys, cfg)
+    assert item.clock == "VCO times M of the transceiver PLL of AD9680"
+    assert "-6.0e-04 Hz off" in item.rule
+
+
+@pytest.mark.parametrize(
     "pll, bit_clock, reference",
     [
         # Lowest VCO of an RPLL, 4 GHz, from a rounded 4 GHz / 18 and / 21
@@ -629,7 +675,8 @@ def test_a_fraction_that_is_close_makes_no_lane_rate(
         ("rpll", 8e9, 190476190.47619),
         # Highest VCO of the LCPLL of a GTYE5 at full rate, 14.105 GHz
         ("lcpll", 28.21e9, 14.105e9 / 87),
-        ("lcpll", 28.21e9, round(14.105e9 / 87, 6)),
+        # Lowest VCO of an LCPLL, 8 GHz
+        ("lcpll", 8e9, round(8e9 / 27, 6)),
     ],
 )
 def test_the_last_bit_of_a_vco_at_its_limit_does_not_matter(

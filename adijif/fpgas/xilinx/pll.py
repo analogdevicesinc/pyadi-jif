@@ -14,6 +14,7 @@ from ...converters.converter import converter as conv
 from ...gekko_trans import (
     RATE_TOLERANCE,
     _exceeds,
+    _fraction_noise,
     _is_known,
     gekko_translation,
 )
@@ -322,7 +323,7 @@ class FractionalN(PLLCommon):
     _VCO_NOISE = 1e-3
     """Offset in hertz of VCO times M that is float arithmetic, or that of a
     reference typed to a millionth of a hertz. With
-    whole dividers and rates in whole hertz a miss is a hertz or more."""
+    whole dividers and rates in whole hertz a miss is half a hertz or more."""
 
     N_available: List[int]
     """Numbers N can have without a fraction."""
@@ -492,12 +493,13 @@ class FractionalN(PLLCommon):
             bool: Whether a set of the dividers the PLL has now does.
         """
         partial = self._whole_parts(bit_clock) if fraction else []
+        noise = _fraction_noise(bit_clock, reference)
         for vco, _, _ in self.vcos(bit_clock):
             for m in _items(self.M):
                 n = vco * m / reference
                 if fraction:
                     if int(n) in partial and self._has_fraction(
-                        vco * m, reference
+                        vco * m, reference, noise
                     ):
                         return True
                     continue
@@ -511,13 +513,17 @@ class FractionalN(PLLCommon):
         return False
 
     def _has_fraction(
-        self, rate: Union[int, float], reference: Union[int, float]
+        self,
+        rate: Union[int, float],
+        reference: Union[int, float],
+        noise: float,
     ) -> bool:
         """Whether a setting of the modulator makes a rate exactly.
 
         Args:
             rate (int, float): VCO times M in hertz.
             reference (int, float): Reference in hertz.
+            noise (float): Offset of the rate in hertz that is none.
 
         Returns:
             bool: Whether the part of the divider behind the point is a
@@ -530,7 +536,7 @@ class FractionalN(PLLCommon):
             if not max(1, self.SDMDATA_min) <= data <= highest:
                 continue
             made = (int(ratio) + Fraction(data, 2**width)) * Fraction(reference)
-            if abs(made - Fraction(rate)) <= self._fraction_noise(reference):
+            if abs(made - Fraction(rate)) <= noise:
                 return True
         return False
 
@@ -664,35 +670,13 @@ class FractionalN(PLLCommon):
         )
         fractional = config.get(f"{link}_fractional_{pname}")
         if fractional is not None:
-            noise = self._fraction_noise(fpga_ref)
+            noise = _fraction_noise(converter.bit_clock, fpga_ref)
             self._add_equation(
                 [
                     if_then(fractional == 1, missed <= noise),
                     if_then(fractional == 1, missed >= -noise),
                 ]
             )
-
-    @staticmethod
-    def _fraction_noise(reference: Any) -> float:  # noqa: ANN401
-        """Tell how far VCO times M can be off with a fraction.
-
-        A fraction has to make the lane rate exactly: the two ends of a link
-        run from one clock, and a lane that is off slips against its device
-        clock. One step of the modulator moves the VCO by the reference over
-        2**24, and with a reference of 108.03 MHz a step comes within 6e-4 Hz
-        of a lane rate that it does not make.
-
-        Args:
-            reference (Any): Reference in hertz, a number or an expression.
-
-        Returns:
-            float: Offset in hertz. It is two float steps of the highest
-            VCO, and more for a given reference that is not a whole number
-            of hertz, which can be typed to a millionth of one.
-        """
-        if _is_known(reference) and Fraction(reference).denominator != 1:
-            return 1e-4
-        return 2e-5
 
     def _vco_limits(self, converter: conv) -> Tuple[float, float]:
         """Give the factors to put on the VCO limits of the model.
