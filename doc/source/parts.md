@@ -9,6 +9,7 @@
 
 - [AD9081](#adijif-converters-ad9081)
 - [AD9082](#adijif-converters-ad9082)
+- [AD9209](#adijif-converters-ad9209)
 - [AD9084](#adijif-converters-ad9084)
 - [AD9088](#adijif-converters-ad9088)
 - [AD9144](#adijif-converters-ad9144)

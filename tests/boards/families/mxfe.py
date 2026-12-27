@@ -586,6 +586,43 @@ _M1_L8 = {
 }
 
 
+# versal-vck190-reva-ad9209.dts: PLL2 is 3 GHz, four ADCs at 4 GHz without
+# decimation in mode 27, and no transmit side. The tree has 3.90625 MHz on
+# the SYSREF channels, which the driver halves once
+_AD9209 = {
+    "clock.vcxo": 100e6,
+    "clock.vco": 3e9,
+    "clock.vcxo_doubler": 2,
+    "clock.n2": 15,
+    "clock.r2": 1,
+    **_outputs(
+        # Channels 2 and 3, DEV_REFCLK and DEV_SYSREF
+        AD9209_ref_clk=(375e6, 8),
+        AD9209_sysref=(1953125.0, 1536),
+        # Channels 12 and 10, FPGA_REFCLK and CORE_CLK_RX
+        vck190_AD9209_ref_clk=(375e6, 8),
+        vck190_AD9209_device_clk=(250e6, 12),
+    ),
+    # adi,dac-frequency-hz is 12 GHz, three times the ADC clock and 32 times
+    # the 375 MHz of DEV_REFCLK. 5 and 7 do not divide 32 and 8 does
+    # (adi_ad9081_device.c:422-462,638-660)
+    "converter_AD9209.clocking_option": "integrated_pll",
+    "converter_AD9209.l": 3,
+    "converter_AD9209.pll_config": {"m_vco": 8, "n_vco": 4, "r": 1, "d": 1},
+    "datapath_AD9209.cddc.enabled": [True, True, False, False],
+    "datapath_AD9209.cddc.decimations": [1] * 4,
+    "datapath_AD9209.fddc.enabled": [True, True] + [False] * 6,
+    "datapath_AD9209.fddc.decimations": [1] * 8,
+    "datapath_AD9209.fddc.source": _CROSSBARS["datapath_adc.fddc.source"],
+    "jesd_AD9209.converter_clock": 4e9,
+    **_framing_204c("AD9209", "27.0", 4, 8, 3, 4, 256, 4e9, 24.75e9),
+    "fpga_AD9209.type": "lcpll",
+    "fpga_AD9209.sys_clk_select": "XCVR_LCPLL",
+    "fpga_AD9209.out_clk_select": "XCVR_PROGDIV_CLK",
+    # 375 MHz * 33, half the lane rate
+    "fpga_AD9209.vco": 12.375e9,
+}
+
 # zynqmp-zcu102-rev10-ad9081-204c-txmode0-rxmode1.dts: PLL2 is 2.9 GHz, the
 # DAC runs at 5.8 GHz over 12 and 4 and the ADC at 2.9 GHz over 6 and 8, one
 # lane each way in modes 0 and 1. The LEMC of the receive link is 944 kHz:
@@ -672,6 +709,7 @@ SPOT_CHECKS = {
     # only
     "versal-vck190-reva-ad9082-204c-txmode22-rxmode23": _txmode22_rxmode23(),
     "versal-vpk180-reva-ad9082/m1_l8": _M1_L8,
+    "versal-vck190-reva-ad9209": _AD9209,
 }
 
 

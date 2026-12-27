@@ -13,6 +13,7 @@ from adijif.fpgas.xilinx.ultrascaleplus import QPLL
     [
         (adijif.ad9081_rx, "cddc_decimations"),
         (adijif.ad9081_tx, "fduc_enabled"),
+        (adijif.ad9209_rx, "cddc_decimations"),
         (adijif.ad9084_rx, "cddc_decimations"),
         (adijif.ad9088_rx, "cddc_decimations"),
         (adijif.ad9084_tx, "fduc_enabled"),

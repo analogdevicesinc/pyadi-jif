@@ -2330,7 +2330,20 @@ def _versal_ad9209_reference() -> Reference:
         Val(24.75e9, "hdl", cite=f"{project}:37 (RX_LANE_RATE)"),
         HD=0,
     )
-    return _reference(
+    # 12 GHz is 375 MHz * 32. The driver tries N 5, 7, 8 and 11 for the
+    # whole M that goes with it, and 8 * 4 is the first
+    search = f"{_AD9081_DEVICE}:422-462"
+    clock_tree = {
+        "clocking_option": Val(
+            "integrated_pll", "runtime", cite=f"{_AD9081_DEVICE}:591-593"
+        ),
+        "l": Val(3, "runtime", cite=f"{_AD9081_DEVICE}:638-660"),
+        "pll_config.r": Val(1, "runtime", cite=search),
+        "pll_config.d": Val(1, "runtime", cite=search),
+        "pll_config.m_vco": Val(8, "runtime", cite=search),
+        "pll_config.n_vco": Val(4, "runtime", cite=search),
+    }
+    reference = _reference(
         dts,
         (link,),
         (
@@ -2366,6 +2379,7 @@ def _versal_ad9209_reference() -> Reference:
         ),
         _VERSAL_EVIDENCE,
     )
+    return dataclasses.replace(reference, converters={"mxfe": clock_tree})
 
 
 def _204c_txmode0_rxmode1_reference() -> Reference:

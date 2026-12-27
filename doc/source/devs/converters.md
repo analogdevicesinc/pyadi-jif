@@ -135,6 +135,56 @@ AD9082 RX clock tree
    :show-inheritance:
 ```
 
+(adijif-converters-ad9209)=
+## AD9209
+
+The receive side of an AD9081 as a part of its own: four ADCs and no DACs. The model is `ad9209_rx`, and `ad9209` is another name for it. See [Dividers of the on-chip PLL](#converters-clock-dividers) for its clock tree.
+
+### AD9209 diagram
+
+```{exec_code}
+:hide_output: True
+import adijif as jif
+
+conv = jif.ad9209_rx()
+conv.validate_config()
+required_clocks = conv.get_required_clocks()
+required_clock_names = conv.get_required_clock_names()
+clks = []
+for clock, name in zip(required_clocks, required_clock_names):
+    clk = jif.types.arb_source(name)
+    conv._add_equation(clk(conv.model) == clock)
+    clks.append(clk)
+solution = conv.model.solve(LogVerbosity="Quiet")
+settings = conv.get_config(solution)
+clock_values = {}
+for clk in clks:
+    clock_values.update(clk.get_config(solution))
+settings["clocks"] = clock_values
+image_data = conv.draw(settings["clocks"])
+with open("ad9209_diagram.svg", "w") as f:
+    f.write(image_data)
+#HIDE:START
+import os, shutil
+if os.path.exists("ad9209_diagram.svg"):
+    shutil.move("ad9209_diagram.svg", "source/devs/ad9209_diagram.svg")
+#HIDE:STOP
+```
+
+```{figure} ad9209_diagram.svg
+---
+name: ad9209_diagram
+width: 80%
+---
+AD9209 clock tree
+```
+
+```{eval-rst}
+.. automodule:: adijif.converters.ad9081.ad9209_rx
+   :members:
+   :show-inheritance:
+```
+
 (adijif-converters-ad9084)=
 ## AD9084
 

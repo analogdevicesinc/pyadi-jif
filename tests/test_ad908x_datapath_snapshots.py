@@ -9,6 +9,7 @@ from .common import skip_solver
 DATAPATH_CASES = [
     (adijif.ad9081_rx, "cddc", "decimations", "cddc_decimations"),
     (adijif.ad9081_tx, "fduc", "enabled", "fduc_enabled"),
+    (adijif.ad9209_rx, "cddc", "decimations", "cddc_decimations"),
     (adijif.ad9084_rx, "cddc", "decimations", "cddc_decimations"),
     (adijif.ad9084_tx, "fduc", "enabled", "fduc_enabled"),
     (adijif.ad9088_rx, "fddc", "source", "fddc_source"),
@@ -53,7 +54,7 @@ def _receive_only(part):
     return system
 
 
-@pytest.mark.parametrize("part", ["ad9081_rx", "ad9082_rx"])
+@pytest.mark.parametrize("part", ["ad9081_rx", "ad9082_rx", "ad9209_rx"])
 def test_the_solution_of_a_receiver_alone_has_its_datapath(part):
     """As the one of a transceiver has it for each of its sides."""
     skip_solver("CPLEX")

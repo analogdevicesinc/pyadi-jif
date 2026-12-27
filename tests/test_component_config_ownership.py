@@ -10,6 +10,7 @@ import adijif
     [
         adijif.ad9680,
         adijif.ad9081_rx,
+        adijif.ad9209_rx,
         adijif.ad9084_rx,
         adijif.ad9144,
         adijif.adrv9009_rx,

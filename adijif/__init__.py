@@ -21,6 +21,8 @@ from adijif.converters.ad9081 import (
     ad9082,
     ad9082_rx,
     ad9082_tx,
+    ad9209,
+    ad9209_rx,
 )
 from adijif.converters.ad9084 import (
     ad9084,
@@ -65,6 +67,8 @@ AD9081_TX = ad9081_tx
 AD9082 = ad9082
 AD9082_RX = ad9082_rx
 AD9082_TX = ad9082_tx
+AD9209 = ad9209
+AD9209_RX = ad9209_rx
 AD9084 = ad9084
 AD9084_RX = ad9084_rx
 AD9084_TX = ad9084_tx

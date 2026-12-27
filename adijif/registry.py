@@ -17,6 +17,7 @@ from adijif.converters.ad9081 import (
     ad9082,
     ad9082_rx,
     ad9082_tx,
+    ad9209_rx,
 )
 from adijif.converters.ad9084 import (
     ad9084,
@@ -59,6 +60,7 @@ COMPONENT_REGISTRY: Dict[str, Dict[str, ComponentType]] = {
             ad9082,
             ad9082_rx,
             ad9082_tx,
+            ad9209_rx,
             ad9084,
             ad9084_rx,
             ad9084_tx,
@@ -82,7 +84,9 @@ COMPONENT_REGISTRY: Dict[str, Dict[str, ComponentType]] = {
             adrv9371_rx,
             adrv9371_tx,
         )
-    },
+    }
+    # A part that only receives, also under the name of the part
+    | {"ad9209": ad9209_rx},
     "clock": {
         cls.__name__.lower(): cls
         for cls in (

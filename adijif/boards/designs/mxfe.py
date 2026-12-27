@@ -729,7 +729,16 @@ register(
         title="AD9209-FMCA-EBZ",
         aliases=("ad9209", "ad9209-fmca-ebz"),
         hdl_project="ad9209_fmca_ebz",
-        converters=(ConverterSlot("mxfe", "ad9209", attrs=_ON_CHIP_PLL),),
+        # The on-chip PLL runs at the 12 GHz the tree has as DAC rate, three
+        # times the ADC clock (versal-vck190-reva-ad9209.dts:377,383). The
+        # driver takes the first reference divider that fits, from 1 up
+        # (adi_ad9081_device.c:422-462 at Linux 4b2e305bc496). The other
+        # dividers follow from these two and the rates.
+        converters=(
+            ConverterSlot(
+                "mxfe", "ad9209", attrs={**_ON_CHIP_PLL, "l": 3, "r": 1}
+            ),
+        ),
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=100e6),
         carriers={
             "vck190": (

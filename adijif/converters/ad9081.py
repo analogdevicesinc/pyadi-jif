@@ -1057,3 +1057,24 @@ class ad9082(ad9081):
             else "ad9082_pll_ref"
         )
         return [clk, "ad9082_adc_sysref", "ad9082_dac_sysref"]
+
+
+class ad9209_rx(ad9081_rx):
+    """AD9209 quad ADC clocking model.
+
+    The receive side of an AD9081 on its own: four ADCs, up to 4 GSPS, with
+    the same data path, JESD204 modes and clock tree. The part has no DACs,
+    but its on-chip PLL still makes the DAC clock that the ADC clock is
+    divided from. The Linux driver takes that rate from adi,dac-frequency-hz
+    and treats the part as an AD9081 without a transmit side
+    (drivers/iio/adc/ad9081.c:5741-5759 at 4b2e305bc496).
+
+    Limits: AD9209 data sheet, Rev. 0, tables 5 to 7. They are those of the
+    AD9081.
+    """
+
+    name = "AD9209"
+
+
+ad9209 = ad9209_rx
+"""The part has no other side, so both names are one class."""

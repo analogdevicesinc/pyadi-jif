@@ -18,6 +18,7 @@ import adijif as jif
         "ad9088_rx",
         "ad9082_rx",
         "ad9082_tx",
+        "ad9209_rx",
     ],
 )
 def test_converters(conv):

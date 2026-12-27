@@ -522,6 +522,7 @@ def test_a_system_without_sysref_is_drawn_without_it(
     [
         "ad9081_rx",
         "ad9081_tx",
+        "ad9209_rx",
         "ad9084_rx",
         "ad9144",
         "ad9680",

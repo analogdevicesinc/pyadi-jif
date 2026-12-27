@@ -12,6 +12,8 @@ from adijif.registry import COMPONENT_REGISTRY, get_component_class
     ("kind", "name", "expected"),
     [
         ("converter", "AD9084_RX", adijif.ad9084_rx),
+        ("converter", "AD9209", adijif.ad9209_rx),
+        ("converter", "ad9209_rx", adijif.ad9209),
         ("clock", "HMC7044", adijif.hmc7044),
         ("fpga", "XILINX", adijif.xilinx),
         ("pll", "ADF4382", adijif.adf4382),
