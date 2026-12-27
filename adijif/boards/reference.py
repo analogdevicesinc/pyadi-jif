@@ -64,8 +64,9 @@ reference states its VCO divider, and both stages for an output that has two:
 64 is 8 * 8 on one board and 32 * 2 on another. The rates of its outputs are
 confirmed by what they clock and say ``match``.
 
-The on-chip PLL of a converter (R, D, and the two factors of the feedback)
-is the same: several sets make the clocks, and the driver of the part takes
+The on-chip PLL of a converter (R, D, and the two factors of the feedback of
+an AD9081; the input divider, the feedback divider and the divider of the VCO
+of an AD9172) is the same: several sets make the clocks, and the driver of the part takes
 one. A reference states it for every part that runs on its PLL and whose
 model has the dividers. Those the design gives say ``design``, as does the
 divider L of the ADC clock where it gives it, and the others follow.

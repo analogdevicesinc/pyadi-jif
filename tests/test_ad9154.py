@@ -87,7 +87,7 @@ def test_the_highest_dac_clock_of_every_interpolation(interpolation, highest):
     assert device.converter_clock == highest
     # One part in a million more
     device.sample_clock = highest / interpolation * (1 + 1e-6)
-    with pytest.raises((AssertionError, Exception), match="too fast|too high"):
+    with pytest.raises(Exception, match="too fast|too high"):
         device.validate_config()
 
 
@@ -107,8 +107,8 @@ def test_the_lane_rate_range():
     # Mode 7: 40 bits per sample on the one lane
     for rate in (1.44e9, 10.96e9):
         part("7", rate / 40, 1).validate_config()
-    for rate in (1.43e9, 10.97e9):
-        with pytest.raises((AssertionError, Exception)):
+    for rate, message in ((1.43e9, "too slow"), (10.97e9, "too fast|too high")):
+        with pytest.raises(Exception, match=message):
             part("7", rate / 40, 1).validate_config()
 
 

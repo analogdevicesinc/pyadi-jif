@@ -503,6 +503,30 @@ def test_a_direct_clock_from_a_pll_beside_the_clock_chip():
     assert (found.expected, found.actual) == (12 * GHZ, 6 * GHZ)
 
 
+@pytest.mark.drawing
+def test_the_on_chip_pll_behind_an_ad9516():
+    # The clock chip divides 1474.56 MHz and has no PLL. 11.79648 GHz are
+    # 8 * n_div 8 * 184.32 MHz, which is 1474.56 MHz over 8. The LMFC is
+    # 368.64 MHz / 32 = 11.52 MHz
+    skip_solver("CPLEX")
+    system = adijif.system(
+        "ad9172", "ad9516", "xilinx", 1474.56 * MHZ, solver="CPLEX"
+    )
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.converter.m_div, system.converter.n_div = 1, 8
+    config = system.solve()
+    outputs = config["clock"]["output_clocks"]
+    assert outputs["AD9172_ref_clk"]["rate"] == 184.32 * MHZ
+    divider = outputs["AD9172_ref_clk"]["divider"]
+    assert config["clock"]["vco_divider"] * divider == 8
+    ratio = 11.52 * MHZ / outputs["AD9172_sysref"]["rate"]
+    assert ratio == pytest.approx(round(ratio), rel=1e-12) and ratio >= 1
+    pll = config["converter_AD9172"]["pll_config"]
+    assert (pll["m_div"], pll["n_div"], pll["vco_div"]) == (1, 8, 1)
+    drawing = system.draw(config)
+    assert "AD9516" in drawing and "AD9172" in drawing
+
+
 def _broken(solved, reference=None, **changes):
     system, config = solved
     config = copy.deepcopy(config)

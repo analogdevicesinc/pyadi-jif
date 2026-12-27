@@ -462,6 +462,7 @@ def _ad917x_makes(part, device, dac, m_div, n_div, vco_div):
     highest = 225e6 if 9.96e9 <= vco <= 10.87e9 else 770e6
     return (
         25e6 <= Fraction(device, m_div) <= highest
+        # Three times the lowest DAC clock behind the divider by 3
         and 8.73e9 <= vco <= 12.42e9
         and device * 8 * n_div == vco * m_div
     )
