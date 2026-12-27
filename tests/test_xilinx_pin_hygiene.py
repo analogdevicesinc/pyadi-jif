@@ -863,7 +863,8 @@ def test_a_versal_link_can_be_pinned_without_the_other():
     skip_solver("CPLEX")
     system = _ad9081_vck190()
     adc, dac = system.converter.adc, system.converter.dac
-    found = {}
+    # The transmit link runs at 23.925 Gbps, which no RPLL drives
+    free = {adc: ["lcpll", "rpll"], dac: ["lcpll"]}
     for one, other in ((adc, dac), (dac, adc)):
         system.fpga.sys_clk_select = {one: "XCVR_LCPLL"}
         system.initialize()
@@ -871,8 +872,8 @@ def test_a_versal_link_can_be_pinned_without_the_other():
         assert models[one.name].force_lcpll is True
         assert models[other.name].force_lcpll is False
         assert models[other.name].force_rpll is False
-        found[one.name] = system.fpga._link_plls[other.name]
-    assert set(map(tuple, found.values())) == {("lcpll", "rpll")}
+        assert system.fpga._link_plls[one.name] == ["lcpll"]
+        assert system.fpga._link_plls[other.name] == free[other]
 
 
 @pytest.mark.parametrize("name, pll, vco", VERSAL_PLLS)
@@ -887,6 +888,50 @@ def test_a_versal_pin_after_a_solve_rebuilds_the_model(name, pll, vco):
     system.fpga.sys_clk_select = name
 
     assert system.solve()["fpga_AD9680"]["type"] == pll
+
+
+def _versal_at_15_gbps():
+    """An AD9081 receiver at 15 Gbps on the vck190."""
+    system = adijif.system(
+        "ad9081_rx", "hmc7044", "xilinx", 100e6, solver="CPLEX"
+    )
+    system.fpga.setup_by_dev_kit_name("vck190")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.clocking_option = "integrated_pll"
+    system.converter.datapath.cddc_decimations = [2] * 4
+    system.converter.datapath.fddc_decimations = [1] * 8
+    system.converter.set_quick_configuration_mode("18.0", "jesd204b")
+    system.converter.sample_clock = 1.5e9
+    assert system.converter.bit_clock == 15e9
+    return system
+
+
+def test_an_rpll_drives_lanes_up_to_12_5_gbps():
+    # DS957. The VCOs, 6.25 and 7.5 GHz, are both in its 4 to 8 GHz
+    skip_solver("CPLEX")
+    system = _versal_at_10_gbps()
+    system.converter.sample_clock = 1.25e9
+    assert system.converter.bit_clock == 12.5e9
+    system.fpga.sys_clk_select = "XCVR_RPLL"
+    found = system.solve()["fpga_AD9680"]
+    assert (found["type"], found["vco"], found["d"]) == ("rpll", 6.25e9, 1)
+
+    system = _versal_at_15_gbps()
+    system.fpga.sys_clk_select = "XCVR_RPLL"
+    with pytest.raises(ValueError, match="15 Gbps.*RPLL up to 12.5 Gbps"):
+        system.initialize()
+
+
+def test_a_faster_versal_link_is_left_the_lcpll():
+    skip_solver("CPLEX")
+    system = _versal_at_15_gbps()
+    name = system.converter.name
+    found = system.solve()[f"fpga_{name}"]
+    assert (found["type"], found["vco"]) == ("lcpll", 15e9)
+    assert system.fpga._link_plls[name] == ["lcpll"]
+    rpll = system.fpga._transceiver_models[name].plls["RPLL"]
+    assert rpll.vcos(15e9) == []
+    assert rpll.vcos(12.5e9) == [(6.25e9, 1, 1)]
 
 
 @pytest.mark.parametrize(

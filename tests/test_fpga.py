@@ -112,7 +112,7 @@ def test_vck190_dev_kit():
     assert f.fpga_family == "Versal"
     assert f.max_serdes_lanes == 12
     assert f.ref_clock_min == 60000000
-    assert f.ref_clock_max == 875000000
+    assert f.ref_clock_max == 820000000  # DS957
 
 
 def test_versal_generation_detection():

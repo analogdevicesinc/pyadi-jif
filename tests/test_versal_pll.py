@@ -1,5 +1,6 @@
 # flake8: noqa
 from pprint import pprint
+from types import SimpleNamespace
 
 import pytest
 
@@ -447,3 +448,22 @@ def test_the_check_after_a_solve_finds_a_fraction_nobody_allowed():
     ]
     sys.fpga.xcvr_pll_fractional_n = {sys.converter: True}
     assert check_fpga_pll_dividers(sys, cfg) == []
+
+
+def test_the_rpll_limit_holds_for_a_lane_rate_the_solver_chooses():
+    # 312.5 MHz * 25 is a VCO of 7.8125 GHz, for 15.625 Gbps at D = 1. DS957
+    # stops at 12.5 Gbps, which N = 20 makes
+    model = versal.Versal(transceiver_type="GTYE5", solver="CPLEX")
+    model.force_rpll = True
+    lane_rate = model.model.integer_var(
+        domain=(10_000_000_000, 12_500_000_000, 15_625_000_000), name="rate"
+    )
+    link = SimpleNamespace(name="link", bit_clock=lane_rate)
+    config = model.add_constraints({}, 312_500_000, link)
+    model.model.maximize(lane_rate)
+
+    solution = model.solve()
+
+    assert solution[lane_rate] == 12_500_000_000
+    link.bit_clock = solution[lane_rate]
+    assert model.get_config(config, link, 312_500_000)["vco"] == 6.25e9

@@ -323,4 +323,4 @@ def test_ad9680_vck190():
     assert sys.fpga.fpga_family == "Versal"
     assert sys.fpga.transceiver_type == "GTYE5"
     assert sys.fpga.max_serdes_lanes == 12
-    assert sys.fpga.ref_clock_max == 875000000
+    assert sys.fpga.ref_clock_max == 820000000  # DS957

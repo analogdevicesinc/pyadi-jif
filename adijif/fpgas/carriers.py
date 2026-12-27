@@ -158,12 +158,12 @@ CARRIERS: tuple[Carrier, ...] = (
         fpga_package="SV",
         speed_grade=-2,
         ref_clock_min=60000000,
-        ref_clock_max=875000000,
+        ref_clock_max=820000000,
         max_serdes_lanes=12,
         notes=(
             "XCVC1902-2VSVA2197E (Versal AI Core). "
             "fpga_package: VSVA package. "
-            "ref_clock_max: higher than Gen 4's 820 MHz. "
+            "ref_clock_min and ref_clock_max: DS957. "
             "max_serdes_lanes: limited by pinout on eval board."
         ),
     ),
@@ -173,7 +173,8 @@ CARRIERS: tuple[Carrier, ...] = (
     # projects/common/vpk180/vpk180_fmcp1.txt; the ad9082_fmca_ebz project
     # uses the file of the ad9081_fmca_ebz one.
     # Reference limits: DS959, "GTY and GTYP Transceiver Reference Clock
-    # Switching Characteristics", F_GTY_REFCLK. The same for every speed grade.
+    # Switching Characteristics", F_GTY_REFCLK. The same for every speed grade,
+    # and in DS957 for the vck190.
     Carrier(
         name="vpk180",
         vendor="xilinx",

@@ -220,6 +220,10 @@ class PLLCommon(gekko_translation):
     """Settings the channels of a quad have one of, by the name they have in
     a solution. Empty for a PLL that belongs to one channel."""
 
+    max_lane_rate = math.inf
+    """Highest lane rate in bits per second the PLL may drive, where that is
+    below what its VCO reaches."""
+
     def __init__(self, parent_transceiver: CpoModel) -> None:
         """Initialize PLL common class.
 
@@ -427,6 +431,8 @@ class FractionalN(PLLCommon):
             List[Tuple[Any, int, int]]: Rate in hertz, output divider D and
             ``clkout_rate`` of each, for the dividers the PLL has now.
         """
+        if bit_clock > self.max_lane_rate:
+            return []
         return [
             (bit_clock * d * rate / 2, d, rate)
             for d, rate in product(_items(self.D), _items(self.clkout_rates))

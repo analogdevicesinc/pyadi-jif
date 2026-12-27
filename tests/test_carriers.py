@@ -71,7 +71,8 @@ OLD_VALUES = {
         "fpga_package": "SV",
         "speed_grade": -2,
         "ref_clock_min": 60000000,
-        "ref_clock_max": 875000000,
+        # DS957: F_GTY_REFCLK is 60 to 820 MHz. It was 875 MHz
+        "ref_clock_max": 820000000,
         "max_serdes_lanes": 12,
         "_out_clk_selections": ALL_OUT_CLKS,
         "_out_clk_select": ALL_OUT_CLKS,

@@ -36,7 +36,8 @@ def test_max_lane_rate_per_transceiver_type():
         ("GTHE4", 16.375e9),
         ("GTYE3", 30.5e9),
         ("GTYE4", 32.75e9),
-        ("GTYE5", 32.75e9),
+        # DS957 and DS959: F_GTYMAX, and F_GTYPMAX of the fastest grade
+        ("GTYE5", 28.21e9),
         ("GTYP", 32.75e9),
     ):
         fpga.transceiver_type = trx

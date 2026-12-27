@@ -50,7 +50,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **`xcvr_pll_dividers`**: Reference and feedback dividers of the transceiver PLL, per link. See [Dividers of the Transceiver PLL](#xcvr-pll-dividers)
 - **`xcvr_pll_fractional_n`**: Let the feedback divider of an LCPLL have a fraction where no whole divider makes the lane rate (Versal only). See [Fractional Feedback Divider](#xcvr-pll-fractional-n)
 - **`shared_quads`**: Groups of links whose lanes are in one transceiver quad. See [Links in One Quad](#shared-quads)
-- **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
+- **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz, lane rates up to 12.5 Gbps)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz). As with every **force_** flag, a PLL that the transceiver doesn't have is an error
 - **device_clock_source**: Control the source of the **device clock**, for every link or per link. See [Device Clock Source](#device-clock-source). This would be:
     - *external*: Get clock from external clock chip

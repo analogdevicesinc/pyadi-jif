@@ -56,7 +56,7 @@ The solver tries to use the CPLL since it is more flexible architecturally. For 
 
 Each transceiver type enforces its serializer line-rate ceiling (max speed
 grade, per the Xilinx family datasheets): GTXE2 12.5, GTHE2 13.1,
-GTHE3/GTHE4 16.375, GTYE3 30.5, and GTYE4/GTYE5/GTYP 32.75 Gb/s. A solve
+GTHE3/GTHE4 16.375, GTYE3 30.5, GTYE5 28.21, and GTYE4/GTYP 32.75 Gb/s. A solve
 whose JESD lane rate exceeds the configured transceiver's ceiling raises
 immediately with a descriptive error rather than emitting a configuration
 the GT wizard would reject.
@@ -69,7 +69,8 @@ the GT wizard would reject.
 
 Versal devices use a different PLL architecture from previous generations. Instead of CPLL/QPLL, Versal transceivers have:
 
--   **RPLL (Ring PLL)**: VCO range 4.0–8.0 GHz. Simpler design for lower speeds.
+-   **RPLL (Ring PLL)**: VCO range 4.0–8.0 GHz. Simpler design for lower speeds,
+    up to 12.5 Gb/s.
 -   **LCPLL (LC-Tank PLL)**: VCO range 8.0–16.375 GHz. Higher frequency capability
     with an additional LCPLL_CLKOUTRATE (full/half-rate) divider.
 
@@ -78,8 +79,10 @@ Both PLLs use whole feedback dividers, and the LCPLL can have a
 transceiver variants:
 
 -   **GTYE5**: the GTY, as in the Versal AI Core part of the VCK190. Max line rate
-    32.75 Gb/s.
--   **GTYP**: as in the Versal Premium part of the VPK180. Max line rate 32.75 Gb/s.
+    28.21 Gb/s.
+-   **GTYP**: as in the Versal Premium part of the VPK180. Max line rate
+    32.75 Gb/s, which the data sheet gives for the fastest speed grade. The -2 of
+    the VPK180 has 32.00 Gb/s, and the model does not tell the grades apart.
 
 By default the solver selects between RPLL and LCPLL automatically. To force a
 specific PLL use `force_rpll` or `force_lcpll` on the FPGA object, or its name in

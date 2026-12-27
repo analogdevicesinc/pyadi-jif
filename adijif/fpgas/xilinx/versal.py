@@ -21,7 +21,7 @@ from docplex.cp.modeler import if_then
 
 from ...common import core
 from ...converters.converter import converter as conv
-from ...gekko_trans import gekko_translation
+from ...gekko_trans import _is_known, gekko_translation
 from ...solvers import CpoIntVar, GK_Intermediate, GK_Operators, GKVariable
 from .pll import FractionalN, XilinxPLL
 
@@ -114,6 +114,7 @@ class RPLL(FractionalN):
     """Ring PLL (RPLL) for Versal transceivers.
 
     VCO Range: 4.0 - 8.0 GHz
+    Highest lane rate: 12.5 Gb/s
     Input Divider M: [1, 2, 3, 4]
     Feedback Divider N:
         - Integer mode: [5, 6, ..., 25, 80]
@@ -202,6 +203,11 @@ class RPLL(FractionalN):
     link on the RPLL with a whole divider."""
 
     shared_in_a_quad = ("m", "n")
+
+    max_lane_rate = 12.5e9
+    """DS957 and DS959, note to "RINGPLL line rate range": "The highest
+    supported line rate when using the RPLL to drive the datapath is
+    12.5 Gb/s". At D = 1 the VCO alone would allow 16 Gb/s."""
 
     _pname = "rpll"
 
@@ -319,6 +325,16 @@ class RPLL(FractionalN):
             converter,
             converter.bit_clock * config[converter.name + f"_d_{pname}"] / 2,
         )
+        # The FPGA model rules the RPLL out for a lane rate it knows
+        if not _is_known(converter.bit_clock):
+            self._add_equation(
+                [
+                    if_then(
+                        config[converter.name + f"_use_{pname}"] == 1,
+                        converter.bit_clock <= self.max_lane_rate,
+                    )
+                ]
+            )
 
         # VCO range constraints
         self._add_equation(

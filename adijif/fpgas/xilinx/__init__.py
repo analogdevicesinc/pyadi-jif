@@ -192,7 +192,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
     # Serializer line-rate ceilings per transceiver type (max speed grade),
     # from the Xilinx family datasheets (DS181/DS191 7-series, DS892/DS925
-    # UltraScale(+), DS957 Versal). The PLL models only bound the VCO, which
+    # UltraScale(+), DS957/DS959 Versal). The PLL models only bound the VCO, which
     # permits line rates the SERDES itself cannot do (e.g. a GTHE4 QPLL VCO
     # of 11.9625 GHz with D=1 implies 23.925 Gbps, beyond GTH's 16.375).
     _max_lane_rates = {
@@ -202,7 +202,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
         "GTHE4": 16.375e9,
         "GTYE3": 30.5e9,
         "GTYE4": 32.75e9,
-        "GTYE5": 32.75e9,
+        "GTYE5": 28.21e9,
         "GTYP": 32.75e9,
     }
 
@@ -1816,6 +1816,7 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
             ValueError: The settings contradict each other, select only
                 PLLs the transceiver does not have, force one it does not
                 have, or give dividers that none of the PLLs left can have.
+                Or the lane rate is above what the PLLs left may drive.
         """
         names = {pll: name for name, pll in self._sys_clk_select_plls.items()}
         transceiver = self._transceiver_models[converter.name]
@@ -1875,11 +1876,49 @@ class xilinx(xilinx_shared_quads, xilinx_bf, xilinx_draw):
 
         forced = [pll for pll in available if force[pll]]
         left = forced or [pll for pll in available if pll not in excluded]
+        too_slow = self._get_plls_below_the_lane_rate(converter, left)
+        excluded += too_slow
+        left = [pll for pll in left if pll not in too_slow]
         refused = self._get_plls_without_dividers(converter, left)
         self._link_plls[converter.name] = [
             pll for pll in left if pll not in refused
         ]
         return {pll: force[pll] for pll in available}, excluded + refused
+
+    def _get_plls_below_the_lane_rate(
+        self, converter: conv, candidates: List[str]
+    ) -> List[str]:
+        """Find the PLLs that may not drive a link because it is too fast.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+            candidates (List[str]): PLLs the settings leave the link.
+
+        Returns:
+            List[str]: Those of the candidates the link may not use. None
+                for a lane rate that is not known yet.
+
+        Raises:
+            ValueError: None of the candidates is left.
+        """
+        if not _is_known(converter.bit_clock):
+            return []
+        plls = self._transceiver_models[converter.name].plls
+        highest = {pll: plls[pll.upper()].max_lane_rate for pll in candidates}
+        found = [
+            pll for pll, rate in highest.items() if converter.bit_clock > rate
+        ]
+        if found and found == candidates:
+            raise ValueError(
+                f"{converter.name} runs at {converter.bit_clock / 1e9:g} Gbps, "
+                + f"and the PLL its settings leave it on {self.transceiver_type}"
+                + " may drive less: "
+                + ", ".join(
+                    f"{pll.upper()} up to {highest[pll] / 1e9:g} Gbps"
+                    for pll in found
+                )
+            )
+        return found
 
     @property
     def _ref_clock_max(self) -> int:
