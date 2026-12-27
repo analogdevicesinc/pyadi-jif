@@ -484,6 +484,78 @@ def test_a_sum_that_is_no_whole_number_leaves_the_highest_sysref(
     assert len(after) == len(expressions)
 
 
+def _leaves_a_gap(sys):
+    """Add an objective in front that keeps a gap, so SYSREF is settled."""
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    clocks = sys.initialize()
+    sys.add_objective(clocks["AD9680_fpga_ref_clk"], sense="max", tier=1)
+
+
+def test_the_second_solve_keeps_the_parameters_of_the_model(monkeypatch):
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    _leaves_a_gap(sys)
+    sys.model.set_parameters(TimeLimit=60)
+    limits, solve = [], type(sys.model).solve
+
+    def note(model, **settings):
+        limits.append(model.parameters.TimeLimit)
+        return solve(model, **settings)
+
+    monkeypatch.setattr(type(sys.model), "solve", note)
+    assert _sysref(sys.do_solve()) == HIGHEST
+    assert limits == [60, 60]
+    assert sys.model.parameters.TimeLimit == 60
+
+
+def test_a_second_solve_that_ends_worse_is_not_taken(monkeypatch):
+    # A limit can stop the second solve at any solution
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    _leaves_a_gap(sys)
+    results, solve = [], type(sys.model).solve
+
+    def worse(model, **settings):
+        if results:
+            config = sys.clock.config
+            model.remove(model.get_objective())
+            model.maximize(config["r1"] * config["k"])
+        results.append(solve(model, **settings))
+        return results[-1]
+
+    monkeypatch.setattr(type(sys.model), "solve", worse)
+    sys.do_solve()
+    first, second = (r.get_objective_values()[-1] for r in results)
+    assert second > first
+    assert sys._solution is results[0]
+
+
+def test_a_large_weight_does_not_loosen_the_dividers():
+    # 1e5 times a rate, plus N2: a slack relative to the sum is above one
+    # step of N2. The smallest N2 with that reference is 6, with R1 = 1
+    skip_solver("CPLEX")
+    sys = adijif.system("adrv9009", "ad9528", "xilinx", 122.88e6)
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    for link in sys._links():
+        link.sample_clock = 122.88e6
+    clocks = sys.initialize()
+    sys.add_objective(
+        clocks["adc_fpga_ref_clk"], sense="max", tier=1, weight=1e5
+    )
+    clock = sys.do_solve()["clock"]
+    assert (clock["r1"], clock["n2"]) == (1, 6)
+
+
+def test_a_pll_in_front_is_settled_to_the_highest_sysref():
+    # The built-in objective of an ADF4382 is no whole number either
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    sys.add_pll_inline("adf4382", sys.vcxo, sys.converter)
+    assert _sysref(sys.solve()) == HIGHEST
+
+
 def test_a_system_without_own_objectives_is_solved_once(monkeypatch):
     # The smallest N2 is exact. Only SYSREF, which is last, keeps a gap, and
     # a second solve would pick other transceiver PLLs for the same SYSREF

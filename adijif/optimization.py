@@ -208,9 +208,10 @@ def apply_objectives(
     return model.get_objective()
 
 
-_HELD = 1e-12
-"""How far, relative to its value, a criterion may move when it is held. For
-the last bits of a float: a rate summed with a divider keeps the divider."""
+_HELD, _HELD_MAX = 1e-12, 0.5
+"""How far a criterion may move when it is held: relative to its value, for the
+last bits of a float, and at most. The latter keeps a divider that is summed
+with a rate of any weight."""
 
 
 def settle_last_objectives(
@@ -239,9 +240,9 @@ def settle_last_objectives(
     Returns:
         Any: Result of the second solve. The one that was passed in when no
         criterion in front has a gap or no objective is ``last``, and also
-        when the solver finds nothing with the values held: the floats of a
-        model can fit a solution on one way through the search and not on
-        another.
+        when the second solve finds nothing better: the floats of a model
+        can fit a solution on one way through the search and not on another,
+        and a limit the user gave the solver can stop it early.
     """
     in_front = len({item.tier for item in objectives if not item.last})
     last = [item for item in objectives if item.last]
@@ -252,13 +253,20 @@ def settle_last_objectives(
     # The ``last`` ones are minimized, so apply_objectives minimizes them all
     criteria = applied.children[0].children
     rest = model.clone()
+    if model.parameters is not None:
+        # clone() leaves a plain dict here, which solve() cannot take
+        rest.parameters = model.parameters.clone()
     rest.remove(applied)
-    values = result.get_objective_values()[:in_front]
-    for criterion, value in zip(criteria[:in_front], values, strict=True):
-        rest.add(criterion <= value + abs(value) * _HELD)
+    values = result.get_objective_values()
+    for criterion, value in zip(criteria[:in_front], values, strict=False):
+        slack = min(abs(value) * _HELD, _HELD_MAX)
+        rest.add(criterion <= value + slack)
     apply_objectives(rest, "CPLEX", last)
     settled = solve(rest)
-    return settled if settled.is_solution() else result
+    if not settled.is_solution():
+        return result
+    better = settled.get_objective_values() <= values[in_front:]
+    return settled if better else result
 
 
 def remove_objectives(model: Any, solver: str, applied: Any) -> None:  # noqa: ANN401
