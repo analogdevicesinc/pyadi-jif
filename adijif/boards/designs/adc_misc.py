@@ -106,13 +106,7 @@ register(
         aliases=("ad9083", "ad9083-fmc-ebz"),
         hdl_project="ad9083_evb",
         converters=(ConverterSlot("adc", "ad9083"),),
-        # A channel divider of the part goes to 256
-        clock=ClockNode(
-            "ad9528",
-            "ad9528",
-            vcxo_hz=100e6,
-            attrs={"d": tuple(range(1, 257))},
-        ),
+        clock=ClockNode("ad9528", "ad9528", vcxo_hz=100e6),
         carriers={"zcu102": (_AD9083,)},
     )
 )

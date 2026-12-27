@@ -25,8 +25,8 @@ class ad9528(ad9528_bf):
     # Ranges
     """ VCO divider """
     m1_available = [3, 4, 5]
-    """ Output dividers """
-    d_available = [*range(1, 1024)]
+    """ Output dividers, 8 bits """
+    d_available = [*range(1, 257)]
     """ K divider of the SYSREF generator, 16 bits """
     k_available = [*range(1, 65536)]
     """ VCXO multiplier """
@@ -45,7 +45,7 @@ class ad9528(ad9528_bf):
 
     # Defaults
     _m1: Union[List[int], int] = [3, 4, 5]
-    _d: Union[List[int], int] = [*range(1, 1024)]
+    _d: Union[List[int], int] = [*range(1, 257)]
     _k: Union[List[int], int] = k_available
     _n2: Union[List[int], int] = n2_available
     _r1: Union[List[int], int] = [*range(1, 32)]
@@ -131,7 +131,7 @@ class ad9528(ad9528_bf):
     def d(self) -> Union[int, List[int]]:
         """Output dividers.
 
-        Valid dividers are 1->1023
+        Valid dividers are 1->256
 
         Returns:
             int: Current allowable dividers
@@ -142,7 +142,7 @@ class ad9528(ad9528_bf):
     def d(self, value: Union[int, List[int]]) -> None:
         """Output dividers.
 
-        Valid dividers are 1->1023
+        Valid dividers are 1->256
 
         Args:
             value (int, list[int]): Allowable values for divider

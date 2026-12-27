@@ -141,12 +141,9 @@ def _ad9528() -> ClockNode:
     """The clock chip of the single-chip boards.
 
     Returns:
-        ClockNode: An AD9528 whose channel dividers end at 256, as the part
-        and its driver have it (drivers/iio/frequency/ad9528.c:619,811).
+        ClockNode: An AD9528 on its VCXO.
     """
-    return ClockNode(
-        "ad9528", "ad9528", vcxo_hz=_VCXO, attrs={"d": tuple(range(1, 257))}
-    )
+    return ClockNode("ad9528", "ad9528", vcxo_hz=_VCXO)
 
 
 def _on_ad9528(

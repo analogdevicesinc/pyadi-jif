@@ -729,9 +729,7 @@ BENCH_TRX = BoardSpec(
     name="bench_trx",
     title="Synthetic ADRV9371 bench with an AD9528",
     converters=(ConverterSlot("trx", "adrv9371"),),
-    clock=ClockNode(
-        "ad9528", "ad9528", vcxo_hz=_TRX_VCXO, attrs={"d": tuple(range(1, 257))}
-    ),
+    clock=ClockNode("ad9528", "ad9528", vcxo_hz=_TRX_VCXO),
     carriers={
         "zc706": (
             Variant(

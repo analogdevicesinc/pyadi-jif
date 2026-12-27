@@ -474,3 +474,27 @@ def test_a_channel_sysref_with_another_rate_is_found():
     (violation,) = check_clock_chip_outputs(system, config)
     assert violation.clock == "adc_sysref"
     assert "clock.sysref asks for this rate" in str(violation)
+
+
+def test_a_channel_divider_has_eight_bits():
+    # ad9528.c:160, AD9528_CLK_DIST_DIV(x) is ((x) - 1) & 0xFF
+    clk = adijif.ad9528(solver="CPLEX")
+    assert clk.d == clk.d_available == [*range(1, 257)]
+    clk.d = 256
+    with pytest.raises(Exception, match="257 invalid for d"):
+        clk.d = 257
+
+
+@pytest.mark.parametrize("divider, solves", [(256, True), (257, False)])
+def test_an_output_takes_no_divider_above_256(divider, solves):
+    # 122.88 MHz * 10 = 1228.8 MHz is what the channels divide
+    skip_solver("CPLEX")
+    clk = adijif.ad9528(solver="CPLEX")
+    clk.m1, clk.n2, clk.r1 = 3, 10, 1
+    clk.set_requested_clocks(122.88e6, [1228.8e6 / divider], ["REF"])
+    if not solves:
+        with pytest.raises(Exception, match="Solution Not Found"):
+            clk.solve()
+        return
+    clk.solve()
+    assert clk.get_config()["output_clocks"]["REF"]["divider"] == divider
