@@ -62,10 +62,11 @@ _GAPS: dict[str, str] = {
         " are a mode of the part compares it"
     ),
     "bug-versal-lcpll-frac-one": (
-        "The transceiver PLL settings adijif gives for this board cannot be"
-        " programmed: a whole feedback divider comes out as the next smaller"
-        " one plus a fraction of 65536 / 65536, and the fraction has to be"
-        " below 1"
+        "The release states no dividers of the LCPLL: the transceiver wizard"
+        " of Vivado works them out from the lane rate and the reference. The"
+        " ones adijif finds instead cannot be programmed, because it can add"
+        " a fraction of 65536 / 65536 to a whole feedback divider, and the"
+        " fraction has to be below 1"
     ),
     # For vpk180 only. The registry finds it on a carrier adijif has, so it
     # goes when the carrier is added.
