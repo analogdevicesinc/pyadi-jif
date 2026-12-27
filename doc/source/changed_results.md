@@ -34,6 +34,6 @@ A script written for an earlier version can get other results for the parts on t
 - **Export to pyadi-dt**: with the lower LEMC, SYSREF is often not a whole number of hertz. The [`adi.jif-dt` contract](jif_dt.md) then has the nearest whole number as its rate, next to the exact divider, and the solved rate in the `metadata`.
 - **A `K` that doesn't fit `F`**: it raises a `ValueError`.
 - **Changes after a solve**: another sample rate, clocking option, JESD204 mode, `K`, or data path rate builds the model again, and drops clock constraints that aren't persistent.
-- **Device profiles**: [versions 9.1.0 and 10.1.x](converter_profiles.md) are read, and `K`, `N`, `CS`, and `HD` of the profile are applied. A profile for JESD204B raises a `ValueError`.
+- **Device profiles**: [versions 9.1.0 and 10.1.x](converter_profiles.md) are read, and `K`, `N`, `CS`, and `HD` of the profile are applied. A profile for JESD204B raises a `ValueError`. The fine transmit paths and their crossbar are those of the profile. All eight paths were on before.
 - **Fine transmit paths**: the solution has their crossbar as `fduc.sources`. A path that is on and has a source of 0 raises a `ValueError`.
 - **Solution**: a part that only receives or only transmits has a `datapath_<name>` section.

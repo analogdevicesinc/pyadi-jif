@@ -25,6 +25,8 @@ ref = {
         "cduc_interpolation": 4,
         "fddc_decimation": 2,
         "fduc_interpolation": 2,
+        # fduc_cduc_summer [1, 2, 0, 0]: FDUC 0 to CDUC 1 and FDUC 1 to CDUC 2
+        "fduc_source": [1, 2, 0, 0, 0, 0, 0, 0],
     },
     "device_clock_Hz": 20000000000,
     "id": "id00_stock_mode",

@@ -4,7 +4,8 @@ import functools
 import json
 import math
 import os
-from typing import Dict, Union
+import warnings
+from typing import Dict, List, Union
 
 import pandas as pd
 
@@ -307,15 +308,52 @@ def _parse_link(profile_json: str, profile_data: Dict, rtx: str) -> Dict:
     }
 
 
+def _fduc_sources(profile_json: str, tx: Dict) -> List[int]:
+    """Read which coarse path each fine transmit path of a side adds to.
+
+    ``fduc_cduc_summer`` has a mask for each coarse path, with bit n for fine
+    path n (adi_apollo_tx.c:507-518, ad9088.c:783-790 and
+    adi_apollo_fduc_types.h:31-34 in drivers/iio/trx-rf/ad9088 at Linux
+    4b2e305bc496). A side has 4 fine and 2 coarse paths.
+
+    Args:
+        profile_json (str): Path of the profile, for the messages.
+        tx (Dict): Transmit path of one side.
+
+    Returns:
+        List[int]: The coarse path of each of the 8 fine paths of the model,
+        from 1, and 0 for one that is off. The last 4 are side B, and are
+        off.
+    """
+    masks = tx.get("tx_mux_summer_xbar", {}).get("fduc_cduc_summer", [])[:2]
+    sources = [0] * 8
+    for fine in range(4):
+        fed = [i for i, mask in enumerate(masks, 1) if mask >> fine & 1]
+        if not fed:
+            continue
+        # The model has one coarse path for each. The driver takes the first
+        # as well where it needs one
+        sources[fine] = fed[0]
+        if len(fed) > 1:
+            warnings.warn(
+                f"{profile_json} feeds CDUCs {fed} from FDUC {fine}, counted"
+                f" from 1 and from 0. The model has CDUC {fed[0]} only",
+                stacklevel=2,
+            )
+    return sources
+
+
 def _parse_datapath(profile_json: str, profile_data: Dict) -> Dict:
-    """Read the rate changes of the first coarse and fine paths.
+    """Read the rate changes and the fine transmit crossbar of side A.
 
     Args:
         profile_json (str): Path of the profile, for the messages.
         profile_data (Dict): Contents of the profile.
 
     Returns:
-        Dict: Decimation and interpolation of each stage.
+        Dict: Decimation and interpolation of the first path of each stage,
+        and ``fduc_source`` as the converter model has it, when the profile
+        has the crossbar and connects a path.
 
     Raises:
         ValueError: The decimation code is none of version 10.
@@ -332,7 +370,9 @@ def _parse_datapath(profile_json: str, profile_data: Dict) -> Dict:
         cddc_decimation = _CDDC_DECIMATION[10][code]
     else:
         cddc_decimation = _CDDC_DECIMATION[9].get(code, code)
+    sources = _fduc_sources(profile_json, tx)
     return {
+        **({"fduc_source": sources} if any(sources) else {}),
         "cddc_decimation": cddc_decimation,
         # The only stage that has the exponent
         "fddc_decimation": 2 ** int(rx["rx_fddc"][0]["drc_ratio"]),
@@ -506,6 +546,10 @@ def _apply_tx_settings(
     conv.datapath.cduc_interpolation = cduc_interp
     conv.datapath.fduc_interpolation = fduc_interp
     conv.datapath.fduc_enabled = [True] * 8
+    sources = profile_settings["datapath"].get("fduc_source")
+    if sources:
+        conv.datapath.fduc_source = list(sources)
+        conv.datapath.fduc_enabled = [source > 0 for source in sources]
 
     # jrx = JESD Receiver path = DAC input
     _apply_link(conv, profile_settings, "jrx", jesd_class)

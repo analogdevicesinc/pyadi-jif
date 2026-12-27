@@ -129,6 +129,56 @@ def test_coarse_decimation_codes(write, major, code, decimation):
     assert found["datapath"]["cddc_decimation"] == decimation
 
 
+@pytest.mark.parametrize(
+    "masks, sources",
+    [
+        # fduc_cduc_summer has bit n for FDUC n, and a mask for each CDUC
+        ([1, 2, 0, 0], [1, 2, 0, 0]),
+        # M4_L8_NP12_16p2_6x1 of the release: FDUC 0 and FDUC 2
+        ([1, 4, 0, 0], [1, 0, 2, 0]),
+        # Two channels in one CDUC
+        ([3, 12, 0, 0], [1, 1, 2, 2]),
+    ],
+)
+def test_the_fine_transmit_crossbar_is_applied(write, masks, sources):
+    profile = _version_10()
+    crossbar = profile["tx_path"][0]["tx_mux_summer_xbar"]
+    crossbar["fduc_cduc_summer"] = masks
+    part = adijif.ad9084(solver="CPLEX")
+    part.apply_profile_settings(write(profile))
+    fine = part.dac.datapath.get_config()["fduc"]
+    # Side B, the last four, is not in the model of one link
+    assert fine["sources"] == sources + [0] * 4
+    assert fine["enabled"] == [source > 0 for source in sources + [0] * 4]
+    # 20 GHz over 4 and 2
+    assert part.dac.datapath.interpolation_overall == 8
+    assert part.dac.converter_clock == 20e9
+
+
+def test_a_fine_path_with_two_coarse_ones_warns(write):
+    profile = _version_10()
+    crossbar = profile["tx_path"][0]["tx_mux_summer_xbar"]
+    crossbar["fduc_cduc_summer"] = [1, 3, 0, 0]
+    with pytest.warns(UserWarning, match=r"CDUCs \[1, 2\] from FDUC 0"):
+        found = parse_json_config(write(profile))
+    assert found["datapath"]["fduc_source"] == [1, 2, 0, 0, 0, 0, 0, 0]
+
+
+def test_a_profile_without_the_crossbar_keeps_the_one_of_the_model(write):
+    for edit in (
+        lambda tx: tx.pop("tx_mux_summer_xbar"),
+        lambda tx: tx["tx_mux_summer_xbar"].update(fduc_cduc_summer=[0] * 4),
+    ):
+        profile = _version_10()
+        edit(profile["tx_path"][0])
+        path = write(profile)
+        assert "fduc_source" not in parse_json_config(path)["datapath"]
+        tx = adijif.ad9084_tx(solver="CPLEX")
+        tx.apply_profile_settings(path)
+        assert tx.datapath.fduc_source == [1, 1, 2, 2, 3, 3, 4, 4]
+        assert tx.datapath.fduc_enabled == [True] * 8
+
+
 def test_a_code_version_10_does_not_have_is_refused(write):
     profile = _version_10()
     profile["rx_path"][0]["rx_cddc"][0]["drc_ratio"] = 5
@@ -250,3 +300,7 @@ def test_the_profiles_of_the_release(
         assert link.converter_clock == converter_clock
         assert link.sample_clock == rate
         assert link.bit_clock == pytest.approx(lane_rate)
+    second = 2 if name == "M4_L8_NP12_16p2_6x1" else 1
+    sources = [1, 0, 0, 0, 0, 0, 0, 0]
+    sources[second] = 2
+    assert part.dac.datapath.fduc_source == sources

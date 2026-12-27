@@ -69,8 +69,11 @@ Use `"ad9084_tx"` for a TX-only model or `"ad9084"` for the combined RX/TX model
 - the AD9084 device clock;
 - RX CDDC and FDDC decimation;
 - TX CDUC and FDUC interpolation;
+- the TX fine paths that are on, and the coarse path that each of them adds to (`fduc_enabled` and `fduc_source`);
 - sample rates;
 - JESD204 class and the `M`, `L`, `F`, `S`, `Np`, `K`, `N`, `CS`, and `HD` parameters.
+
+The first link and the paths of side A are taken. The fine paths of side B, the last four of `fduc_enabled`, are then off. NCOs, the receive crossbars, and the crossbar of the coarse transmit paths aren't imported. The model keeps its defaults for them, and no rate follows from them.
 
 `K` sets the multiframe clock, and with it the SYSREF rates that are possible. A profile whose `K` and `F` don't fill its number of multiblocks is refused, and so is a link that the profile doesn't use.
 
