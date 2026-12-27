@@ -830,9 +830,11 @@ def check_fpga_shared_quads(system: "systemc", config: Dict) -> List[Violation]:
         for group in getattr(fpga, "shared_quads", ())
         for pair in combinations(group, 2)
     }
+    # A link of a part with several has another name in a solution
+    names = {id(link): name for name, link in system._named_links()}
     for links in pairs.values():
-        first, second = (link.name for link in links)
-        a, b = (config.get(f"fpga_{link.name}") for link in links)
+        first, second = (names.get(id(link), link.name) for link in links)
+        a, b = (config.get(f"fpga_{name}") for name in (first, second))
         if not isinstance(a, dict) or not isinstance(b, dict):
             continue
         plls = a.get("type"), b.get("type")

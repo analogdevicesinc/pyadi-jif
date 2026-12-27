@@ -219,7 +219,7 @@ The members are the converter objects themselves, with `sys.converter.adc` for o
 | GTHE3, GTHE4, GTYE3, GTYE4 | **ref clock**, `m`, `n`, `clkout_rate` of QPLL0 or QPLL1 | `d`, CPLL |
 | GTYE5, GTYP | **ref clock**, `m`, `n` with its fractional part of the LCPLL or the RPLL, and `clkout_rate` of the LCPLL | `d` |
 
-- **Lane rates**: they can differ by a power of two, which `d` makes. Links with other ratios can't be on one QPLL.
+- **Lane rates**: they can differ by a power of two, which `d` makes. Links with other ratios can't be on one QPLL. Links with different lane rates also need a **ref clock** that isn't tied to the **link clock** of each: set `ref_clock_constraint` to *Unconstrained*, and don't pin **out_clk_select** of both to *XCVR_REFCLK* or of both to *XCVR_REFCLK_DIV2*. Otherwise the references differ, and the solver finds no solution on the QPLL.
 - **CPLL**: it belongs to a channel, so a link on it has a **ref clock** and dividers of its own. The lanes of a receive and a transmit link that use the same channels share the CPLL as well, and adijif doesn't check that.
 - **QPLL0 and QPLL1**: a quad of UltraScale or UltraScale+ has both, but `util_adxcvr` gives them one reference and powers one of them down. Two links of a group therefore can't use one each.
 - **Versal**: a quad has two LCPLLs and two RPLLs, each for two channels. A link on the LCPLL and one on the RPLL are independent. Links with the same kind of PLL are taken to use the same one, as in the ADI HDL projects.

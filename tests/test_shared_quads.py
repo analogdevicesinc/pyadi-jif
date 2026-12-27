@@ -193,6 +193,38 @@ def test_versal_shares_the_lcpll():
     assert one["type"] == "lcpll" and one["m"] == 1
 
 
+def test_versal_shares_the_fractional_part_of_n():
+    skip_solver("CPLEX")
+    # Both links at 24.75 Gbps, over the 16 Gbps of the 8 GHz RPLL
+    system = _mxfe("vck190")
+    system.fpga.force_qpll = False
+    adc, dac = system.converter.adc, system.converter.dac
+    adc.set_quick_configuration_mode("2.0", "jesd204c")
+    system.fpga.shared_quads = [[adc, dac]]
+    system.initialize({"adc_fpga_ref_clk": 300e6})
+    # Said of one link: 0.25 is 2**18 / 2**20, and 2**14 / 2**16 as well
+    width = system.fpga._quad_config(adc)[f"{adc.name}_sdm_width_lcpll"]
+    system.model.add(width == 20)
+
+    cfg = system.do_solve()
+
+    # The VCO is 12.375 GHz = 300 MHz * 41.25: no N / M up to 160 / 4 is
+    for name in ("adc", "dac"):
+        link = cfg[f"fpga_{name}"]
+        assert _reference(system, cfg, name) == 300e6
+        assert (link["type"], link["m"], link["n"]) == ("lcpll", 1, 41.25)
+        assert (link["clkout_rate"], link["d"]) == (1, 1)
+        assert (link["sdm_data"], link["sdm_width"]) == (2**18, 20)
+
+    wrong = copy.deepcopy(cfg)
+    wrong["fpga_dac"].update(sdm_data=2**14, sdm_width=16)
+    found = check_fpga_shared_quads(system, wrong)
+    assert [item.clock.split()[0] for item in found] == [
+        "sdm_data",
+        "sdm_width",
+    ]
+
+
 # -- which PLLs go together -------------------------------------------------
 
 
