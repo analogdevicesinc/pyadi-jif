@@ -17,6 +17,8 @@ A script written for an earlier version can get other results for the parts on t
 | `sys_clk_select` takes `XCVR_LCPLL` and `XCVR_RPLL` on a Versal part | It refused them |
 | A **force_** flag for a PLL that the transceiver doesn't have is an error, on every carrier | It had no effect |
 
+A Versal system whose transceiver reference isn't fixed can come out with another reference rate or another PLL, where the old solution had a fraction. To keep the rate, [constrain the clock](optimization.md) after `sys.initialize()`, for example with `clocks.constrain("vck190_adc_ref_clk", equal_to=725e6)`. To keep the PLL, set `sys_clk_select`, which also takes a dict with a value per link. Both work where a whole divider makes the lane rate. An LCPLL makes 11.9625 Gbps from 725 MHz with an `n` of 33 and an `m` of 2. An RPLL has no whole divider for it, and its old solution with an `n` of 8.25 doesn't come back.
+
 ## Lane rates
 
 The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock_max` of the part. It compared every part that has JESD204C with 32 Gbps, and every other part with 12.5 Gbps.
@@ -35,7 +37,7 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 ## AD9144 and AD9152
 
 - **DAC clock**: a sample rate times an interpolation above the limit of the part, 2.8 GHz for the AD9144 and 2.25 GHz for the AD9152, raises an `Exception` that says `DAC Clock too fast`. With the direct clock it was solved before.
-- **Rate searches**: `find_extreme_rate` and `get_max_sample_rates` stay at a DAC clock that the part has, so they return a lower rate with a larger interpolation. The highest sample rate of an AD9144 is 700 MSPS with an interpolation of 4 and 350 MSPS with 8, where it was 1060 MSPS. That of an AD9152 is 1125, 562.5, and 281.25 MSPS with 2, 4, and 8, where it was 2250 MSPS.
+- **Rate searches**: `find_extreme_rate` and `get_max_sample_rates` stay at a DAC clock that the part has, so they return a lower rate with a larger interpolation. The highest sample rate of an AD9144 is 700 MSPS with an interpolation of 4 and 350 MSPS with 8, where it was 1060 MSPS. That of an AD9152 is 1125, 562.5, and 281.25 MSPS with 2, 4, and 8, where it was 1240 MSPS, the 12.4 Gbps of its lanes.
 - **`lo_div_mode` of a solution**: it's the value that the data sheet has for register 0x08B, an integer from 1 to 3. It was one higher, and a float: 2.0 instead of 1 for a DAC clock of 2 GHz. A script that takes 1 off has to stop doing so.
 - **On-chip PLL of the AD9144**: a DAC clock from 720 MHz up to 750 MHz now has the third mode, as the data sheet has it: the VCO runs at 16 times the DAC clock instead of 8 times. With 8, it ran below its 6 GHz. `lo_div_mode` reads 3 for these rates as before, because the old value was one too high.
 - **Interpolation of the AD9152**: `interpolation` in the converter section of a solution is the one that is set. It was always 1.
@@ -46,7 +48,8 @@ The first check of a lane rate, that of the JESD204 mode, goes by the `bit_clock
 ## AD9081 and AD9082
 
 - **Dividers**: `l`, `d`, `m_vco`, `n_vco`, and `r` are [settings](#converters-clock-dividers) that the solver keeps to. A value that a script set before had no effect and now has one. A divider that isn't set reads as a list of all its values.
-- **VCO**: it starts at 5.8 GHz instead of 6 GHz, for every part of the family. A combined or transmit part with a DAC clock of 5.8 to 6 GHz can now come out with a `d` of 1 instead of 2, and half the `n_vco`. The rates are the same. This is so for the examples `ad9081_rxtx_hmc7044.py`, `ad9081_rxtx_adf4030.py`, `ad9081_zcu102_xgt_wizard.py`, `ad9082_rxtx_hmc7044.py`, and `ad9081_rxtx_hmc7044_vck190.py`. Set `d` to 2 to keep the old one.
+- **VCO**: it starts at 5.8 GHz instead of 6 GHz, for every part of the family. A combined or transmit part with a DAC clock of 5.8 to 6 GHz can now come out with a `d` of 1 instead of 2, and half the `n_vco`. The rates are the same. This is so for the examples `ad9081_rxtx_hmc7044.py`, `ad9081_rxtx_adf4030.py`, `ad9081_zcu102_xgt_wizard.py`, and `ad9082_rxtx_hmc7044.py`. Set `d` to 2 to keep the old one.
+- **Example for the VCK190**: `ad9081_rxtx_hmc7044_vck190.py` has the new `d` too, and other transceiver settings, because its old solution had fractions. Both transceiver references are 362.5 MHz instead of 725 MHz. The receive link runs from the LCPLL with an `n` of 33 instead of the RPLL with 8.25, and the transmit link from the LCPLL with an `n` of 33 instead of 16.5. Setting `d` to 2 doesn't bring these back.
 - **Receivers with the on-chip PLL**: the output of the PLL is held to the 2.9 to 12 GHz that the part needs. `ad9081_rx` and `ad9082_rx` can come out with other dividers and another device clock, also if a script sets none of them. An ADC clock of 2 GHz, for example, now has an `l` of 2 or more.
 - **ADC clock**: an ADC clock faster than the part allows, 4 GHz or 6 GHz on an AD9082, raises a `ValueError` that says so, also in a combined part and with `clocking_option = "direct"`. Those two gave a solution before. A receiver with the on-chip PLL gave `No solution found`.
 - **Settings without an effect**: a clock divider set on the `adc` or `dac` of a combined part raises a `ValueError`. So does `bit_clock_min` on any part with several links.
