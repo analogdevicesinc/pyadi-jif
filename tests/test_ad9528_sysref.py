@@ -355,18 +355,18 @@ def test_links_of_other_sources_keep_the_divisors_of_their_model():
     system = one_link("ad9680", 125e6, 1e9)
     link = system.converter
     system.solve()
-    assert link._lmfc_divisors([1, 2]) == [*range(1, 1025)]
+    assert link._lmfc_divisors() == [*range(1, 1025)]
     system.clock.sysref_from = "channel_divider"
     system.solve()
-    assert link._lmfc_divisors([1, 2]) == [1, 2]
+    assert link._lmfc_divisors() == [*range(1, 11)]
     system.clock.sysref_from = "generator"
     system.add_pll_sysref("adf4030", 125e6, link, system.fpga)
     system.solve()
-    assert link._lmfc_divisors([1, 2]) == [1, 2]
+    assert link._lmfc_divisors() == [*range(1, 11)]
     other = adijif.system("ad9680", "hmc7044", "xilinx", 125e6, solver="CPLEX")
     other.fpga.setup_by_dev_kit_name("zcu102")
     other.initialize()
-    assert other.converter._lmfc_divisors([1, 2]) == [1, 2]
+    assert other.converter._lmfc_divisors() == [*range(1, 11)]
 
 
 def names_of(system):

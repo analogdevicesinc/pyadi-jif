@@ -178,19 +178,8 @@ class ad9081_core(converter, metaclass=ABCMeta):
     # (AD9081_REF_CLK_FREQ_HZ_MAX)
     device_clock_min = 3_000_000_001
     device_clock_max = 12_000_000_000
-    _lmfc_divisor_sysref_available = [
-        1,
-        2,
-        4,
-        8,
-        16,
-        32,
-        64,
-        128,
-        256,
-        512,
-        1024,
-    ]
+    # LMFC over SYSREF: powers of two
+    _sysref_ratios = tuple(2**n for n in range(11))
 
     def _check_valid_internal_configuration(self) -> None:
         # FIXME
@@ -476,12 +465,13 @@ class ad9081_core(converter, metaclass=ABCMeta):
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                self._lmfc_divisors(),
                 self._variable_name("lmfc_divisor_sysref"),
             )
 
             self.config["sysref"] = self._add_intermediate(
-                self.multiframe_clock / self.config["lmfc_divisor_sysref"]
+                self.multiframe_clock
+                / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
             )
 
         # Device Clocking
@@ -545,8 +535,6 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
             "Decimation is not writable and should be set by the properties\n"
             + " datapath.cddc_decimations and datapath.fddc_decimations"
         )
-
-    _adc_lmfc_divisor_sysref = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
         """Initialize AD9081 clocking model for RX.
@@ -766,8 +754,6 @@ class ad9081_tx(ad9081_tx_draw, dac, ad9081_core):
             "Interpolation is not writable and should be set by the properties\n"
             + " datapath.cduc_interpolation and datapath.fduc_interpolation"
         )
-
-    _dac_lmfc_divisor_sysref = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
         """Initialize AD9081 clocking model for TX.
@@ -1004,24 +990,24 @@ class ad9081(ad9081_core):
         self.config = {}
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-                self.adc._lmfc_divisors(self.adc._adc_lmfc_divisor_sysref),
+                self.adc._lmfc_divisors(),
                 self._variable_name("adc_lmfc_divisor_sysref"),
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-                self.dac._lmfc_divisors(self.dac._dac_lmfc_divisor_sysref),
+                self.dac._lmfc_divisors(),
                 self._variable_name("dac_lmfc_divisor_sysref"),
             )
 
         if self.adc._takes_sysref:
             self.config["sysref_adc"] = self._add_intermediate(
                 self.adc.multiframe_clock
-                / self.config["adc_lmfc_divisor_sysref"]
+                / self.adc._lmfc_ratio(self.config["adc_lmfc_divisor_sysref"])
             )
         if self.dac._takes_sysref:
             self.config["sysref_dac"] = self._add_intermediate(
                 self.dac.multiframe_clock
-                / self.config["dac_lmfc_divisor_sysref"]
+                / self.dac._lmfc_ratio(self.config["dac_lmfc_divisor_sysref"])
             )
 
         # Device Clocking

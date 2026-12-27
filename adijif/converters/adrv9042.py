@@ -47,6 +47,33 @@ class _adrv9042_clock:
 
     reference_clock = None
 
+    @property
+    def sysref_ratios(self) -> tuple[int, ...]:
+        """Refuse the setting: ``sysref_dividers`` is the one of this part.
+
+        It divides what DEVCLK and the active links have in common, not the
+        LMFC or LEMC of one link.
+
+        Raises:
+            AttributeError: Always.
+        """
+        raise AttributeError(
+            f"{self.name} has no sysref_ratios. Set sysref_dividers, which"
+            " divides the common rate of DEVCLK and the active links"
+        )
+
+    @sysref_ratios.setter
+    def sysref_ratios(self, value: object) -> None:
+        """Refuse the setting.
+
+        Args:
+            value (object): Ignored.
+
+        Raises:
+            AttributeError: Always, from the getter.
+        """
+        _ = self.sysref_ratios
+
     def _clock_rates(self) -> list[Fraction]:
         reference = _positive_rate(self.reference_clock, "reference_clock")
         if not 61_440_000 <= reference <= 491_520_000:

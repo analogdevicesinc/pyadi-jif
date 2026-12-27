@@ -741,8 +741,8 @@ class system(SystemPLL, system_draw):
         The solver model of the first call is kept for the next ones, with
         the constraints added to it. It is built again when a PLL was
         added, a converter profile changed or a setting of ``self.fpga``,
-        the ``instances`` of a converter or the ``sysref_source`` of a
-        link changed since. After a changed
+        the ``instances`` of a converter, or the ``sysref_source`` or
+        ``sysref_ratios`` of a link changed since. After a changed
         setting the clock constraints are added to the new model as well,
         and one on a clock that is gone (the SYSREF or the FPGA device clock
         of a link that no longer takes it from the clock chip) raises; after
@@ -914,7 +914,8 @@ class system(SystemPLL, system_draw):
 
         Covers converters that track editable profile state, the number
         of chips of every converter and the settings its class lists, the
-        source of SYSREF and the lowest lane rate of every link,
+        source and the ratios of SYSREF and the lowest lane rate of every
+        link,
         the FPGA settings, and the settings of a clock chip or PLL that
         lists them: they are read while the model is built, so one changed
         after a solve would otherwise be ignored without notice. An
@@ -997,6 +998,10 @@ class system(SystemPLL, system_draw):
                 for name, link in self._named_links()
                 for setting, value in (
                     ("sysref_source", link.sysref_source),
+                    (
+                        "sysref_ratios",
+                        (link._set_sysref_ratios, link._sysref_ratios),
+                    ),
                     (
                         "bit_clock_min",
                         _freeze_setting(link.bit_clock_min_available),
@@ -1339,8 +1344,8 @@ class system(SystemPLL, system_draw):
         system is then as it was before the call: correct the setting and
         solve again on the same object. The clock constraints the wiring
         started with stay: the persistent ones, and after a changed FPGA,
-        clock chip, ``instances`` or ``sysref_source`` setting the others
-        as well.
+        clock chip, ``instances``, ``sysref_source`` or ``sysref_ratios``
+        setting the others as well.
 
         Args:
             out_clock_constraints: Dict of exact target rates of generated
@@ -1594,8 +1599,10 @@ class system(SystemPLL, system_draw):
 
         Raises:
             RuntimeError: A setting of ``self.fpga`` or ``self.clock``
-                that the model build reads, the ``instances`` of a converter
-                or the ``sysref_source`` of a link, was changed since :meth:`initialize` built the model.
+                that the model build reads, the ``instances`` of a
+                converter, or the ``sysref_source`` or ``sysref_ratios`` of
+                a link, was changed since :meth:`initialize` built the
+                model.
         """
         built_with = getattr(self, "_settings_signature", None)
         if not self._initialized or built_with is None:
@@ -1625,8 +1632,9 @@ class system(SystemPLL, system_draw):
 
         The model is solved as :meth:`initialize` built it. An FPGA
         setting changed since then is not in it, nor are the ``instances``
-        of a converter, the ``sysref_source`` of a link or a setting of a clock chip that lists
-        what its model reads, so this raises instead of returning a result
+        of a converter, the ``sysref_source`` and ``sysref_ratios`` of a
+        link or a setting of a clock chip that lists what its model reads,
+        so this raises instead of returning a result
         without the change.
 
         A SYSREF above the limit of its part, which other chips than an
@@ -1638,8 +1646,8 @@ class system(SystemPLL, system_draw):
         Raises:
             Exception: Solver invalid
             RuntimeError: A setting of ``self.fpga`` or ``self.clock``, the
-                ``instances`` of a converter or the ``sysref_source`` of a
-                link, was changed after
+                ``instances`` of a converter, or the ``sysref_source`` or
+                ``sysref_ratios`` of a link, was changed after
                 :meth:`initialize` built the model. Call
                 :meth:`initialize` or :meth:`solve` again.
             SolutionVerificationError: The returned solution breaks a clock

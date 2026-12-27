@@ -74,7 +74,9 @@ class adrv9009_core(converter, metaclass=ABCMeta):
     input_clock_dividers_available = [1 / 2, 1, 2, 4, 8, 16]
     input_clock_dividers_times2_available = [1, 2, 4, 8, 16, 32]
 
-    _lmfc_divisor_sysref_available = [*range(1, 20)]
+    _sysref_ratios = tuple(n * n for n in range(1, 20))
+    # What the links offer in a model of both
+    _sysref_ratios_of_both = tuple(range(1, 20))
 
     # Unused
     max_rx_sample_clock = 250e6
@@ -138,13 +140,7 @@ class adrv9009_clock_common(adrv9009_core, adrv9009_bf):
     def _gekko_get_required_clocks(self) -> List[Dict]:
         self.config = {}
         if self._takes_sysref:
-            possible_sysrefs = []
-            for n in range(1, 20):
-                r = self.multiframe_clock / (n * n)
-                if r == int(r):
-                    possible_sysrefs.append(r)
-
-            self.config["sysref"] = self.model.sos1(possible_sysrefs)
+            self.config["sysref"] = self.model.sos1(self._whole_sysrefs())
             self._add_objective(
                 self.config["sysref"],
                 sense="min",
@@ -177,7 +173,7 @@ class adrv9009_clock_common(adrv9009_core, adrv9009_bf):
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisors([*range(1, 20)]),
+                self._lmfc_divisors(),
                 name=self._variable_name("lmfc_divisor_sysref"),
             )
 
@@ -444,6 +440,8 @@ class adrv9009(adrv9009_core):
             self.solver = solver
         self.adc = adrv9009_rx(model, solver=self.solver)
         self.dac = adrv9009_tx(model, solver=self.solver)
+        for link in (self.adc, self.dac):
+            link._sysref_ratios = self._sysref_ratios_of_both
         self.model = model
 
     def validate_config(self) -> None:
@@ -487,12 +485,12 @@ class adrv9009(adrv9009_core):
         self.config = {}
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-                self.adc._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                self.adc._lmfc_divisors(),
                 name=self._variable_name("adc_lmfc_divisor_sysref"),
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-                self.dac._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                self.dac._lmfc_divisors(),
                 name=self._variable_name("dac_lmfc_divisor_sysref"),
             )
 
@@ -508,12 +506,12 @@ class adrv9009(adrv9009_core):
         if self.adc._takes_sysref:
             self.config["sysref_adc"] = self._add_intermediate(
                 self.adc.multiframe_clock
-                / self.config["adc_lmfc_divisor_sysref"]
+                / self.adc._lmfc_ratio(self.config["adc_lmfc_divisor_sysref"])
             )
         if self.dac._takes_sysref:
             self.config["sysref_dac"] = self._add_intermediate(
                 self.dac.multiframe_clock
-                / self.config["dac_lmfc_divisor_sysref"]
+                / self.dac._lmfc_ratio(self.config["dac_lmfc_divisor_sysref"])
             )
 
         self._add_equation(

@@ -314,8 +314,10 @@ def _multiframe_violations(system: "systemc", config: Dict) -> List[Violation]:
 
     Returns:
         List[Violation]: One entry per link whose LMFC (LEMC) is no whole
-        multiple of the SYSREF an output of the solution has for it.
+        multiple of the SYSREF an output of the solution has for it, or one
+        its ``sysref_ratios`` was set to leave out.
     """
+    links = dict(system._named_links())
     violations: List[Violation] = []
     rates = output_clock_rates(config)
     for link in _link_names(system):
@@ -332,6 +334,18 @@ def _multiframe_violations(system: "systemc", config: Dict) -> List[Violation]:
                     fraction,
                     rate,
                     f"SYSREF divides the multiframe clock of {lmfc} Hz",
+                )
+            )
+        elif not links[link]._takes_sysref_ratio(lmfc / rate):
+            offered = links[link].sysref_ratios
+            closest = min(offered, key=lambda ratio: abs(ratio - lmfc / rate))
+            violations.append(
+                Violation(
+                    name,
+                    lmfc / closest,
+                    rate,
+                    f"sysref_ratios of the link: {lmfc} Hz over one of"
+                    f" {[*offered]}",
                 )
             )
     return violations

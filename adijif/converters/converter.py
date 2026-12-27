@@ -3,12 +3,13 @@
 import inspect
 import math
 from abc import ABCMeta, abstractmethod
-from numbers import Integral
-from typing import Any, Dict, List, Optional, Tuple, Union
+from collections.abc import Iterable
+from numbers import Integral, Number
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from ..common import core
 from ..draw import Layout, Node
-from ..gekko_trans import RATE_TOLERANCE, _is_known, gekko_translation
+from ..gekko_trans import RATE_TOLERANCE, _exceeds, _is_known, gekko_translation
 from ..jesd import jesd
 
 
@@ -622,51 +623,187 @@ class converter(core, jesd, gekko_translation, metaclass=ABCMeta):
 
     _generator_lmfc_divisors = range(1, 1025)
     """Divisors of the LMFC a link offers a SYSREF generator, see
-    :meth:`_lmfc_divisors`."""
+    :meth:`_offered_sysref_ratios`."""
 
-    def _lmfc_divisors(self, offered: List[int]) -> List[int]:
-        """Divisors of the LMFC the SYSREF of this link can have.
+    _sysref_ratios: Tuple[int, ...] = tuple(range(1, 21))
+    """Ratios of LMFC (LEMC) over SYSREF the class of a part offers a
+    channel divider, see :attr:`sysref_ratios`."""
 
-        A link accepts a SYSREF at LMFC / n for any whole n. The models
-        offer the ones a channel divider of a clock chip can make. A
-        generator divides the reference of the chip, so n is what the two
-        rates leave: with a sample clock of reference * N2 / (R1 * D),
-        2 * N2 at most. N2 of the AD9528 has 8 bits, so 1024 values hold
-        every n it can need, and every n one of the models offers. Where a
-        part limits SYSREF they start at the first n within the limit. In a
+    _set_sysref_ratios: Optional[Tuple[int, ...]] = None
+    """What :attr:`sysref_ratios` was set to, None for the default."""
+
+    @property
+    def sysref_ratios(self) -> Tuple[int, ...]:
+        """Ratios of LMFC (LEMC) over SYSREF the solver can choose from.
+
+        A link accepts a SYSREF at its LMFC over any whole number. Each part
+        offers some of them, and nothing prefers one: the solver returns
+        what fits the clock chip. Set another list for a rate that is not
+        among them, or one number for one rate.
+
+        Without a value of its own a link offers the list of its part to
+        the channel dividers of a clock chip, and every whole number to the
+        SYSREF generator of an AD9528, which takes the highest rate, and to
+        a ``fixed_clock``. A list that is set holds for all of them. None
+        takes it back. The setting has no part in a SYSREF the FPGA makes.
+
+        A part with several links, such as an MxFE or a transceiver, has
+        one setting per link: ``converter.adc.sysref_ratios``.
+
+        Returns:
+            Tuple[int, ...]: The ratios, lowest first.
+        """
+        self._check_is_a_link("sysref_ratios")
+        if self._set_sysref_ratios is not None:
+            return self._set_sysref_ratios
+        return self._sysref_ratios
+
+    @sysref_ratios.setter
+    def sysref_ratios(self, value: Union[int, Sequence[int], None]) -> None:
+        """Set the ratios of LMFC (LEMC) over SYSREF to choose from.
+
+        Args:
+            value (int, Sequence[int], None): Whole numbers of 1 or more,
+                or None for the default.
+
+        Raises:
+            ValueError: No number, or one that is not a whole number of 1
+                or more.
+        """
+        self._check_is_a_link("sysref_ratios")
+        if value is None:
+            self._set_sysref_ratios = None
+            return
+        ratios = (
+            [value]
+            if isinstance(value, (Number, str, bytes))
+            or not isinstance(value, Iterable)
+            else list(value)
+        )
+        if not ratios or any(
+            isinstance(ratio, bool)
+            or not isinstance(ratio, Integral)
+            or ratio < 1
+            for ratio in ratios
+        ):
+            raise ValueError(
+                "sysref_ratios takes whole numbers of 1 or more, LMFC over"
+                f" SYSREF, got {value!r}"
+            )
+        self._set_sysref_ratios = tuple(sorted({int(r) for r in ratios}))
+
+    def _takes_sysref_ratio(self, ratio: float) -> bool:
+        """Say whether :attr:`sysref_ratios` allows a ratio, if it was set.
+
+        Args:
+            ratio (float): LMFC over SYSREF.
+
+        Returns:
+            bool: False for a ratio that is not in the list that was set.
+        """
+        return self._set_sysref_ratios is None or any(
+            math.isclose(ratio, offered, rel_tol=RATE_TOLERANCE)
+            for offered in self._set_sysref_ratios
+        )
+
+    def _offered_sysref_ratios(self) -> List[int]:
+        """Ratios of LMFC over SYSREF for the source this link has.
+
+        A generator divides the reference of the chip, so the ratio is what
+        the two rates leave: with a sample clock of reference * N2 / (R1 *
+        D), 2 * N2 at most. N2 of the AD9528 has 8 bits, so 1024 values hold
+        every ratio it can need, and every one a model offers. Where a part
+        limits SYSREF they start at the first one within the limit. In a
         rate search the LMFC is not known here, and the system writes the
         limit into the model.
 
-        Args:
-            offered (List[int]): Divisors the model of the part offers.
-
         Returns:
             List[int]: 1024 whole numbers in a row for the SYSREF of a
-            generator, from 1 on without a limit, and the offered ones for
-            any other.
+            generator, from 1 on without a limit, and those of
+            :attr:`sysref_ratios` for any other and where it was set.
+
+        Raises:
+            ValueError: None of the ratios that were set keeps SYSREF
+                within the limit of the links on the generator.
         """
         if not self._sysref_from_generator:
-            return offered
+            return list(self.sysref_ratios)
         limit, lmfc = self._generator_sysref_max, self.multiframe_clock
-        above = 0
-        if limit is not None and _is_known(lmfc):
-            first = math.ceil(lmfc / limit * (1 - RATE_TOLERANCE))
-            above = max(1, first) - 1
-        return [above + n for n in self._generator_lmfc_divisors]
+        limited = limit is not None and _is_known(lmfc)
+        if self._set_sysref_ratios is None:
+            above = 0
+            if limited:
+                first = math.ceil(lmfc / limit * (1 - RATE_TOLERANCE))
+                above = max(1, first) - 1
+            return [above + n for n in self._generator_lmfc_divisors]
+        within = [
+            ratio
+            for ratio in self._set_sysref_ratios
+            if not limited or not _exceeds(lmfc / ratio, limit)
+        ]
+        if not within:
+            raise ValueError(
+                f"sysref_ratios of the {self.name} is"
+                f" {[*self._set_sysref_ratios]}, and its LMFC of {lmfc} Hz"
+                f" over none of them is within the {limit} Hz that the links"
+                " on this SYSREF can take"
+            )
+        return within
 
-    def _lmfc_ratio(self, divisor: Any) -> Any:
-        """LMFC over SYSREF, for the parts that offer square numbers.
-
-        Args:
-            divisor (Any): The variable made of :meth:`_lmfc_divisors`.
+    def _lmfc_divisors(self) -> List[int]:
+        """Values of the solver variable :meth:`_lmfc_ratio` takes.
 
         Returns:
-            Any: The square of the variable, or the variable itself when a
-            generator makes SYSREF: it needs the numbers in between.
+            List[int]: The ratios of :meth:`_offered_sysref_ratios`, or
+            their roots where all of them are square.
         """
-        if self._sysref_from_generator:
-            return divisor
-        return divisor * divisor
+        ratios = self._offered_sysref_ratios()
+        if self._are_squares(ratios):
+            return [math.isqrt(ratio) for ratio in ratios]
+        return ratios
+
+    def _lmfc_ratio(self, divisor: Any) -> Any:  # noqa: ANN401
+        """LMFC over SYSREF, from the variable that has :meth:`_lmfc_divisors`.
+
+        Nothing prefers one SYSREF, so the solver returns the first it comes
+        to. Square numbers are the default of several parts, and as the
+        product of one variable they are found as they always were.
+
+        Args:
+            divisor (Any): The variable.
+
+        Returns:
+            Any: The variable, or its square where it holds the roots.
+        """
+        if self._are_squares(self._offered_sysref_ratios()):
+            return divisor * divisor
+        return divisor
+
+    def _whole_sysrefs(self) -> List[float]:
+        """List the SYSREF rates in whole hertz, for GEKKO.
+
+        Returns:
+            List[float]: LMFC over each of the ratios that leaves none over.
+
+        Raises:
+            ValueError: No ratio does.
+        """
+        rates = [
+            self.multiframe_clock / ratio
+            for ratio in self._offered_sysref_ratios()
+        ]
+        rates = [rate for rate in rates if rate == int(rate)]
+        if not rates:
+            raise ValueError(
+                f"The LMFC of the {self.name}, {self.multiframe_clock} Hz,"
+                f" over none of its sysref_ratios {[*self.sysref_ratios]} is"
+                " a whole number of hertz, which GEKKO needs"
+            )
+        return rates
+
+    @staticmethod
+    def _are_squares(ratios: List[int]) -> bool:
+        return all(math.isqrt(ratio) ** 2 == ratio for ratio in ratios)
 
     def _check_is_a_link(self, setting: str) -> None:
         """Refuse a setting of a link on a part that holds several.

@@ -94,7 +94,7 @@ class ad9680(ad9680_draw, ad9680_bf):
     sample_clock_max = _ConverterClockLimit("max")
     decimation_available = [1, 2, 4, 8, 16]
     _decimation = 1
-    _lmfc_sys_divisor = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    _sysref_ratios = tuple(n * n for n in range(1, 11))
 
     quick_configuration_modes = {"jesd204b": quick_configuration_modes}
 
@@ -193,9 +193,11 @@ class ad9680(ad9680_draw, ad9680_bf):
 
         self.config = {}
         if self._takes_sysref:
+            divisors = self._lmfc_divisors()
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisors(self._lmfc_sys_divisor),
-                default=self._lmfc_sys_divisor[-1],
+                divisors,
+                # Where GEKKO starts
+                default=min(10, divisors[-1]),
                 name=self._variable_name("AD9680_lmfc_divisor_sysref"),
             )
 

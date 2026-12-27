@@ -152,6 +152,12 @@ class fixed_clock(clock):
                 f" the LMFC or LEMC of the link, {multiframe_clock} Hz, over a"
                 f" whole number up to {most}"
             )
+        if not link._takes_sysref_ratio(ratio):
+            raise ValueError(
+                f"{name}_sysref has a rate of {rate} Hz, which is the LMFC or"
+                f" LEMC of the link over {round(ratio)}, and sysref_ratios of"
+                f" the link has {[*link.sysref_ratios]}"
+            )
 
     def setup_constraints(
         self, vcxo: Optional[Union[int, float]] = None

@@ -94,6 +94,7 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         "jesd204c": 1e9,
     }
     bit_clock_max_available = {"jesd204b": 20e9, "jesd204c": 28.21e9}
+    _sysref_ratios = tuple(n * n for n in range(1, 21))
 
     config = {}  # type: ignore
 
@@ -320,7 +321,7 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisors([*range(1, 21)]),
+                self._lmfc_divisors(),
                 self._variable_name("lmfc_divisor_sysref"),
             )
 
@@ -672,12 +673,12 @@ class ad9084(ad9084_core):
         self.config = {}
         if self.adc._takes_sysref:
             self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-                self.adc._lmfc_divisors([*range(1, 21)]),
+                self.adc._lmfc_divisors(),
                 self._variable_name("adc_lmfc_divisor_sysref"),
             )
         if self.dac._takes_sysref:
             self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-                self.dac._lmfc_divisors([*range(1, 21)]),
+                self.dac._lmfc_divisors(),
                 self._variable_name("dac_lmfc_divisor_sysref"),
             )
 

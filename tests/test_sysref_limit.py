@@ -244,11 +244,11 @@ def test_a_multiframe_clock_beyond_1024_times_the_limit():
     link = adijif.ad9371_rx()
     link.sample_clock, link.K = 122.88e6, 1
     link._sysref_from_generator, link._generator_sysref_max = True, LIMIT
-    divisors = link._lmfc_divisors([1])
+    divisors = link._lmfc_divisors()
     assert divisors[0] == 1573 and len(divisors) == 1024
     # LMFC 7.8125 MHz: the 100th is the limit itself
     link.sample_clock = 7.8125e6
-    assert link._lmfc_divisors([1])[0] == 100
+    assert link._lmfc_divisors()[0] == 100
 
 
 # -- a SYSREF that is not held to it --------------------------------------

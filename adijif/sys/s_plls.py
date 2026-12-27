@@ -519,9 +519,14 @@ class SystemPLL:
             names = device._nested
             # A SYSREF PLL has one rate for every output: the one the first
             # link that takes SYSREF asks for. It has to suit the other
-            # links as well where their multiframe clock is another
+            # links as well where their multiframe clock or the ratios set
+            # for them are others
             requests = [
-                (clks[i + 1], getattr(device, name).multiframe_clock)
+                (
+                    clks[i + 1],
+                    getattr(device, name).multiframe_clock,
+                    getattr(device, name)._set_sysref_ratios,
+                )
                 for i, name in enumerate(names)
                 if getattr(device, name)._takes_sysref
             ]
@@ -531,8 +536,13 @@ class SystemPLL:
                 found, sys_refs = self.__apply_ext_sysref_constraint(
                     name, requests[0][0], config, sys_refs
                 )
-                both = (getattr(device, name).multiframe_clock, requests[0][1])
-                same = all(map(_is_known, both)) and both[0] == both[1]
+                link = getattr(device, name)
+                both = (link.multiframe_clock, requests[0][1])
+                same = (
+                    all(map(_is_known, both))
+                    and both[0] == both[1]
+                    and link._set_sysref_ratios == requests[0][2]
+                )
                 if found and clks[i + 1] is not requests[0][0] and not same:
                     self._hold_rates_together(
                         config[f"{name}_sysref"], clks[i + 1], f"{name}_sysref"

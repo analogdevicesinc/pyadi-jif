@@ -30,7 +30,7 @@ class _ad9371_profile_mixin:
 
     profile_device_clock = 122_880_000
     _sysref_max_hz = SYSREF_MAX_HZ
-    _lmfc_divisor_sysref_available = [*range(1, 65)]
+    _sysref_ratios = tuple(range(1, 65))
 
     def _prepare_profile(
         self, data: dict[str, Any], *, direction: str, jesd: dict | None
@@ -95,7 +95,7 @@ class _ad9371_profile_mixin:
         self.config = {}
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                self._lmfc_divisors(),
                 name=self._variable_name("lmfc_divisor_sysref"),
             )
         self.config["ref_clk"] = self._add_intermediate(
@@ -103,7 +103,8 @@ class _ad9371_profile_mixin:
         )
         if self._takes_sysref:
             self.config["sysref"] = self._add_intermediate(
-                self.multiframe_clock / self.config["lmfc_divisor_sysref"]
+                self.multiframe_clock
+                / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
             )
         return [self.config["ref_clk"], self.config.get("sysref")]
 
@@ -206,7 +207,6 @@ class ad9371(adrv9009):
     _nested = ["adc", "obs", "dac"]
     _one_sysref = True
     _sysref_max_hz = SYSREF_MAX_HZ
-    _lmfc_divisor_sysref_available = [*range(1, 65)]
 
     def __init__(
         self, model: Union[GEKKO, CpoModel] = None, solver: str = None
@@ -310,7 +310,8 @@ class ad9371(adrv9009):
                 possible_sysrefs.append(candidate)
         if not possible_sysrefs:
             raise ValueError(
-                "No common AD9371 SYSREF satisfies all active LMFCs"
+                "No common AD9371 SYSREF satisfies all active LMFCs and the"
+                " sysref_ratios that are set"
             )
         return possible_sysrefs
 
@@ -339,10 +340,19 @@ class ad9371(adrv9009):
         if names:
             links = [getattr(self, name) for name in names]
             slowest = min(links, key=lambda link: link.multiframe_clock)
+            ratios = [
+                ratio
+                for ratio in slowest._offered_sysref_ratios()
+                if all(
+                    link._takes_sysref_ratio(
+                        ratio * link.multiframe_clock / slowest.multiframe_clock
+                    )
+                    for link in links
+                )
+            ]
             shared_sysref = self._convert_input(
                 self._common_sysrefs(
-                    [link.multiframe_clock for link in links],
-                    slowest._lmfc_divisors(self._lmfc_divisor_sysref_available),
+                    [link.multiframe_clock for link in links], ratios
                 ),
                 name=self._variable_name("shared_sysref"),
             )

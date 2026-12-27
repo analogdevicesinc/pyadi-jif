@@ -151,7 +151,8 @@ SYSREF = VCXO × (2 with the doubler) / R1 / (2 × K),  K = 1 to 65535
 
 There is one K, so every output that carries this SYSREF has the same rate. A
 system uses the generator, as the Linux driver does. SYSREF has to divide the
-multiframe clock of every link, by any whole number up to 1024. The solver takes
+multiframe clock of every link, by any whole number up to 1024 or by one of the
+[`sysref_ratios`](#converters-sysref-ratios) you set. The solver takes
 the highest such rate, which is the greatest common divisor of the multiframe
 clocks and VCXO / R1 / 2. It is a whole number of hertz whenever one of the
 possible rates is. A 100 MHz VCXO and a multiframe clock of 31.25 MHz give

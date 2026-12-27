@@ -307,12 +307,13 @@ class ad9144(ad9144_draw, ad9144_bf):
 
         if self._takes_sysref:
             self.config["lmfc_divisor_sysref"] = self._convert_input(
-                self._lmfc_divisors([*range(1, 20 + 1)]),
+                self._lmfc_divisors(),
                 name=self._variable_name("lmfc_divisor_sysref"),
             )
 
             self.config["sysref"] = self._add_intermediate(
-                self.multiframe_clock / (self.config["lmfc_divisor_sysref"])
+                self.multiframe_clock
+                / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
             )
 
         if self.clocking_option == "direct":

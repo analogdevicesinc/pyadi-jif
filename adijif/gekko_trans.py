@@ -417,33 +417,8 @@ class gekko_translation:
                 name=name,
             )
 
-        else:
-            # SOS practical in small cases
-            if len(val) < 6:
-                print("SOS pract")
-                # Need to still handle name
-                return self.model.sos1(val)
-            # Since stride is not zero the best is to use a scale
-            # factor and intermediate for best solving performance
-
-            # Need to fit-> (Array+B)*C+D == org_arrar
-            # 1,3,5 -> ([1,2,3]-1) * 2 + 1
-            # 3,6,9 -> [1,2,3]*3
-            # 2,4,6 -> [1,2,3]*2
-
-            raise Exception("NOT COMPLETE")
-
-            # val = np.array(val)
-            # vlen = len(val)
-            # Array = np.array(range(1, vlen + 1))
-            # for B in range(0, vlen):
-            #     for C in range(1, vlen):
-            #         for D in range(0, vlen):
-            #             if val == (Array + B) * C + D:
-            #                 break
-            # array = self.model.Var(
-            #     integer=True, lb=1, ub=4, value=1, name=name + "_Var"
-            # )
+        # Need to still handle name
+        return self.model.sos1(val)
 
     # def _convert_back(self, value):
     #     return value

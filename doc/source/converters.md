@@ -170,6 +170,41 @@ print([name for name in config["clock"]["output_clocks"] if "sysref" in name])
 
 You can change the setting after a solve. The next `sys.solve()` builds the model again and keeps your clock constraints. A constraint on a SYSREF clock that is gone raises a `KeyError`: call `sys.clear_clock_constraints()` and add the others again.
 
+(converters-sysref-ratios)=
+## Which SYSREF rates a link offers
+
+A link takes a SYSREF at its LMFC or LEMC over any whole number. The model of a part offers the solver some of them, and no objective prefers one. Set **sysref_ratios** to a list of ratios of your own, or to one number:
+
+```{exec_code}
+:caption_output: SYSREF at an eighth of the LMFC
+import adijif
+
+sys = adijif.system("ad9680", "hmc7044", "xilinx", 125e6)
+sys.fpga.setup_by_dev_kit_name("zcu102")
+sys.converter.sample_clock = 1e9
+print(sys.converter.sysref_ratios)
+sys.converter.sysref_ratios = 8
+config = sys.solve()
+lmfc = config["jesd_AD9680"]["multiframe_clock"]
+print(lmfc, config["clock"]["output_clocks"]["AD9680_sysref"]["rate"])
+```
+
+| Part | Default ratios |
+| --- | --- |
+| AD9680 | The squares of 1 to 10 |
+| AD9084 and AD9088 | The squares of 1 to 20 |
+| `adrv9009_rx`, `adrv9009_tx`, `adrv9371_rx`, `adrv9371_tx` | The squares of 1 to 19 |
+| `adrv9009` | 1 to 19 |
+| `adrv9371` | 1 to 19, 32, 64, 128, and 256 |
+| AD9371 | 1 to 64 |
+| AD9081, AD9082, and AD9209 | Powers of two up to 1024 |
+| All others | 1 to 20 |
+
+- The SYSREF generator of an [AD9528](#clock-chip-ad9528-sysref) and a `fixed_clock` get every whole number up to 1024 instead of the defaults. A list that you set holds for them as well.
+- A part with several links has one setting per link, such as `sys.converter.adc.sysref_ratios`. The links of an AD9371 share one SYSREF, and so do links on one SYSREF PLL. Its rate then has to suit the lists of all of them.
+- `None` brings the default back. After a change, the next `sys.solve()` builds the model again and keeps your clock constraints.
+- The ADRV9042 has [`sysref_dividers`](devs/adrv9042.md) instead.
+
 (converters-instances)=
 ## Several identical chips on one FPGA link
 
