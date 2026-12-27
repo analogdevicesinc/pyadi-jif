@@ -54,6 +54,30 @@ def _exceeds(rate: Union[int, float], limit: Union[int, float]) -> bool:
     )
 
 
+def _snapped(rate: Any, low: float, high: float) -> Any:  # noqa: ANN401
+    """Move a rate that float arithmetic took past a limit back to it.
+
+    The solver compares a rate with a limit almost exactly, so that a clock
+    of 4000000000.0000005 Hz has no solution where 4 GHz has one.
+
+    Args:
+        rate (Any): Rate, a number or an expression of the solver.
+        low (float): Lowest rate allowed.
+        high (float): Highest rate allowed.
+
+    Returns:
+        Any: The limit for a rate that is past it by no more than
+        :data:`RATE_TOLERANCE`, and the rate itself otherwise.
+    """
+    if not _is_known(rate):
+        return rate
+    if rate > high and not _exceeds(rate, high):
+        return high
+    if rate < low and not _exceeds(low, rate):
+        return low
+    return rate
+
+
 class gekko_translation:
     """Collection of utility functions to translate to and from solver types."""
 

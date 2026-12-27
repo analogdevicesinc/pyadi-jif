@@ -20,9 +20,10 @@ A script written for an earlier version can get other results for the parts on t
 ## AD9081 and AD9082
 
 - **Dividers**: `l`, `d`, `m_vco`, `n_vco`, and `r` are [settings](#converters-clock-dividers) that the solver keeps to. A value that a script set before had no effect and now has one. A divider that isn't set reads as a list of all its values.
-- **VCO**: it starts at 5.8 GHz instead of 6 GHz, for every part of the family.
+- **VCO**: it starts at 5.8 GHz instead of 6 GHz, for every part of the family. A combined or transmit part with a DAC clock of 5.8 to 6 GHz can now come out with a `d` of 1 instead of 2, and half the `n_vco`. The rates are the same. This is so for the examples `ad9081_rxtx_hmc7044.py`, `ad9081_rxtx_adf4030.py`, `ad9081_zcu102_xgt_wizard.py`, `ad9082_rxtx_hmc7044.py`, and `ad9081_rxtx_hmc7044_vck190.py`. Set `d` to 2 to keep the old one.
 - **Receivers with the on-chip PLL**: the output of the PLL is held to the 2.9 to 12 GHz that the part needs. `ad9081_rx` and `ad9082_rx` can come out with other dividers and another device clock, also if a script sets none of them. An ADC clock of 2 GHz, for example, now has an `l` of 2 or more.
-- **ADC clock**: with the on-chip PLL, a receiver whose ADC clock is faster than the part allows raises a `ValueError` that says so. It was `No solution found`.
+- **ADC clock**: an ADC clock faster than the part allows, 4 GHz or 6 GHz on an AD9082, raises a `ValueError` that says so, also in a combined part and with `clocking_option = "direct"`. Those two gave a solution before. A receiver with the on-chip PLL gave `No solution found`.
+- **Settings without an effect**: a clock divider set on the `adc` or `dac` of a combined part raises a `ValueError`. So does `bit_clock_min` on any part with several links.
 - **AD9082**: `ad9082_rx` takes sample rates up to 6 GSPS instead of 4 GSPS, so a search for the highest rate can return more.
 - **Solution**: a part that only receives or only transmits has a `datapath_<name>` section, and the converter section of a receiver has `l`.
 

@@ -65,19 +65,20 @@ def test_the_adc_clock_is_the_dac_clock_over_1_to_4(adc, ratio, solver):
 
 @pytest.mark.parametrize("solver", ["CPLEX", "gekko"])
 @pytest.mark.parametrize(
-    ("dac", "adc", "ghz"),
+    ("dac", "adc", "ghz", "part"),
     [
-        ((2, 4), (2, 4), "2"),
+        ((2, 4), (2, 4), "2", "ad9081"),
         # The driver runs the PLL at 3 GHz, though it is a DAC clock
-        ((6, 2), (3, 4), "3"),
-        ((12, 6), (6, 3), "18"),
+        ((6, 2), (3, 4), "3", "ad9081"),
+        # An ADC clock of 4.5 GHz, which is too fast for an AD9081
+        ((12, 6), (6, 3), "18", "ad9082"),
     ],
     ids=["below", "pll", "above"],
 )
 def test_the_device_clock_has_the_limits_of_a_bypassed_pll(
-    dac, adc, ghz, solver
+    dac, adc, ghz, part, solver
 ):
-    part = mxfe(solver, dac=dac, adc=adc)
+    part = mxfe(solver, dac=dac, adc=adc, part=part)
     text = f"of {ghz} GHz.*above 3 GHz and up to 12 GHz"
     with pytest.raises(ValueError, match=text):
         part.get_required_clocks()

@@ -174,6 +174,30 @@ def test_a_lowest_lane_rate_is_a_rate_up_to_the_highest(value):
     assert link.bit_clock_min == 6e9
 
 
+@pytest.mark.parametrize(
+    "part, links",
+    [
+        ("ad9081", ["adc (AD9081_RX)", "dac (AD9081_TX)"]),
+        ("ad9084", ["adc (AD9084_RX)", "dac (AD9084_TX)"]),
+        ("ad9371", ["adc (", "obs (", "dac ("]),
+        ("adrv9009", ["adc (", "dac ("]),
+        ("adrv9042", ["framer0 (", "deframer0 ("]),
+    ],
+)
+def test_a_part_with_several_links_has_no_lowest_lane_rate(part, links):
+    # It was taken and no link followed it
+    device = getattr(adijif, part)()
+    before = [
+        getattr(device, link).bit_clock_min for link in device.nested_links
+    ]
+    with pytest.raises(ValueError, match="several links") as error:
+        device.bit_clock_min = 1.23e9
+    assert all(link in str(error.value) for link in links)
+    assert before == [
+        getattr(device, link).bit_clock_min for link in device.nested_links
+    ]
+
+
 def test_a_lowest_lane_rate_set_after_a_solve_is_checked():
     skip_solver("CPLEX")
     system = adijif.system("ad9081_rx", "hmc7044", "xilinx", 100e6)

@@ -117,9 +117,19 @@ class jesd(metaclass=ABCMeta):
             value (int, float): bit clock in bits per second
 
         Raises:
-            ValueError: No JESD class is chosen yet, or the value is not a
-                rate above zero and up to the maximum.
+            ValueError: No JESD class is chosen yet, the value is not a
+                rate above zero and up to the maximum, or the part has
+                several links with a limit each.
         """
+        links = getattr(self, "_nested", None)
+        if links:
+            named = ", ".join(
+                f"{link} ({getattr(self, link).name})" for link in links
+            )
+            raise ValueError(
+                f"{self.name} is a part with several links, and each has a"
+                f" bit_clock_min of its own. Set it on one of them: {named}"
+            )
         if isinstance(self.jesd_class, list):
             raise ValueError("Set one jesd_class before its bit_clock_min")
         if (

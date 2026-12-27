@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Tuple, Union
 
 import numpy as np
 
+from ..gekko_trans import _exceeds, _is_known, _snapped
 from ..solvers import GEKKO, CpoExpr, CpoModel, CpoSolveResult  # type: ignore
 from .ad9081_dp import ad9081_dp_rx, ad9081_dp_tx
 from .ad9081_draw import ad9081_rx_draw, ad9081_tx_draw
@@ -37,6 +38,12 @@ def _divider(name: str, text: str) -> property:
         return [*value] if isinstance(value, list) else value
 
     def put(self: Any, value: Union[int, List[int], None]) -> None:  # noqa: ANN401
+        if self._side_of:
+            raise ValueError(
+                f"{name} of the {self.name} has no effect on a combined part: "
+                f"its ADCs and DACs have one clock tree. Set {name} on the "
+                f"{self._side_of} itself, as in sys.converter.{name}"
+            )
         if value is not None:
             self._check_in_range(
                 value, getattr(self, f"{name}_available"), name
@@ -90,6 +97,9 @@ class ad9081_core(converter, metaclass=ABCMeta):
     model: Union[GEKKO, CpoModel, CpoExpr, None] = None
 
     name = "AD9081"
+    _side_of: Union[str, None] = None
+    """Class of the combined part this one is the adc or the dac of."""
+
     _states_datapath = True
 
     # HD follows from the other parameters in the mode tables, and the driver
@@ -152,6 +162,9 @@ class ad9081_core(converter, metaclass=ABCMeta):
     # Clocking constraints
     clocking_option_available = ["integrated_pll", "direct"]
     _clocking_option = "integrated_pll"
+    # UG-1578, Rev. A, table 5, and "Physical Layer Updates" for the lowest
+    # rate of JESD204B. The data sheets have 1.0 Gbps there (AD9081 Rev. 0
+    # table 11, AD9082 Rev. C). 1.5 Gbps is a rate both of them allow
     bit_clock_min_available = {"jesd204b": 1.5e9, "jesd204c": 6e9}
     bit_clock_max_available = {"jesd204b": 15.5e9, "jesd204c": 24.75e9}
 
@@ -247,6 +260,15 @@ class ad9081_core(converter, metaclass=ABCMeta):
         """
         raise NotImplementedError
 
+    def _receiver(self) -> Union["ad9081_rx", None]:
+        """Get the side that has the ADCs.
+
+        Returns:
+            Union[ad9081_rx, None]: The part itself, its adc, or None for a
+            transmitter.
+        """
+        return getattr(self, "adc", None)
+
     @abstractmethod
     def _dac_clock_of(self, section: Dict) -> Union[int, float]:
         """Work out the DAC clock a solution stands for.
@@ -287,7 +309,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
         """
         raise NotImplementedError
 
-    def _check_direct_clock(self, clk: Any) -> None:  # noqa: ANN401
+    def _check_direct_clock(self, clk: Any) -> Any:  # noqa: ANN401
         """Hold the device clock to the rates that bypass the PLL.
 
         The Linux driver reads the choice from the rate, in whole hertz: it
@@ -298,19 +320,23 @@ class ad9081_core(converter, metaclass=ABCMeta):
         Args:
             clk (Any): Rate in hertz, or a solver expression of it.
 
+        Returns:
+            Any: The rate, without what float arithmetic adds to the highest.
+
         Raises:
             ValueError: The rate is beyond the limits.
         """
         low, high = self.device_clock_min, self.device_clock_max
-        if not isinstance(clk, (int, float)):
+        if not _is_known(clk):
             self._add_equation([clk >= low, clk <= high])
-        elif not low <= clk <= high:
+        elif clk < low or _exceeds(clk, high):
             raise ValueError(
                 f"The {self.name} cannot run directly on a clock of "
                 f"{clk / 1e9:g} GHz: the on-chip PLL is bypassed for a "
                 f"device clock above {low / 1e9:g} GHz and up to "
                 f"{high / 1e9:g} GHz"
             )
+        return _snapped(clk, low, high) if _is_known(clk) else clk
 
     def _choices(self, name: str) -> List[int]:
         """Get the values a divider can have, as a list the solver can sort.
@@ -458,8 +484,7 @@ class ad9081_core(converter, metaclass=ABCMeta):
 
         # Device Clocking
         if self.clocking_option == "direct":
-            clk = self._direct_clock()
-            self._check_direct_clock(clk)
+            clk = self._check_direct_clock(self._direct_clock())
         else:
             clk = self._pll_config()  # type: ignore
 
@@ -576,7 +601,15 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         config["l"] = self._get_val(self.config["l"])
         return config
 
-    def _check_adc_clock(self, clk: Any) -> None:  # noqa: ANN401
+    def _receiver(self) -> "ad9081_rx":
+        """Get the side that has the ADCs.
+
+        Returns:
+            ad9081_rx: The part itself.
+        """
+        return self
+
+    def _check_adc_clock(self, clk: Any) -> Any:  # noqa: ANN401
         """Hold the ADC clock to its highest rate.
 
         The lowest one, ``converter_clock_min``, is not checked, as it never
@@ -585,18 +618,22 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         Args:
             clk (Any): Rate in hertz, or a solver expression of it.
 
+        Returns:
+            Any: The rate, without what float arithmetic adds to the highest.
+
         Raises:
             ValueError: The rate is beyond the limit.
         """
         high = self.converter_clock_max
-        if not isinstance(clk, (int, float)):
+        if not _is_known(clk):
             self._add_equation([clk <= high])
-        elif clk > high:
+        elif _exceeds(clk, high):
             raise ValueError(
                 f"The ADC clock of the {self.name} ends at {high / 1e9:g}"
                 f" GHz. The sample clock and the decimation ask for"
                 f" {clk / 1e9:g} GHz"
             )
+        return _snapped(clk, 0, high)
 
     def _converter_clock_config(self) -> None:
         """RX specific configuration of internal PLL config.
@@ -604,8 +641,7 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
         This method will update the config struct to include
         the RX clocking constraints
         """
-        adc_clk = self.decimation * self.sample_clock
-        self._check_adc_clock(adc_clk)
+        adc_clk = self._check_adc_clock(self.decimation * self.sample_clock)
         self.config["l"] = self._convert_input(
             self._choices("l"), self._variable_name("l")
         )
@@ -622,9 +658,9 @@ class ad9081_rx(ad9081_rx_draw, adc, ad9081_core):
             4 to choose. Of an ADC clock that is known only the dividers
             with a device clock within the limits are left.
         """
-        adc_clk = self.decimation * self.sample_clock
+        adc_clk = self._check_adc_clock(self.decimation * self.sample_clock)
         allowed = dividers = self._choices("l")
-        if isinstance(adc_clk, (int, float)):
+        if _is_known(adc_clk):
             dividers = [
                 divider
                 for divider in dividers
@@ -773,7 +809,9 @@ class ad9081_tx(ad9081_tx_draw, dac, ad9081_core):
         This method will update the config struct to include
         the TX clocking constraints
         """
-        dac_clk = self.interpolation * self.sample_clock
+        dac_clk = _snapped(
+            self.interpolation * self.sample_clock, *self._dac_clock_limits()
+        )
         self.config["dac_clk"] = self._convert_input(dac_clk)
         self.config["converter_clk"] = self._add_intermediate(
             self.config["dac_clk"]
@@ -814,6 +852,7 @@ class ad9081(ad9081_core):
             self.solver = solver
         self.adc = ad9081_rx(model, solver=self.solver)
         self.dac = ad9081_tx(model, solver=self.solver)
+        self.adc._side_of = self.dac._side_of = "AD9081"
         self.model = model
 
     def validate_config(self) -> None:
@@ -870,9 +909,13 @@ class ad9081(ad9081_core):
 
         Raises:
             Exception: The DAC clock is not 1 to 4 times the ADC clock.
+            ValueError: The ADC clock is faster than the part allows.
         """
         adc_clk = self.adc.decimation * self.adc.sample_clock
-        dac_clk = self.dac.interpolation * self.dac.sample_clock
+        dac_clk = _snapped(
+            self.dac.interpolation * self.dac.sample_clock,
+            *self._dac_clock_limits(),
+        )
         l = dac_clk / adc_clk
         if np.abs(l - round(l)) > 1e-6:
             raise Exception(
@@ -885,7 +928,7 @@ class ad9081(ad9081_core):
                 f"ADC clock must be DAC clock/L where L={self._choices('l')}."
                 + f" Got {l} ({dac_clk}/{adc_clk})"
             )
-        return adc_clk, dac_clk
+        return self.adc._check_adc_clock(adc_clk), dac_clk
 
     def _direct_clock(self) -> float:
         """Get the device clock: the DAC clock itself.
@@ -981,8 +1024,7 @@ class ad9081(ad9081_core):
 
         # Device Clocking
         if self.clocking_option == "direct":
-            clk = self._direct_clock()
-            self._check_direct_clock(clk)
+            clk = self._check_direct_clock(self._direct_clock())
         else:
             clk = self._pll_config()
 
@@ -1038,6 +1080,7 @@ class ad9082(ad9081):
             self.solver = solver
         self.adc = ad9082_rx(model, solver=self.solver)
         self.dac = ad9082_tx(model, solver=self.solver)
+        self.adc._side_of = self.dac._side_of = "AD9082"
         self.model = model
 
     def _get_converters(self) -> List[Union[converter, converter]]:
@@ -1070,7 +1113,9 @@ class ad9209_rx(ad9081_rx):
     (drivers/iio/adc/ad9081.c:5741-5759 at 4b2e305bc496).
 
     Limits: AD9209 data sheet, Rev. 0, tables 5 to 7. They are those of the
-    AD9081.
+    AD9081, but for the lowest JESD204B lane rate. The model has the 1.5 Gbps
+    of the user guide of the family, UG-1578, and not the 1.0 Gbps of the data
+    sheet. Lower it for one link with ``bit_clock_min``.
     """
 
     name = "AD9209"

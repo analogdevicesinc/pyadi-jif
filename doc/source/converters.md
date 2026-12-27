@@ -119,9 +119,9 @@ config = sys.solve({"AD9081_RX_ref_clk": 375e6})
 print(config["converter_AD9081_RX"])
 ```
 
-On a combined part the dividers belong to the part, `sys.converter.r`, and not to its `adc` or `dac`. Its `l` follows from the two converter rates. With the PLL bypassed (`clocking_option = "direct"`), the device clock is the DAC clock and `l` is the only divider. The next solve after a change builds the model again and keeps your clock constraints.
+On a combined part the dividers belong to the part, `sys.converter.r`, and not to its `adc` or `dac`, which refuse them. Its `l` follows from the two converter rates. With the PLL bypassed (`clocking_option = "direct"`), the device clock is the DAC clock and `l` is the only divider. The next solve after a change builds the model again and keeps your clock constraints.
 
-The VCO runs at 5.8 to 12 GHz and the phase detector at 25 to 750 MHz. The ADC clock ends at 4 GHz, on an AD9082 at 6 GHz.
+The VCO runs at 5.8 to 12 GHz and the phase detector at 25 to 750 MHz. The ADC clock ends at 4 GHz, on an AD9082 at 6 GHz, with and without the PLL.
 
 (converters-lane-rate-minimum)=
 ## Lane rates below the data sheet
@@ -142,7 +142,7 @@ cnv.validate_config()
 print(cnv.bit_clock)
 ```
 
-The limit holds for this object and its JESD204 class. Other links keep that of the part.
+The limit holds for this object and its JESD204 class. Other links keep that of the part. A part with several links, such as an `ad9081` or an `adrv9009`, has none of its own: set it on the link, for example `sys.converter.adc.bit_clock_min`.
 
 (converters-sysref-source)=
 ## Where a link gets SYSREF from

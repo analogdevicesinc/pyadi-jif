@@ -1111,6 +1111,16 @@ def check_converter_clock_tree(
                     rule,
                 )
             )
+        receiver = conv._receiver()
+        if receiver is not None:
+            # The lowest rate is no limit of the model either
+            limits.append(
+                (
+                    "ADC clock",
+                    receiver.converter_clock,
+                    (0, receiver.converter_clock_max),
+                )
+            )
         for name, rate, (low, high) in limits:
             if not low - TOLERANCE_HZ <= rate <= high + TOLERANCE_HZ:
                 below = rate < low
