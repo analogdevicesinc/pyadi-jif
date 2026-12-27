@@ -161,6 +161,13 @@ def test_buildable_preset_shows_reference_and_solution() -> None:
     assert "mismatch" not in set(table["Verdict"])
 
 
+def test_the_note_of_a_board_is_shown() -> None:
+    skip_solver("CPLEX")
+    at = _open(boards.from_kuiper("zynqmp-zcu102-rev10-ad9154-fmc-ebz"))
+    assert "1.3 V" in _text(at)
+    assert "9.65 Gbps" in _text(at)
+
+
 def test_blocked_preset_shows_its_blockers(monkeypatch) -> None:
     preset = _blocked()
     if preset is None:

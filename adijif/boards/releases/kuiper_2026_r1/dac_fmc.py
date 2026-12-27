@@ -96,7 +96,11 @@ _ZCU102_HDL = (
 
 
 def _ad9516_reference(
-    part: str, mode: tuple[int, int, int], converters: int, lanes: int
+    part: str,
+    mode: tuple[int, int, int],
+    converters: int,
+    lanes: int,
+    evidence: tuple[str, ...] = (),
 ) -> Reference:
     """Reference of a zcu102 board with an AD9516-1.
 
@@ -110,6 +114,7 @@ def _ad9516_reference(
             table of the driver and in that of the HDL project.
         converters: M of the mode.
         lanes: L of the mode.
+        evidence: What else holds for this board.
 
     Returns:
         Reference: Expected values with sources.
@@ -277,6 +282,7 @@ def _ad9516_reference(
             " its second stage bypassed",
             f"{_AD9144}:394-404,433-435,1445 the driver takes 31.25 MHz as"
             " SYSREF because it is the LMFC, and leaves it",
+            *evidence,
             *_ZCU102_HDL,
         ),
     )
@@ -285,7 +291,19 @@ def _ad9516_reference(
 # Mode 4: M 2, L 4
 _AD9144_ZCU102 = _ad9516_reference("ad9144", (4, 93, 57), 2, 4)
 # Mode 0: M 4, L 8
-_AD9154_ZCU102 = _ad9516_reference("ad9154", (0, 89, 65), 4, 8)
+_AD9154_ZCU102 = _ad9516_reference(
+    "ad9154",
+    (0, 89, 65),
+    4,
+    8,
+    (
+        "10 Gbps per lane assume 1.3 V +/- 2% for the supplies of the DAC:"
+        " AD9154 data sheet, Rev. D, Table 4, has 10.96 Gbps for that and"
+        " 9.65 Gbps for 1.2 V +/- 2%. No file of the release states the"
+        f" supplies. The driver holds the part to 12.4 Gbps ({_AD9144}:893-895),"
+        " the limit of the AD9144",
+    ),
+)
 
 
 def _ad9172_reference(

@@ -183,7 +183,7 @@ agree with it.
 | `preset`    | Names, parts, and the solver inputs (`design`), with the link and PLL names that override keys use. |
 | `status`    | `"ready"`, `"partial"`, or `"blocked"`.                                              |
 | `blockers`  | Why a blocked preset cannot be solved. Empty otherwise.                              |
-| `reference` | What the release ships. Each value has a `source` (`dt`, `hdl`, `runtime`, `profile`, or `derived`) and a `cite` with file and line. `null` until a reference is entered. |
+| `reference` | What the release ships. Each value has a `source` (`dt`, `hdl`, `runtime`, `profile`, `part`, or `derived`) and a `cite` with file and line. `null` until a reference is entered. |
 
 ---
 
@@ -234,6 +234,7 @@ both links of `daq2` at half the rate:
 |-------------|----------------------------------------------------------------------------------|
 | `status`    | `"solved"`. The status of the preset is `preset.status`.                         |
 | `preset`    | Names, status, and release entry of the preset.                                  |
+| `notes`     | What to know about the board, such as an assumption about its supplies. Often empty. |
 | `pin`, `pins` | The pin level, and one line per setting or rate it fixed.                      |
 | `overrides` | The overrides that were applied.                                                 |
 | `solution`  | The solved configuration, as `solve_system` returns it.                          |

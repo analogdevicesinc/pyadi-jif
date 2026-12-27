@@ -325,6 +325,22 @@ def test_solve_board_reproduces_the_reference(carrier):
     json.dumps(result)
 
 
+def test_an_assumption_about_a_board_comes_with_the_solution():
+    # The AD9154 ends at 10.96 Gbps with 1.3 V, and at 9.65 Gbps with 1.2 V
+    common.skip_solver("CPLEX")
+    board = "zynqmp-zcu102-rev10-ad9154-fmc-ebz"
+    result = agent_api.solve_board(board)
+    assert result["solution"]["jesd_AD9154"]["bit_clock"] == 10e9
+    described = agent_api.get_board(board)
+    assert result["notes"] == described["preset"]["notes"]
+    evidence = " ".join(described["reference"]["evidence"])
+    for text in (result["notes"], evidence):
+        for part in ("1.3 V", "10.96 Gbps", "1.2 V", "9.65 Gbps", "assume"):
+            assert part in text
+    # A board without a note has an empty one
+    assert agent_api.solve_board("daq2", "zcu102")["notes"] == ""
+
+
 def test_solve_board_topology_takes_overrides():
     common.skip_solver("CPLEX")
     overrides = {"rx.sample_rate": 500e6, "tx.sample_rate": 500e6}

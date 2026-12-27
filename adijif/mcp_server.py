@@ -198,8 +198,8 @@ def create_mcp_server() -> FastMCP:
                 and no PLL that makes a converter clock can be exported.
 
         Returns:
-            ``status``, ``preset``, ``pin``, ``pins``, ``overrides``,
-            ``solution``, ``upstream`` and ``report`` on success,
+            ``status``, ``preset``, ``notes`` about the board, ``pin``,
+            ``pins``, ``overrides``, ``solution``, ``upstream`` and ``report`` on success,
             optionally a ``contract``; otherwise an ``error`` string, with
             ``blockers``, ``pins`` or ``report`` where they explain it.
         """

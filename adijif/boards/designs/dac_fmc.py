@@ -197,6 +197,13 @@ register(
                 ),
             ),
         },
+        # Data sheet of the AD9154, Rev. D, Tables 3 and 4
+        notes=(
+            "the lanes run at 10 Gbps, which assumes that the DAC has"
+            " supplies of 1.3 V: its data sheet has up to 10.96 Gbps for"
+            " them, and up to 9.65 Gbps for 1.2 V. The release doesn't state"
+            " the supplies, and the model doesn't check them"
+        ),
     )
 )
 

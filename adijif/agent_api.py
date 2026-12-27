@@ -789,8 +789,8 @@ def solve_board(
             clock chip and the converter can be exported.
 
     Returns:
-        Dictionary with ``status`` (``solved``), ``preset``, ``pin``,
-        ``pins``, ``overrides``, ``solution``, ``upstream``, ``report``
+        Dictionary with ``status`` (``solved``), ``preset``, ``notes`` (what
+        to know about the board, often empty), ``pin``, ``pins``, ``overrides``, ``solution``, ``upstream``, ``report``
         (``None`` without a reference) and optionally ``contract``, or an
         ``error`` entry.
     """
@@ -820,6 +820,7 @@ def solve_board(
         result: AgentResult = {
             "status": "solved",
             "preset": _identity_json(preset),
+            "notes": preset.board.notes,
             "pin": pin,
             "pins": list(solved.system.board.pins),
             "overrides": overrides,

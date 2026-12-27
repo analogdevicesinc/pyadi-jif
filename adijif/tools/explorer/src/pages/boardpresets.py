@@ -183,6 +183,8 @@ class BoardPresets(Page):
             facts.append(f"Converters: {parts}")
         if spec.clock is not None:
             facts.append(f"Clock: `{spec.clock.part}`")
+        if spec.notes:
+            facts.append(f"Note: {escape_markdown(spec.notes)}")
         st.markdown("\n".join(f"- {fact}" for fact in facts))
 
     def _solve(self, preset: Any) -> None:
