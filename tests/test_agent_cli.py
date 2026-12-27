@@ -25,6 +25,9 @@ def test_tools_describes_mcp_equivalent_operations():
         "get_component_info",
         "solve_system",
         "export_xgt_wizard",
+        "list_boards",
+        "get_board",
+        "solve_board",
     ]
     assert tools[0]["input_schema"] == {
         "additionalProperties": False,
