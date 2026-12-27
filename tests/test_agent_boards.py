@@ -405,6 +405,23 @@ def test_solve_board_reports_a_reference_mismatch(use_preset):
     json.dumps(result)
 
 
+def test_solve_board_returns_the_upstream_chips(use_preset):
+    """bench_mxfe has a clock chip that is solved on its own."""
+    common.skip_solver("CPLEX")
+    preset = synthetic.bench_mxfe()
+    use_preset(preset)
+
+    result = agent_api.solve_board("bench_mxfe")
+
+    assert "error" not in result, result
+    solved = boards.solve_upstream(preset)
+    assert list(result["upstream"]) == ["ext"]
+    clocks = result["upstream"]["ext"]["output_clocks"]
+    assert clocks["som_ref"]["rate"] == 122.88e6
+    assert clocks["aux"]["rate"] == 30.72e6
+    assert set(clocks) == set(solved["ext"]["output_clocks"])
+
+
 def test_solve_board_without_a_reference_has_no_report(use_preset):
     common.skip_solver("CPLEX")
     use_preset(_single_link_preset(entry=False))

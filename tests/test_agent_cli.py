@@ -295,6 +295,54 @@ def test_board_solve_prints_the_solution_and_the_report():
     assert payload["report"]["ok"] is True
 
 
+def _record(monkeypatch, operation):
+    """Replace an operation and return the list its arguments go to."""
+    calls = []
+
+    def run(**arguments):
+        calls.append(arguments)
+        return {}
+
+    monkeypatch.setitem(agent_api.AGENT_OPERATIONS, operation, run)
+    return calls
+
+
+def test_boards_passes_every_filter_on(monkeypatch):
+    calls = _record(monkeypatch, "list_boards")
+
+    options = ["--carrier", "a", "--converter", "b", "--status", "c"]
+    CliRunner().invoke(main, ["boards", *options])
+
+    assert calls == [{"carrier": "a", "converter": "b", "status": "c"}]
+
+
+@pytest.mark.parametrize(
+    "command, operation",
+    [("board", "get_board"), ("board-solve", "solve_board")],
+)
+def test_board_commands_pass_every_name_on(monkeypatch, command, operation):
+    calls = _record(monkeypatch, operation)
+
+    CliRunner().invoke(main, [command, "a", "b", "c"])
+
+    (call,) = calls
+    assert (call["board"], call["carrier"], call["variant"]) == ("a", "b", "c")
+
+
+def test_boards_filters_by_converter():
+    result = CliRunner().invoke(main, ["boards", "--converter", "ad9680"])
+
+    names = [board["name"] for board in _json(result)["boards"]]
+    assert names == boards.list_boards(converter="ad9680")
+    assert names != boards.list_boards()
+
+
+def test_board_describes_a_variant_that_is_not_the_default():
+    result = CliRunner().invoke(main, ["board", "daq2", "zcu102", "m4_l4"])
+
+    assert _json(result)["preset"]["name"] == "daq2/zcu102/m4_l4"
+
+
 def test_board_solve_passes_its_options_on(monkeypatch):
     calls = []
 

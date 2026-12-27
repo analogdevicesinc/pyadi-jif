@@ -1,4 +1,5 @@
 # flake8: noqa
+import inspect
 import json
 
 import pytest
@@ -11,6 +12,7 @@ import pytest_asyncio
 from fastmcp import Client
 from inline_snapshot import snapshot
 
+from adijif import agent_api, mcp_server
 from adijif.mcp_server import create_mcp_server
 
 from . import common
@@ -483,3 +485,61 @@ async def test_solve_board_passes_every_argument_on(mcp_client: Client):
         "solve_board", {**arguments, "export_format": "adi.jif-dt"}
     )
     assert "cannot be exported" in refused.data["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool, names",
+    [
+        ("list_boards", ["carrier", "converter", "status"]),
+        ("get_board", ["board", "carrier", "variant"]),
+        (
+            "solve_board",
+            [
+                "board",
+                "carrier",
+                "variant",
+                "pin",
+                "overrides_json",
+                "export_format",
+            ],
+        ),
+    ],
+)
+async def test_board_tools_forward_each_argument(
+    mcp_client: Client, monkeypatch, tool, names
+):
+    """
+    Tests that no argument of a board tool is dropped or swapped.
+    """
+    operation = getattr(agent_api, tool)
+    calls = []
+
+    def record(*args, **kwargs):
+        bound = inspect.signature(operation).bind(*args, **kwargs)
+        calls.append(dict(bound.arguments))
+        return {}
+
+    monkeypatch.setattr(mcp_server, f"_{tool}", record)
+    arguments = {name: f"value of {name}" for name in names}
+    await mcp_client.call_tool(tool, arguments)
+
+    assert calls == [arguments]
+
+
+@pytest.mark.asyncio
+async def test_board_tools_tell_variants_and_carriers_apart(
+    mcp_client: Client,
+):
+    """
+    Tests 'get_board' with a variant and 'list_boards' with a carrier.
+    """
+    result = await mcp_client.call_tool(
+        "get_board",
+        {"board": "daq2", "carrier": "zcu102", "variant": "m4_l4"},
+    )
+    assert result.data["preset"]["name"] == "daq2/zcu102/m4_l4"
+
+    result = await mcp_client.call_tool("list_boards", {"carrier": "zc706"})
+    listed = [p for b in result.data["boards"] for p in b["presets"]]
+    assert {preset["carrier"] for preset in listed} == {"zc706"}
