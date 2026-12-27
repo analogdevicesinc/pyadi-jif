@@ -176,6 +176,7 @@ class JifDtContract:
         Physical clock output channels and device-tree labels are intentionally
         absent. A pyadi-dt board profile binds these semantic requirements later.
         """
+        _check_board_topology(system)
         converter = system.converter
         if isinstance(converter, list) or getattr(converter, "_nested", None):
             raise ValueError(
@@ -231,8 +232,78 @@ class JifDtContract:
             producer=Producer(version=adijif.__version__),
             jesd_links=(link,),
             clock_requirements=clocks,
-            metadata={"solver": system.solver},
+            metadata={"solver": system.solver, **_board_metadata(system)},
         )
+
+
+def _check_board_topology(system: Any) -> None:
+    """Refuse a board preset that contract 1.0 cannot describe.
+
+    A system that was not built from a board preset is not looked at.
+
+    Args:
+        system: Solved system.
+
+    Raises:
+        ValueError: The preset has several converters, a converter that
+            holds several links, or a PLL that makes a converter clock.
+            The message names them.
+    """
+    context = getattr(system, "board", None)
+    if context is None:
+        return
+    preset = context.preset
+    slots = preset.converters
+    listing = ", ".join(f"{slot.slot} ({slot.part})" for slot in slots)
+    count = sum(slot.instances for slot in slots)
+    nested = getattr(system.converter, "_nested", None)
+    one = "the contract holds one non-nested converter"
+    if count > 1:
+        why = f"{one} and the board has {count}: {listing}"
+    elif nested:
+        why = f"{one} and {listing} holds several links: {', '.join(nested)}"
+    elif preset.plls:
+        plls = ", ".join(f"{node.name} ({node.part})" for node in preset.plls)
+        why = (
+            "the contract holds the outputs of the clock chip only and the"
+            f" board has a PLL that makes a clock of the converter: {plls}"
+        )
+    else:
+        return
+    raise ValueError(
+        f"{preset.name} cannot be exported with {CONTRACT_NAME}"
+        f" {CONTRACT_VERSION}: {why}"
+    )
+
+
+def _board_metadata(system: Any) -> dict[str, Any]:
+    """Name the board preset a system was built from.
+
+    The keys go in ``metadata``, the open mapping of the contract, so they
+    are an optional addition within version 1.0.
+
+    Args:
+        system: Solved system.
+
+    Returns:
+        Board, carrier, variant, HDL project, pin level, and the release
+        and boot directory (``None`` when the preset is not an entry of a
+        release). Empty for a system without a board preset.
+    """
+    context = getattr(system, "board", None)
+    if context is None:
+        return {}
+    preset = context.preset
+    entry = preset.entry
+    return {
+        "board": preset.board.name,
+        "carrier": preset.carrier,
+        "variant": preset.variant,
+        "release": entry.release if entry else None,
+        "boot_dir": entry.boot_dir if entry else None,
+        "hdl_project": preset.board.hdl_project,
+        "pin": context.pin,
+    }
 
 
 def _clock_requirement(

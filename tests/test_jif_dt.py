@@ -99,6 +99,14 @@ def test_export_rejects_fractional_hertz_and_unsupported_topology():
         JifDtContract.from_system_solution(system, solution)
 
 
+def test_metadata_without_a_board_names_the_solver_only():
+    system, solution = _fake_system_and_solution()
+
+    contract = JifDtContract.from_system_solution(system, solution)
+
+    assert contract.metadata == {"solver": "CPLEX"}
+
+
 def test_system_rejects_unknown_export_format_before_solving():
     fake = object.__new__(System)
     with pytest.raises(ValueError, match="unsupported export format"):
