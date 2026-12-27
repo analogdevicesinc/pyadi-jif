@@ -10,6 +10,7 @@ Each test takes the preset as its one argument, so it can be called on a
 preset that is not registered.
 """
 
+import re
 from fractions import Fraction
 
 import pytest
@@ -58,6 +59,14 @@ def test_a_reference_comes_with_a_design(preset):
     assert preset.design is not None
 
 
+# A file and a line, or, for a value an HDL parameter list or a profile
+# states by name, the file and the parameter
+FILE = r"[\w.+/-]+\.\w+"
+FILE_AND_LINE = re.compile(rf"{FILE}:[1-9]\d*")
+FILE_AND_KEY = re.compile(rf"{FILE}\b.*[\w.-]+=\S")
+BY_KEY = ("hdl", "profile")
+
+
 def test_sources_and_citations(preset):
     reference = preset.reference
     assert reference.evidence
@@ -65,6 +74,9 @@ def test_sources_and_citations(preset):
         assert value.source in SOURCES, path
         if value.asserted:
             assert value.cite, f"{path} is asserted and cites no file"
+            assert FILE_AND_LINE.search(value.cite) or (
+                value.source in BY_KEY and FILE_AND_KEY.search(value.cite)
+            ), f"{path}: {value.cite!r} is no file and line"
         for source in value.alt:
             assert source in SOURCES and source != value.source, path
 
@@ -197,6 +209,36 @@ def test_output_rate_times_divider_is_the_parent_rate(preset):
         )
         rate = Fraction(output.rate_hz.value)
         assert rate * output.divider.value == parent, output.label
+
+
+# Output channels per part, numbered from 0, at Linux 4b2e305bc496 in
+# drivers/iio/frequency
+CHANNELS = {
+    "ad9523_1": 14,  # ad9523.c:245
+    "ad9528": 14,  # ad9528.c:228
+    "adf4030": 10,  # adf4030.c:162
+    "hmc7044": 14,  # hmc7044.c:218
+}
+
+
+def test_channels_are_those_of_the_chip(preset):
+    # The model has no channel numbers, so this is all that holds them.
+    # Two channels of the right chip that are swapped are not found.
+    parts = {node.name: node.part.lower() for node in preset.plls}
+    parts.update((n.name, n.part.lower()) for n in preset.board.upstream)
+    if preset.board.clock is not None:
+        parts[""] = preset.board.clock.part.lower()
+    for output in preset.reference.outputs:
+        count = CHANNELS.get(parts.get(output.chip))
+        if count is None:
+            continue
+        if output.channel is None:
+            assert preset.status == "blocked", f"{output.label}: no channel"
+            continue
+        assert output.channel in range(count), (
+            f"{output.label}: channel {output.channel} of"
+            f" {parts[output.chip]}, which has 0 to {count - 1}"
+        )
 
 
 def test_outputs_name_a_chip_of_the_preset(preset):

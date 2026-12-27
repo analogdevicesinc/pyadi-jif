@@ -160,6 +160,21 @@ CASES = {
         lambda: _with({"outputs": _outputs(aux={"parent": "m1_out"})}),
         "parent 'm1_out' is no expected value of chip 'ext'",
     ),
+    "a channel the chip does not have": (
+        static.test_channels_are_those_of_the_chip,
+        lambda: _with({"outputs": _outputs(SYSREF={"channel": 14})}),
+        "SYSREF: channel 14 of hmc7044, which has 0 to 13",
+    ),
+    "a channel an upstream chip does not have": (
+        static.test_channels_are_those_of_the_chip,
+        lambda: _with({"outputs": _outputs(aux={"channel": 99})}),
+        "aux: channel 99",
+    ),
+    "an output of a clock chip without a channel": (
+        static.test_channels_are_those_of_the_chip,
+        lambda: _with({"outputs": _outputs(SYSREF={"channel": None})}),
+        "SYSREF: no channel",
+    ),
     "a chip the preset does not have": (
         static.test_outputs_name_a_chip_of_the_preset,
         lambda: _with({"outputs": _outputs(aux={"chip": "hmc"})}),
@@ -286,3 +301,35 @@ def test_a_broken_entry_is_refused(case):
     check, make, text = CASES[case]
     with pytest.raises((AssertionError, ValueError), match=text):
         check(make())
+
+
+@pytest.mark.parametrize(
+    "source, cite, good",
+    [
+        ("dt", "arch/arm/boot/dts/adi-daq2.dtsi:107", True),
+        ("dt", "adi-daq2.dtsi:42,59,151 (DAC_CLK)", True),
+        ("runtime", "drivers/iio/frequency/ad9523.c:798-871 (rate)", True),
+        ("hdl", "make_parameters.txt JESD_MODE=8B10B", True),
+        ("hdl", "projects/daq2/zcu102/system_project.tcl:51", True),
+        ("profile", "id00_uc06.json jesd_params.F=1", True),
+        ("dt", "x", False),
+        ("dt", "TODO", False),
+        ("dt", "adi-daq2.dtsi", False),
+        ("dt", "adi-daq2.dtsi:0", False),
+        ("dt", "adi-daq2.dtsi:<line>", False),
+        ("dt", "make_parameters.txt JESD_MODE=8B10B", False),
+        ("hdl", "make_parameters.txt", False),
+        ("runtime", "the driver computes it", False),
+    ],
+)
+def test_a_citation_is_a_file_and_a_line(source, cite, good):
+    clock = {
+        **synthetic.BENCH_MXFE_REFERENCE.clock,
+        "vco": Val(3e9, source, cite=cite),
+    }
+    preset = _with({"clock": clock})
+    if good:
+        static.test_sources_and_citations(preset)
+        return
+    with pytest.raises(AssertionError, match="clock.vco"):
+        static.test_sources_and_citations(preset)

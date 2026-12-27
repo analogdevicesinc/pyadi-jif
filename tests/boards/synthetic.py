@@ -1,7 +1,7 @@
 """Invented boards that exercise the shapes real boards come in.
 
 Not boards of a release: no value here is a claim about hardware, and a
-citation reads ``"synthetic"``. They exist so that the shared code and the
+citation names a file that does not exist. They exist so that the shared code and the
 shared tests meet a nested converter, a PLL node, a second clock chip and
 the other hard shapes before a family is entered.
 
@@ -28,7 +28,7 @@ from adijif.boards.types import (
     Variant,
 )
 
-CITE = "synthetic"
+CITE = "synthetic.dts:1"
 
 
 def val(value, source="dt"):
