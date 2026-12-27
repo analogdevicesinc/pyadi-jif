@@ -60,6 +60,8 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
     vco_max = 14e9
     refclk_max = 1e9
 
+    _states_datapath = True
+
     # K, N and HD are settings of the link and not of the mode. The table has
     # defaults for them, and a device profile states them.
     _jesd_params_to_skip_check = [
