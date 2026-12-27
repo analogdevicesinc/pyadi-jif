@@ -476,6 +476,27 @@ def test_a_channel_sysref_with_another_rate_is_found():
     assert "clock.sysref asks for this rate" in str(violation)
 
 
+@pytest.mark.parametrize("chip", ["ad9528", "hmc7044", "ad9523_1"])
+def test_a_channel_sysref_off_the_multiframe_clock_is_found(chip):
+    # One divider further than the solver said: the rate is that of the
+    # divider, and the LMFC of 31.25 MHz is no multiple of it
+    skip_solver("CPLEX")
+    system = adijif.system("ad9680", chip, "xilinx", 125e6, solver="CPLEX")
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.converter.sample_clock = 1e9
+    if chip == "ad9528":
+        system.clock.sysref_from = "channel_divider"
+    config = system.solve()
+    assert check_clock_chip_outputs(system, config) == []
+    output = config["clock"]["output_clocks"]["AD9680_sysref"]
+    divider = output["divider"]
+    output["rate"] *= divider / (divider + 1)
+    output["divider"] += 1
+    (violation,) = check_clock_chip_outputs(system, config)
+    assert violation.clock == "AD9680_sysref"
+    assert "SYSREF divides the multiframe clock of 31250000" in str(violation)
+
+
 def test_a_channel_divider_has_eight_bits():
     # ad9528.c:160, AD9528_CLK_DIST_DIV(x) is ((x) - 1) & 0xFF
     clk = adijif.ad9528(solver="CPLEX")

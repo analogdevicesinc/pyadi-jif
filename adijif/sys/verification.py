@@ -218,19 +218,37 @@ def _link_names(system: "systemc") -> List[str]:
     return names
 
 
+def _sysref_generator_source(clock: Any, cfg: Dict) -> float:
+    """Rate the K divider of the AD9528 SYSREF generator divides.
+
+    The input of the generator is the input of the PLL2 phase detector, or
+    the VCXO itself (``sysref_external``), which the doubler and R1 of PLL2
+    have no part in. A fixed divider by two follows.
+
+    Args:
+        clock: The AD9528.
+        cfg: Its solved configuration.
+
+    Returns:
+        float: Rate in hertz behind the divider by two.
+    """
+    source = cfg["vcxo"] / 2
+    if clock.sysref_external:
+        return source
+    return source * (2 if clock.use_vcxo_double else 1) / cfg["r1"]
+
+
 def _sysref_generator_violations(
-    system: "systemc", config: Dict, cfg: Dict
+    system: "systemc", cfg: Dict
 ) -> List[Violation]:
     """Check the outputs that carry SYSREF of the AD9528 generator.
 
-    There is one generator with one K divider: its rate is the VCXO behind
-    the doubler and R1 over ``2 * K``, every output has that rate, and it
-    divides the multiframe clock of the link the output belongs to.
+    There is one generator with one K divider, and every output has its
+    rate.
 
     Args:
         system: Solved system.
-        config: Configuration as returned by ``system.solve``.
-        cfg: Its clock chip section.
+        cfg: Clock chip section of the configuration.
 
     Returns:
         List[Violation]: One entry per output and rule that is not met. An
@@ -244,9 +262,7 @@ def _sysref_generator_violations(
     }
     if not made and "k" not in cfg:
         return []
-    source = cfg["vcxo"] * (2 if clock.use_vcxo_double else 1) / 2
-    if not clock.sysref_external:
-        source /= cfg["r1"]
+    source = _sysref_generator_source(clock, cfg)
     lowest, highest = min(clock.k_available), max(clock.k_available)
 
     def nearest(k: Any) -> int:
@@ -273,10 +289,30 @@ def _sysref_generator_violations(
             why += f", and the one K divider of the chip is {shared}"
             expected = source / nearest(shared)
         violations.append(Violation(name, expected, actual, why))
+    return violations
+
+
+def _multiframe_violations(
+    system: "systemc", config: Dict, outputs: Dict
+) -> List[Violation]:
+    """Check that each SYSREF divides the multiframe clock of its link.
+
+    That holds whatever chip makes it, and with which of its dividers.
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+        outputs: Output clocks of the clock chip.
+
+    Returns:
+        List[Violation]: One entry per link whose LMFC (LEMC) is no whole
+        multiple of the SYSREF the clock chip makes for it.
+    """
+    violations: List[Violation] = []
     for link in _link_names(system):
         name = f"{link}_sysref"
         lmfc = config.get(f"jesd_{link}", {}).get("multiframe_clock")
-        rate = made.get(name, {}).get("rate")
+        rate = outputs.get(name, {}).get("rate")
         if not _is_number(lmfc) or not _is_number(rate) or rate <= 0:
             continue
         fraction = lmfc / max(1, round(lmfc / rate))
@@ -301,8 +337,9 @@ def check_clock_chip_outputs(
     the rate that feeds the output dividers, which follows from the
     reference and the PLL dividers in the same configuration. An output
     with the SYSREF of a generator (AD9528) has no channel divider and is
-    held against the K divider of the generator and the link it serves. A
-    SYSREF rate set on the clock chip has to be there as well.
+    held against the K divider of the generator. The SYSREF of a link has
+    to divide its multiframe clock, on every chip, and a SYSREF rate set on
+    the clock chip has to be there as well.
 
     Args:
         system: Solved system.
@@ -310,7 +347,8 @@ def check_clock_chip_outputs(
 
     Returns:
         List[Violation]: One entry per output whose rate and divider do not
-        fit the rest of the clock chip configuration.
+        fit the rest of the clock chip configuration, or whose rate does
+        not fit the link.
     """
     cfg = config.get("clock")
     if not isinstance(cfg, dict):
@@ -318,10 +356,10 @@ def check_clock_chip_outputs(
     outputs = cfg.get("output_clocks")
     if not isinstance(outputs, dict):
         return []
+    violations = _multiframe_violations(system, config, outputs)
     source = _divider_source_rate(system.clock, cfg)
     if source is None:
-        return []
-    violations: List[Violation] = []
+        return violations
     for name, output in outputs.items():
         rate, divider = output.get("rate"), output.get("divider")
         if not _is_number(rate) or not _is_number(divider) or not divider:
@@ -337,7 +375,7 @@ def check_clock_chip_outputs(
                 )
             )
     if any(cls.__name__ == "ad9528" for cls in type(system.clock).__mro__):
-        violations += _sysref_generator_violations(system, config, cfg)
+        violations += _sysref_generator_violations(system, cfg)
         violations += _requested_sysref_violations(system, cfg)
     return violations
 
