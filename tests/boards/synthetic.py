@@ -80,6 +80,8 @@ _MXFE_JESD = {"M": 8, "L": 4, "F": 4, "S": 1, "Np": 16, "K": 32, "N": 16}
 _MXFE_BITS = {"CS": 0, "HD": 0}
 _MXFE_LINK = {"jesd_class": "jesd204b", "sample_rate_hz": 250e6}
 _MXFE_LINK.update(_MXFE_JESD, **_MXFE_BITS)
+# 250 MHz * 40 / 1 = 10 GHz, the first set of the driver on a GTHE4
+_MXFE_QPLL = {"m": 1, "n": 40}
 
 BENCH_MXFE = BoardSpec(
     name="bench_mxfe",
@@ -116,6 +118,7 @@ BENCH_MXFE = BoardSpec(
                         },
                         xcvr_pll="XCVR_QPLL",
                         out_clk="XCVR_REFCLK",
+                        xcvr_pll_dividers=_MXFE_QPLL,
                         **_MXFE_LINK,
                     ),
                     LinkSetup(
@@ -129,6 +132,7 @@ BENCH_MXFE = BoardSpec(
                         },
                         xcvr_pll="XCVR_QPLL1",
                         out_clk="XCVR_REFCLK",
+                        xcvr_pll_dividers=_MXFE_QPLL,
                         **_MXFE_LINK,
                     ),
                 ),
@@ -158,7 +162,11 @@ def _mxfe_link(name, pll, converter):
         # The link's side of the converter, and its transceiver: values
         # with a source that have no field of their own
         converter=converter,
-        fpga={"vco": val(10e9, "hdl"), "d": Val(1, "derived")},
+        fpga={
+            "vco": val(10e9, "hdl"),
+            "d": Val(1, "derived"),
+            **{key: val(value) for key, value in _MXFE_QPLL.items()},
+        },
     )
 
 

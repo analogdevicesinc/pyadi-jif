@@ -386,7 +386,9 @@ def test_the_dividers_of_a_design_are_pinned():
     solution = boards.solve_preset(preset)
     assert _dividers(solution.config, "AD9680") == given["rx"]
     assert _dividers(solution.config, "AD9144") == given["tx"]
-    assert solution.report.row("tx.fpga.n").verdict == "match"
+    # The solve had no other set to return
+    assert solution.report.row("tx.fpga.n").verdict == "design"
+    assert solution.report.row("rx.fpga.n1").verdict == "design"
     pins = solution.system.board.pins
     assert "tx.xcvr_pll_dividers = {'m': 3, 'n': 60}" in pins
 
@@ -394,6 +396,26 @@ def test_the_dividers_of_a_design_are_pinned():
     system = boards.build_preset(preset, pin="topology")
     assert system.fpga.xcvr_pll_dividers is None
     assert not system.board.pins
+    report = boards.check(system, system.solve())
+    assert report.row("tx.fpga.n").verdict in ("match", "differs")
+
+
+def test_a_given_divider_that_the_reference_does_not_have_is_a_mismatch():
+    preset = boards.get_preset("daq2", "zcu102")
+    rx, tx = preset.design.links
+    design = dataclasses.replace(
+        preset.design,
+        links=(rx, dataclasses.replace(tx, xcvr_pll_dividers={"n": 40})),
+    )
+    preset = dataclasses.replace(preset, design=design)
+    system = boards.build_preset(preset)
+    report = boards.check(system, system.solve())
+    verdicts = {
+        name: report.row(f"tx.fpga.{name}").verdict for name in ("m", "n")
+    }
+    # M follows from N: the solver found it
+    assert verdicts == {"m": "mismatch", "n": "mismatch"}
+    assert report.row("rx.fpga.m").verdict == "design"
 
 
 def test_the_dividers_can_be_overridden():
@@ -1067,7 +1089,9 @@ def _bench_on_vck190(xcvr_pll):
     """The AD9081 bench on a Versal carrier, with the PLL of both links."""
     variant = _BENCH.carriers["zcu102"][0]
     links = tuple(
-        dataclasses.replace(link, xcvr_pll=xcvr_pll, out_clk=None)
+        dataclasses.replace(
+            link, xcvr_pll=xcvr_pll, out_clk=None, xcvr_pll_dividers=None
+        )
         for link in variant.links
     )
     variant = dataclasses.replace(variant, links=links)
@@ -1077,7 +1101,10 @@ def _bench_on_vck190(xcvr_pll):
         reference,
         links=tuple(
             dataclasses.replace(
-                link, xcvr_pll=Val("XCVR_LCPLL", "hdl", cite="x"), out_clk=None
+                link,
+                xcvr_pll=Val("XCVR_LCPLL", "hdl", cite="x"),
+                out_clk=None,
+                fpga={},
             )
             for link in reference.links
         ),
@@ -1785,6 +1812,24 @@ def test_a_board_with_a_converter_clock_from_outside_is_exported():
     system = boards.build_preset(_fixed(rates, plls=(pll,)))
     with pytest.raises(ValueError, match=r"has a PLL .* pll \(adf4371\)"):
         system.export_config(format="adi.jif-dt", solution=system.solve())
+
+
+def test_the_rate_of_an_oscillator_is_repeated_and_not_confirmed():
+    spec = synthetic.BENCH_FIXED
+    clock = dataclasses.replace(spec.clock, vcxo_hz=250e6)
+    reference = dataclasses.replace(
+        synthetic.BENCH_FIXED_REFERENCE,
+        clock={"vcxo": Val(250e6, "dt", cite="synthetic.dts:1")},
+    )
+    preset = synthetic.preset(
+        dataclasses.replace(spec, clock=clock), "zcu102", reference=reference
+    )
+    solution = boards.solve_preset(preset)
+    row = solution.report.row("clock.vcxo")
+    assert (row.actual, row.verdict) == (250e6, "design")
+    # A clock chip has a PLL that has to lock to it
+    solution = boards.solve("daq2", "zcu102")
+    assert solution.report.row("clock.vcxo").verdict == "match"
 
 
 def test_a_pll_on_an_oscillator_needs_its_rate():

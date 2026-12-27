@@ -42,20 +42,24 @@ those without a solver, together with what every reference has to state
 and one does not. A preset with a gap is ``partial``, and the reference
 declares the gap in ``not_modelled``.
 
-A row says ``match`` whether the solver chose the value or the design gave
-it (``system.board.pins``, under ``pin="reference"``). That holds for the
-dividers of a clock chip (R1, N2), the PLL and the output clock select of a
-transceiver, and its dividers. The equations and limits of the part took a
-given value, and that is what the row confirms: the clocks of the release
-come out with it. Several sets of dividers make one VCO rate, so it does not
-confirm that the board has this one. That rests on the source of the
-expected value.
+The oscillator of a board without a clock chip is one more: a
+``fixed_clock`` reports the rate it was given and derives nothing from it.
+So are the reference and feedback dividers of a transceiver PLL (M with N,
+or with N1 and N2) that the design gives
+(``LinkSetup.xcvr_pll_dividers``). Several sets make one VCO rate and the
+equations take each of them, so a solve has nothing to say about which one
+the board has. A reference states the set for every PLL the design names,
+and the preset is ``partial`` without it. Where the design does not give a
+set that the reference asserts, a solve can come out with another one and be
+a mismatch.
 
-The reference and feedback dividers of a transceiver PLL (M with N, or with
-N1 and N2) are such a set. A reference that asserts them
-(``RefLink.fpga``) needs them pinned in the design
-(``LinkSetup.xcvr_pll_dividers``), or a solve can come out with another set
-and be a mismatch.
+Any other row says ``match`` whether the solver chose the value or the
+design gave it (``system.board.pins``, under ``pin="reference"``). That
+holds for the dividers of a clock chip (R1, N2) and for the PLL and the
+output clock select of a transceiver. The equations and limits of the part
+took a given value, and that is what the row confirms: the clocks of the
+release come out with it. That the board has this value rests on the source
+of the expected one.
 
 A value has one path, the one :func:`iter_values` gives it
 (``outputs.ADC_SYSREF.rate_hz``). The report has one row per value, except
@@ -552,9 +556,10 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
 
     Returns:
         list[str]: Framing and rates of every link; M and L of the FPGA
-        link where several chips share it; the transceiver PLL, its
-        dividers and the output clock the design pins; the rate into the clock chip, its
-        PLL settings and the rate its channel dividers divide; rate and
+        link where several chips share it; the transceiver PLL and the
+        output clock the design pins, and the reference and feedback
+        dividers of that PLL, pinned or not; the rate into the clock chip,
+        its PLL settings and the rate its channel dividers divide; rate and
         divider of every output with a role, and the rate of a device clock
         that is made in the FPGA.
     """
@@ -570,8 +575,10 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
             found.append(f"{link.name}.xcvr_pll")
         if link.out_clk is not None:
             found.append(f"{link.name}.out_clk")
+        dividers = roles.xcvr_pll_dividers(link.xcvr_pll)
+        dividers += tuple(link.xcvr_pll_dividers or ())
         found += [
-            f"{link.name}.fpga.{name}" for name in link.xcvr_pll_dividers or ()
+            f"{link.name}.fpga.{name}" for name in dict.fromkeys(dividers)
         ]
     clock = preset.board.clock
     clocks = COMPONENT_REGISTRY["clock"]
@@ -952,8 +959,28 @@ def _whole(value: Fraction) -> Any:
     return int(value) if value.denominator == 1 else value
 
 
+def _given_dividers(system: Any, binding: Any) -> Mapping[str, int]:
+    """Dividers of the transceiver PLL of a link that the solver was given.
+
+    Args:
+        system: Solved system.
+        binding: Link binding, ``None`` when the system has no such link.
+
+    Returns:
+        Mapping[str, int]: Divider by name, empty without any.
+    """
+    if binding is None or not hasattr(system.fpga, "xcvr_pll_dividers"):
+        return {}
+    get = system.fpga._get_for_converter
+    return get("xcvr_pll_dividers", binding.link) or {}
+
+
 def _extra_link_rows(
-    rows: _Rows, ref: Any, binding: Any, config: Mapping[str, Any]
+    rows: _Rows,
+    ref: Any,
+    binding: Any,
+    config: Mapping[str, Any],
+    given: Mapping[str, int],
 ) -> None:
     """Add the converter, transceiver and FPGA link rows of one link.
 
@@ -962,6 +989,7 @@ def _extra_link_rows(
         ref: Expected values of the link.
         binding: Link binding, ``None`` when the system has no such link.
         config: Solved configuration.
+        given: Dividers of the transceiver PLL the solver was given.
     """
     prefix = binding.prefix if binding else ""
     jesd = config.get(f"jesd_{prefix}", {})
@@ -976,7 +1004,13 @@ def _extra_link_rows(
     fpga = (config.get(f"fpga_{prefix}"),)
     for key, expected in ref.fpga.items():
         actual = _lookup(fpga, key) if binding else None
-        rows.add(f"{ref.name}.fpga.{key}", expected, actual, tree=True)
+        rows.add(
+            f"{ref.name}.fpga.{key}",
+            expected,
+            actual,
+            tree=True,
+            agrees="design" if key in given else "match",
+        )
     # Over all chips of the slot. The framing is that of one of them.
     size = fpga_link_size(fpga[0], jesd) if fpga[0] and jesd else {}
     for key, expected in ref.fpga_jesd.items():
@@ -1010,7 +1044,7 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
                 rows.add(f"{ref.name}.jesd.{key}", expected, None)
             rows.add(f"{ref.name}.sample_rate_hz", ref.sample_rate_hz, None)
             rows.add(f"{ref.name}.lane_rate_hz", ref.lane_rate_hz, None)
-            _extra_link_rows(rows, ref, None, config)
+            _extra_link_rows(rows, ref, None, config, {})
             continue
         jesd = config.get(f"jesd_{binding.prefix}", {})
         fpga = config.get(f"fpga_{binding.prefix}", {})
@@ -1030,7 +1064,9 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
                 agrees=agrees,
                 rate=False,
             )
-        _extra_link_rows(rows, ref, binding, config)
+        _extra_link_rows(
+            rows, ref, binding, config, _given_dividers(system, binding)
+        )
         rows.add(
             f"{ref.name}.sample_rate_hz",
             ref.sample_rate_hz,
@@ -1400,8 +1436,15 @@ def _chip_rows(
                 tree=True,
             )
     clock = config.get("clock", {})
+    fixed = roles.is_a_fixed_source(system.board.preset.board.clock)
     for key, expected in rows.reference.clock.items():
-        rows.add(f"clock.{key}", expected, clock.get(key), tree=True)
+        rows.add(
+            f"clock.{key}",
+            expected,
+            clock.get(key),
+            tree=True,
+            agrees="design" if fixed else "match",
+        )
     for name, values in rows.reference.plls.items():
         section = _pll_section(system, config, name)
         for key, expected in values.items():

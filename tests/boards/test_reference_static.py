@@ -325,6 +325,22 @@ def test_design_states_what_the_reference_states(preset):
             assert reference.clock[key].value == value, key
 
 
+def test_the_oscillator_of_a_board_without_a_clock_chip_clocks_it(preset):
+    # A solve repeats the rate and uses it for nothing, unless a PLL runs on
+    # it. Then it is the rate of an output, or it is mistyped
+    node = preset.board.clock
+    if not roles.is_a_fixed_source(node):
+        return
+    vcxo = preset.design.vcxo_hz or node.vcxo_hz
+    if vcxo is None or any(
+        "vcxo" in (pll.ref, pll.bsync_ref) for pll in preset.plls
+    ):
+        return
+    assert vcxo in node.outputs.values(), (
+        f"the oscillator of {vcxo} Hz clocks none of {dict(node.outputs)}"
+    )
+
+
 DIVIDERS = ("m", "n", "n1", "n2")
 CARRIER_XCVR = {
     "zcu102": "GTHE4",

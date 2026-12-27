@@ -256,6 +256,41 @@ CASES = {
         {f"rx.fpga.{k}" for k in ("m", "n1", "n2")}
         | {f"tx.fpga.{k}" for k in ("m", "n")},
     ),
+    "a transceiver PLL without dividers in the design or the reference": (
+        # Several sets make the VCO. The solver returns any of them, and
+        # nothing says which one the board has
+        lambda: daq2(
+            design={
+                "links": tuple(
+                    dataclasses.replace(link, xcvr_pll_dividers=None)
+                    for link in boards.from_kuiper(DAQ2).design.links
+                )
+            },
+            links=links(REF, fpga={}),
+        ),
+        {f"rx.fpga.{k}" for k in ("m", "n1", "n2")}
+        | {f"tx.fpga.{k}" for k in ("m", "n")},
+    ),
+    "one of the dividers left out": (
+        lambda: daq2(
+            links=(
+                REF.links[0],
+                dataclasses.replace(
+                    REF.links[1], fpga={"n": REF.links[1].fpga["n"]}
+                ),
+            ),
+            design={
+                "links": (
+                    boards.from_kuiper(DAQ2).design.links[0],
+                    dataclasses.replace(
+                        boards.from_kuiper(DAQ2).design.links[1],
+                        xcvr_pll_dividers={"n": 20},
+                    ),
+                )
+            },
+        ),
+        {"tx.fpga.m"},
+    ),
     "a device clock that is only derived": (
         lambda: daq2(
             outputs=outputs(

@@ -26,6 +26,20 @@ def _with(reference=None, **design):
     return synthetic.preset(spec, "zcu102", reference=base)
 
 
+def _fixed(vcxo_hz):
+    """The board without a clock chip, with an oscillator."""
+    spec = synthetic.BENCH_FIXED
+    clock = dataclasses.replace(spec.clock, vcxo_hz=vcxo_hz)
+    return synthetic.preset(
+        dataclasses.replace(spec, clock=clock),
+        "zcu102",
+        reference=dataclasses.replace(
+            synthetic.BENCH_FIXED_REFERENCE,
+            clock={"vcxo": Val(vcxo_hz, "dt", cite="synthetic.dts:1")},
+        ),
+    )
+
+
 def _trx(outputs=None, policy=None, **reference):
     """The AD9528 bench with outputs, policy inputs or fields replaced."""
     spec = synthetic.BENCH_TRX
@@ -302,6 +316,11 @@ CASES = {
         static.test_design_states_what_the_reference_states,
         lambda: _with(vcxo_hz=122.88e6),
         "Fraction",
+    ),
+    "an oscillator that clocks nothing": (
+        static.test_the_oscillator_of_a_board_without_a_clock_chip_clocks_it,
+        lambda: _fixed(125e6),
+        "the oscillator of 125000000.0 Hz clocks none of",
     ),
     "a count typed as a rate": (
         static.test_counts_are_integers_and_rates_are_not_small,

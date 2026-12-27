@@ -371,7 +371,8 @@ class LinkSetup:
     Several sets make the same VCO, and the solver returns any of them.
     The release has the one its Linux driver finds first, or that its HDL
     project sets where no driver does. State it with the reference, which
-    says where it comes from. Ex: ``{"m": 1, "n1": 5, "n2": 2}``."""
+    says where it comes from. A preset with a PLL and without the set is
+    ``partial``. Ex: ``{"m": 1, "n1": 5, "n2": 2}``."""
 
     device_clock: str = "external"
     """Where the device clock of the link comes from: an entry of
@@ -801,10 +802,11 @@ class RefLink:
     the FPGA section of the link in the solved configuration.
     Ex: ``{"vco": Val(10e9, "hdl", cite=...), "progdiv": Val(40,
     "derived")}``. Several sets of ``m`` with ``n``, or with ``n1`` and
-    ``n2``, make the same VCO. Assert the set the driver works out, and pin
-    it in the design (:attr:`LinkSetup.xcvr_pll_dividers`), or a solve may
-    return another. The rates and what follows from them can have the source
-    ``derived``."""
+    ``n2``, make the same VCO. Assert the set the driver works out for the
+    PLL of the design (:attr:`LinkSetup.xcvr_pll`), or the preset is
+    ``partial``, and pin it there (:attr:`LinkSetup.xcvr_pll_dividers`), or
+    a solve may return another. The rates and what follows from them can
+    have the source ``derived``."""
 
     fpga_jesd: Mapping[str, Val] = field(default_factory=dict)
     """The link as the FPGA has it, where it differs from ``jesd``: chips

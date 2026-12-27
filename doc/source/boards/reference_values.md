@@ -59,7 +59,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
 | `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
-| `design` | The model only repeats this value from the design of the preset, such as the subclass, the period of a SYSREF made in the FPGA, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, or the rate of a clock from outside the board. It agrees with the reference, but the solver didn't work it out |
+| `design` | The model only repeats this value from the design of the preset, such as the subclass, the period of a SYSREF made in the FPGA, a high density bit that differs from the mode table, the output clock select of a transceiver whose output clock is unused, the dividers of a transceiver PLL that the design gives, or the rate of an oscillator or of a clock from outside the board. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
 | `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
@@ -72,7 +72,7 @@ Framing, sample rates, and lane rates have to match at both pin levels, unless y
 (board-given-values)=
 ### Values that are given
 
-Under `pin="reference"` the design gives the solver some values: the PLL of each transceiver and its dividers, the settings of the clock chip, such as `r1` and `n2`, and the clock rates. `system.board.pins` lists them. A row for such a value says `match` as well, and the solver hasn't found it. The row means that the parts can run with the value: the equations of the PLL give the rates of the release with it, within the limits of the VCO. It doesn't mean that no other value would do. Several sets of dividers often give the same rates, and which one the board has is known from the source of the expected value only.
+Under `pin="reference"` the design gives the solver some values: the PLL of each transceiver and its dividers, the settings of the clock chip, such as `r1` and `n2`, and the clock rates. `system.board.pins` lists them. The solver hasn't found such a value. It can't know which set of transceiver dividers the board has, because several sets give the same VCO rate, and a row for one of these says `design`. The rows for the other given values say `match`, which means that the parts can run with the value: the equations of the PLL give the rates of the release with it, within the limits of the VCO. It doesn't mean that no other value would do. That the board has a given value is known from the source of the expected value only.
 
 ```{exec_code}
 :caption_output: "What a pinned solve is given"

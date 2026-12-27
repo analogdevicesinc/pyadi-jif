@@ -109,20 +109,22 @@ def test_a_reference_of_another_board_fails_its_spot_checks():
         else output
         for output in reference.outputs
     )
-    # The dividers of the transceiver PLL would show it, and are pinned
-    links = tuple(
-        dataclasses.replace(link, fpga={}) for link in reference.links
-    )
+    # The first set of the driver at that reference: 250 MHz * 5 * 4 / 1
+    dividers = {"m": 1, "n1": 5, "n2": 4}
+    rx, tx = reference.links
+    fpga = {
+        name: dataclasses.replace(rx.fpga[name], value=value)
+        for name, value in dividers.items()
+    }
+    links = (dataclasses.replace(rx, fpga=fpga), tx)
     entry = dataclasses.replace(
         preset.entry,
         reference=dataclasses.replace(reference, outputs=outputs, links=links),
     )
+    rx, tx = preset.design.links
     design = dataclasses.replace(
         preset.design,
-        links=tuple(
-            dataclasses.replace(link, xcvr_pll_dividers=None)
-            for link in preset.design.links
-        ),
+        links=(dataclasses.replace(rx, xcvr_pll_dividers=dividers), tx),
     )
     spec = dataclasses.replace(preset.board, carriers={"zcu102": (design,)})
     preset = registry.make_preset(spec, "zcu102", "default", entry)

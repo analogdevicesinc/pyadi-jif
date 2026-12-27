@@ -100,7 +100,8 @@ def check_the_adc_misc_subclasses():
 
 def check_the_ad9083_sysref_is_compared_with_the_driver_rule():
     preset = boards.from_kuiper(_AD9083)
-    assert gaps(preset) == {}
+    # The dividers of the QPLL are not entered: the entry is blocked
+    assert set(gaps(preset)) == {"rx.fpga.m", "rx.fpga.n"}
     # LMFC 125 MHz / 32 = 3.90625 MHz. It has 781.25 kHz in common with the
     # 100 MHz / 2 of the generator, and half of that is within the 400 kHz
     # of the device tree: 50 MHz / 128

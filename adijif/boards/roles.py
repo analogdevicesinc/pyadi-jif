@@ -116,6 +116,24 @@ def normalize_xcvr_pll(name: str) -> str:
     return XCVR_PLLS[key]
 
 
+def xcvr_pll_dividers(name: str | None) -> tuple[str, ...]:
+    """Names of the dividers that set the VCO of a transceiver PLL.
+
+    Args:
+        name: Transceiver PLL as :func:`normalize_xcvr_pll` takes it, or
+            None.
+
+    Returns:
+        tuple[str, ...]: Keys of ``LinkSetup.xcvr_pll_dividers``, empty
+        without a PLL.
+    """
+    if name is None:
+        return ()
+    if normalize_xcvr_pll(name) == "XCVR_CPLL":
+        return ("m", "n1", "n2")
+    return ("m", "n")
+
+
 def slot_objects(system: Any, preset: Preset) -> dict[str, Any]:
     """Converter object of every slot of a preset.
 
