@@ -419,10 +419,11 @@ def test_a_transceiver_pll_has_a_whole_divider_by_default():
 
 
 def _daq2(kit="vck190", reference=256e6, sample_clock=1e9):
-    """AD9680 at 10 times the sample rate, 10 Gbps, on a board whose clocks are given.
+    """AD9680 at 10 times the sample rate, on a board whose clocks are given.
 
-    The VCO of the LCPLL is 10 GHz, and 10 GHz / 256 MHz = 39.0625. With M
-    up to 4 no N / M is that. An RPLL makes 5 GHz, which is 19.53125.
+    With the default sample rate the VCO of the LCPLL is 10 GHz, and
+    10 GHz / 256 MHz = 39.0625. With M up to 4 no N / M is that. An RPLL
+    makes 5 GHz, which is 19.53125.
     """
     sys = jif.system("ad9680", "fixed_clock", "xilinx", None, solver="CPLEX")
     sys.fpga.setup_by_dev_kit_name(kit)
@@ -603,6 +604,43 @@ def test_a_fraction_that_the_message_proposes_solves():
         else:
             with pytest.raises(Exception, match="xcvr_pll_fractional_n"):
                 sys.solve()
+
+
+@pytest.mark.parametrize("transceiver_type", ["GTYE5", "GTYP"])
+@pytest.mark.parametrize("reference", [108.03e6, 109.71e6])
+def test_a_fraction_that_is_close_makes_no_lane_rate(
+    transceiver_type, reference
+):
+    """A step of the modulator comes within 0.0006 Hz of 10 Gbps here."""
+    model = versal.Versal(transceiver_type=transceiver_type, solver="CPLEX")
+    model.force_lcpll = True
+    model.plls["LCPLL"].force_integer_mode = False
+    link = SimpleNamespace(name="link", bit_clock=1e10)
+    assert not model.plls["LCPLL"].makes(1e10, reference, fraction=True)
+    model.add_constraints({}, reference, link)
+    assert not model.model.solve(LogVerbosity="Quiet").is_solution()
+
+
+@pytest.mark.parametrize(
+    "pll, bit_clock, reference",
+    [
+        # Lowest VCO of an RPLL, 4 GHz, from a rounded 4 GHz / 18 and / 21
+        ("rpll", 8e9, 222222222.222222),
+        ("rpll", 8e9, 190476190.47619),
+        # Highest VCO of the LCPLL of a GTYE5 at full rate, 14.105 GHz
+        ("lcpll", 28.21e9, 14.105e9 / 87),
+        ("lcpll", 28.21e9, round(14.105e9 / 87, 6)),
+    ],
+)
+def test_the_last_bit_of_a_vco_at_its_limit_does_not_matter(
+    pll, bit_clock, reference
+):
+    model = versal.Versal(transceiver_type="GTYE5", solver="CPLEX")
+    setattr(model, f"force_{pll}", True)
+    link = SimpleNamespace(name="link", bit_clock=bit_clock)
+    assert model.plls[pll.upper()].makes(bit_clock, reference)
+    model.add_constraints({}, reference, link)
+    assert model.model.solve(LogVerbosity="Quiet").is_solution()
 
 
 def test_a_pinned_m_can_need_a_fraction():

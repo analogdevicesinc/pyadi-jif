@@ -11,7 +11,12 @@ from docplex.cp.solution import CpoSolveResult  # type: ignore
 
 from ...common import core
 from ...converters.converter import converter as conv
-from ...gekko_trans import _exceeds, _is_known, gekko_translation
+from ...gekko_trans import (
+    RATE_TOLERANCE,
+    _exceeds,
+    _is_known,
+    gekko_translation,
+)
 from ...optimization import apply_objectives, remove_objectives
 from ...solvers import CpoModel
 
@@ -315,9 +320,9 @@ class FractionalN(PLLCommon):
     of N up to it. None above the last one."""
 
     _VCO_NOISE = 1e-3
-    """Offset in hertz of a VCO that is float arithmetic. A fraction has to
-    make the lane rate exactly: the two ends of a link run from one clock, and
-    a lane that is off by a hertz slips against its device clock."""
+    """Offset in hertz of VCO times M that is float arithmetic, or that of a
+    reference typed to a millionth of a hertz. With
+    whole dividers and rates in whole hertz a miss is a hertz or more."""
 
     N_available: List[int]
     """Numbers N can have without a fraction."""
@@ -525,7 +530,7 @@ class FractionalN(PLLCommon):
             if not max(1, self.SDMDATA_min) <= data <= highest:
                 continue
             made = (int(ratio) + Fraction(data, 2**width)) * Fraction(reference)
-            if abs(made - Fraction(rate)) <= self._VCO_NOISE:
+            if abs(made - Fraction(rate)) <= self._fraction_noise(reference):
                 return True
         return False
 
@@ -657,6 +662,53 @@ class FractionalN(PLLCommon):
                 if_then(used, missed >= -self._VCO_NOISE),
             ]
         )
+        fractional = config.get(f"{link}_fractional_{pname}")
+        if fractional is not None:
+            noise = self._fraction_noise(fpga_ref)
+            self._add_equation(
+                [
+                    if_then(fractional == 1, missed <= noise),
+                    if_then(fractional == 1, missed >= -noise),
+                ]
+            )
+
+    @staticmethod
+    def _fraction_noise(reference: Any) -> float:  # noqa: ANN401
+        """Tell how far VCO times M can be off with a fraction.
+
+        A fraction has to make the lane rate exactly: the two ends of a link
+        run from one clock, and a lane that is off slips against its device
+        clock. One step of the modulator moves the VCO by the reference over
+        2**24, and with a reference of 108.03 MHz a step comes within 6e-4 Hz
+        of a lane rate that it does not make.
+
+        Args:
+            reference (Any): Reference in hertz, a number or an expression.
+
+        Returns:
+            float: Offset in hertz. It is two float steps of the highest
+            VCO, and more for a given reference that is not a whole number
+            of hertz, which can be typed to a millionth of one.
+        """
+        if _is_known(reference) and Fraction(reference).denominator != 1:
+            return 1e-4
+        return 2e-5
+
+    def _vco_limits(self, converter: conv) -> Tuple[float, float]:
+        """Give the factors to put on the VCO limits of the model.
+
+        Args:
+            converter (conv): Converter object of the link.
+
+        Returns:
+            Tuple[float, float]: Factor of the lowest and of the highest
+            VCO. For a lane rate that is given they leave the room that
+            ``vcos`` has, as the VCO is reference * N / M and can end a
+            float step beside the one the lane rate needs.
+        """
+        if not _is_known(converter.bit_clock):
+            return 1.0, 1.0
+        return 1 - RATE_TOLERANCE, 1 + RATE_TOLERANCE
 
     def _hold_fraction(
         self,

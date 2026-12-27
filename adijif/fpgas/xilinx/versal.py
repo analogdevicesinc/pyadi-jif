@@ -373,15 +373,18 @@ class RPLL(FractionalN):
             )
 
         # VCO range constraints
+        low, high = self._vco_limits(converter)
         self._add_equation(
             [
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] >= self.vco_min,
+                    config[converter.name + f"_vco_{pname}"]
+                    >= self.vco_min * low,
                 ),
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] <= self.vco_max,
+                    config[converter.name + f"_vco_{pname}"]
+                    <= self.vco_max * high,
                 ),
             ]
         )
@@ -654,15 +657,18 @@ class LCPLL(FractionalN):
         )
 
         # VCO range constraints
+        low, high = self._vco_limits(converter)
         self._add_equation(
             [
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] >= self.vco_min,
+                    config[converter.name + f"_vco_{pname}"]
+                    >= self.vco_min * low,
                 ),
                 if_then(
                     config[converter.name + f"_use_{pname}"] == 1,
-                    config[converter.name + f"_vco_{pname}"] <= self.vco_max,
+                    config[converter.name + f"_vco_{pname}"]
+                    <= self.vco_max * high,
                 ),
             ]
         )
@@ -673,6 +679,7 @@ class LCPLL(FractionalN):
                         config[converter.name + f"_use_{pname}"] == 1,
                         2 * config[converter.name + f"_vco_{pname}"]
                         <= self._full_rate_lane_max
+                        * high
                         * config[converter.name + f"_clkout_rate_{pname}"],
                     )
                 ]
