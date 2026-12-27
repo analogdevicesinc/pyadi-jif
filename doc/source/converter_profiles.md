@@ -69,10 +69,17 @@ Use `"ad9084_tx"` for a TX-only model or `"ad9084"` for the combined RX/TX model
 - the AD9084 device clock;
 - RX CDDC and FDDC decimation;
 - TX CDUC and FDUC interpolation;
+- the TX fine paths that are on, and the coarse path that each of them adds to (`fduc_enabled` and `fduc_source`);
 - sample rates;
-- JESD204 class and `M`, `L`, `S`, and `Np` parameters.
+- JESD204 class and the `M`, `L`, `F`, `S`, `Np`, `K`, `N`, `CS`, and `HD` parameters.
 
-The importer currently validates Apollo profile schema version **9.1.0**. A different version raises an error before settings are applied. `bypass_version_check=True` is available for development, but should only be used after confirming that the exported JSON has a schema compatible with the parser; bypassing the check does not translate a changed schema.
+The first link and the paths of side A are taken. The fine paths of side B, the last four of `fduc_enabled`, are then off. NCOs, the receive crossbars, and the crossbar of the coarse transmit paths aren't imported. The model keeps its defaults for them, and no rate follows from them.
+
+`K` sets the multiframe clock, and with it the SYSREF rates that are possible. A profile whose `K` and `F` don't fill its number of multiblocks is refused, and so is a link that the profile doesn't use.
+
+The JESD204 subclass is read but not applied. The Linux driver takes it from the device tree and writes it over the one of the profile. To model a link without SYSREF, set `sysref_source` of the converter. `adijif.converters.ad9084_util.parse_json_config()` returns the subclass, `E`, and whether a link is in use under `jesd_links`.
+
+The importer accepts Apollo profile schema versions **9.1.0** and **10.1.x**. Kuiper Linux 2026_R1 ships profiles of version 10.1.2. A different version raises an error before settings are applied. `bypass_version_check=True` is available for development, but should only be used after confirming that the exported JSON has a schema compatible with the parser; bypassing the check does not translate a changed schema.
 
 ### Validate the result
 
@@ -139,7 +146,7 @@ The corresponding repository example, including the mapping from device-tree pro
 
 AD9371 profile files from the [iio-oscilloscope `ad9371_5` profile collection](https://github.com/analogdevicesinc/iio-oscilloscope/tree/main/filters/ad9371_5) can be loaded directly. The parser requires Mykonos profile version 0 and validates the profile device clock plus the primary RX, observation RX, and TX datapath rate/factor pairs before changing model state. The combined model exposes and solves all three links as `adc`, `obs`, and `dac`.
 
-The files do not carry JESD framing. pyadi-jif therefore uses the ADI Mykonos transport semantics: JESD204B subclass 1, `N=14`, `Np=16`, `CS=2`, `S=1`, `K=32`, and an AD9371 lane-rate range of 614.4 Mb/s through 6.144 Gb/s. The three links share one physical SYSREF domain. The Linux JESD-FSM target's 78.125 kHz maximum pulsed-SYSREF setting is exported as device metadata because AD9528 programs that provider separately from ordinary output-divider clocks.
+The files do not carry JESD framing. pyadi-jif therefore uses the ADI Mykonos transport semantics: JESD204B subclass 1, `N=14`, `Np=16`, `CS=2`, `S=1`, `K=32`, and an AD9371 lane-rate range of 614.4 Mb/s through 6.144 Gb/s. The three links share one physical SYSREF domain. The part takes a SYSREF of 78.125 kHz at most, as the device trees of the Linux JESD-FSM targets state. The solution has it as `jesd204_max_sysref_hz`. The SYSREF generator of an AD9528 is held to it, and a faster SYSREF from anywhere else is a `UserWarning`. See [SYSREF of the AD9528](#clock-chip-ad9528-sysref).
 
 ```python
 import adijif
@@ -181,7 +188,7 @@ for combination in model.jesd_mode_combinations():
     print({link: (mode["M"], mode["L"]) for link, mode in combination.items()})
 ```
 
-Which of these an FPGA design supports is a separate question: the ADRV9371 reference design fixes `M` and `L` of each link when it is built. On a 7-series carrier such as the ZC706 that design clocks its link layers from clock generators, so set `system.fpga.ref_clock_constraint = "Unconstrained"` when solving a mode whose lane rate is not 40 times the 122.88 MHz reference clock.
+Which of these an FPGA design supports is a separate question: the ADRV9371 reference design fixes `M` and `L` of each link when it is built. On a 7-series carrier such as the ZC706 that design clocks its link layers from clock generators, so set `system.fpga.device_clock_source = "fabric"` and `system.fpga.ref_clock_constraint = "Unconstrained"` when solving a mode whose lane rate is not 40 times the 122.88 MHz reference clock.
 
 
 ## Final consistency checklist

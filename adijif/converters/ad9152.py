@@ -76,10 +76,12 @@ class ad9152(ad9144):
         VCO range: 6.75 GHz to 12.3 GHz.
         """
         dac_clk = self.interpolation * self.sample_clock
-        self.config["dac_clk"] = self._convert_input(dac_clk, "dac_clk")
+        self.config["dac_clk"] = self._convert_input(
+            dac_clk, self._variable_name("dac_clk")
+        )
 
         self.config["BCount"] = self._convert_input(
-            [*range(6, 127 + 1)], name="BCount"
+            [*range(6, 127 + 1)], name=self._variable_name("BCount")
         )
 
         if self.solver == "gekko":
@@ -91,7 +93,8 @@ class ad9152(ad9144):
             )
         elif self.solver == "CPLEX":
             self.config["ref_div_factor"] = self._convert_input(
-                self.input_clock_divider_available, "ref_div_factor"
+                self.input_clock_divider_available,
+                self._variable_name("ref_div_factor"),
             )
 
             self.config["ref_clk"] = (
@@ -110,15 +113,15 @@ class ad9152(ad9144):
             raise Exception("DAC Clock too fast")
         elif dac_clk >= 1687.5e6:
             self.config["lo_div_mode_p2"] = self._convert_input(
-                2 ** (1 + 1), name="lo_div_mode_p2"
+                2 ** (1 + 1), name=self._variable_name("lo_div_mode_p2")
             )
         elif 843.75e6 <= dac_clk <= 1537.5e6:
             self.config["lo_div_mode_p2"] = self._convert_input(
-                2 ** (2 + 1), name="lo_div_mode_p2"
+                2 ** (2 + 1), name=self._variable_name("lo_div_mode_p2")
             )
         elif 421.875e6 <= dac_clk <= 768.75e6:
             self.config["lo_div_mode_p2"] = self._convert_input(
-                2 ** (3 + 1), name="lo_div_mode_p2"
+                2 ** (3 + 1), name=self._variable_name("lo_div_mode_p2")
             )
         else:
             raise Exception(

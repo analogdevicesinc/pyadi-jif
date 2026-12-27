@@ -1,4 +1,6 @@
 # flake8: noqa
+import csv
+import os
 import pprint
 
 import pytest
@@ -501,3 +503,64 @@ def test_ad9081_zc706_gtx_gap():
 
     with pytest.raises(Exception, match=".*No solution found.*"):
         cfg = sys.solve()
+
+
+@pytest.mark.parametrize("part", ["ad9081_rx", "ad9081_tx"])
+def test_hd_of_the_mode_tables(part):
+    """Every mode has the HD of the full table, which follows its framing."""
+    keys = ("L", "M", "F", "S", "Np")
+    full = {
+        "ad9081_rx": "full_rx_mode_table_ad9081.csv",
+        "ad9081_tx": "full_tx_mode_table_ad9081.csv",
+    }[part]
+    folder = os.path.join(os.path.dirname(adijif.__file__), "converters")
+    with open(os.path.join(folder, "resources", full)) as file:
+        stated = {
+            tuple(int(float(row[key])) for key in keys): int(float(row["HD"]))
+            for row in csv.DictReader(file)
+        }
+    for modes in getattr(adijif, part).quick_configuration_modes.values():
+        for row in modes.values():
+            assert row["HD"] == stated[tuple(row[key] for key in keys)]
+
+
+def test_another_hd_keeps_the_mode():
+    """The driver writes the HD it is given, whatever the mode table has."""
+    link = adijif.ad9081_tx()
+    link.sample_clock = 1.5e9
+    link.set_quick_configuration_mode("17", "jesd204b")
+    assert (link.F, link.HD) == (1, 1)
+    link.HD = 0
+    assert link._check_valid_jesd_mode() == "17"
+
+
+@pytest.mark.parametrize(
+    "part, rate, refused",
+    [
+        ("ad9081_rx", 4e9, False),
+        ("ad9081_rx", 4.1e9, True),
+        ("ad9082_rx", 5.76e9, False),
+        ("ad9082_rx", 6e9, False),
+        ("ad9082_rx", 6.1e9, True),
+    ],
+)
+def test_a_receiver_without_decimation_runs_at_its_adc_rate(
+    part, rate, refused
+):
+    """Data sheets, table 8: ADCs up to 4 GSPS (AD9081) and 6 (AD9082)."""
+    link = getattr(adijif, part)()
+    link.set_quick_configuration_mode("19.01", "jesd204c")
+    link.datapath.cddc_decimations = [1] * 4
+    link.datapath.fddc_decimations = [1] * 8
+    link.sample_clock = rate
+    if refused:
+        with pytest.raises(AssertionError, match="sample clock too fast"):
+            link.validate_config()
+    else:
+        link.validate_config()
+
+
+def test_the_adc_of_a_combined_ad9082_has_the_same_limit():
+    """The limit is that of its receive part."""
+    assert adijif.ad9082().adc.sample_clock_max == 6e9
+    assert adijif.ad9081().adc.sample_clock_max == 4e9

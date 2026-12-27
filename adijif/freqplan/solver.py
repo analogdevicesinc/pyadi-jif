@@ -265,6 +265,12 @@ def _validate_request(request: SolveRequest) -> dict[str, float]:
         or request.fpga.max_lane_rate_hz <= 0
     ):
         raise ValueError("FPGA limits must be finite and positive")
+    if request.fpga and not (
+        0 <= request.fpga.min_lane_rate_hz <= request.fpga.max_lane_rate_hz
+    ):
+        raise ValueError(
+            "The lowest lane rate of the FPGA must be between 0 and the highest"
+        )
     if set(request.rate_domains) - {"rx", "tx"}:
         raise ValueError("Unknown rate-domain direction")
     for direction, domain in request.rate_domains.items():
@@ -822,8 +828,10 @@ class _Problem:
             overhead = 10 / 8 if jc == "jesd204b" else 66 / 64
             lane = rate * cfg["M"] * cfg["Np"] * overhead / cfg["L"]
             upper = float(conv.bit_clock_max)
+            lower = float(conv.bit_clock_min)
             if self.request.fpga:
                 upper = min(upper, self.request.fpga.max_lane_rate_hz)
+                lower = max(lower, self.request.fpga.min_lane_rate_hz)
             minimum_rate = float(conv.sample_clock_min)
             if plan.part == "AD9680":
                 minimum_rate = (
@@ -831,7 +839,7 @@ class _Problem:
                 )
             valid = [
                 count == cfg["M"],
-                lane >= float(conv.bit_clock_min),
+                lane >= lower,
                 lane <= upper,
                 rate >= minimum_rate,
                 rate <= float(conv.sample_clock_max),

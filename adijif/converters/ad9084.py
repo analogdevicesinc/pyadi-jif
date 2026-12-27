@@ -1,5 +1,6 @@
 """AD9084 high speed MxFE clocking model."""
 
+import math
 from abc import ABCMeta, abstractmethod
 from typing import Any, Dict, List, Union
 
@@ -59,6 +60,17 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
     vco_max = 14e9
     refclk_max = 1e9
 
+    _states_datapath = True
+
+    # K, N and HD are settings of the link and not of the mode. The table has
+    # defaults for them, and a device profile states them.
+    _jesd_params_to_skip_check = [
+        *converter._jesd_params_to_skip_check,
+        "K",
+        "N",
+        "HD",
+    ]
+
     # JESD parameters
     available_jesd_modes = ["jesd204b", "jesd204c"]
     M_available = [1, 2, 3, 4, 6, 8, 12, 16]
@@ -67,7 +79,10 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
     Np_available = [8, 12, 16]
     F_available = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]
     S_available = [1, 2, 3, 4, 6, 8, 12, 16]
-    K_available = [16, 32, 64, 128, 256]
+    # 8 is K of a JESD204C mode with F = 32, as mode 0 of the AD9088 has. A
+    # profile holds K - 1 in 8 bits. UNCONFIRMED against UG-2300, the user
+    # guide of the part.
+    K_available = [8, 16, 32, 64, 128, 256]
     CS_available = [0, 1, 2, 3]
     CF_available = [0]
 
@@ -88,6 +103,53 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
     def _check_valid_internal_configuration(self) -> None:
         # FIXME
         pass
+
+    def _check_valid_jesd_mode(self) -> str:
+        """Verify that the JESD204 settings are a mode of the part.
+
+        The mode table does not limit K. The standards do: K frames of
+        a JESD204C link fill whole multiblocks of 256 octets, and a multiframe
+        of a JESD204B link has 17 to 1024 octets and 32 frames at most.
+
+        Raises:
+            ValueError: K does not fit F.
+
+        Returns:
+            str: Mode of the table the settings belong to.
+        """
+        mode = super()._check_valid_jesd_mode()
+        octets = self.F * self.K
+        if self.jesd_class == "jesd204c":
+            if octets % 256:
+                raise ValueError(
+                    f"{self.name}: K={self.K} with F={self.F} is"
+                    f" {octets} octets, and an extended multiblock of a"
+                    " JESD204C link is a multiple of 256. Set K to a"
+                    f" multiple of {256 // math.gcd(int(self.F), 256)}"
+                )
+        elif self.K > 32 or not 17 <= octets <= 1024:
+            raise ValueError(
+                f"{self.name}: K={self.K} with F={self.F} is no multiframe"
+                " of a JESD204B link, which has 32 frames at most and 17 to"
+                " 1024 octets"
+            )
+        return mode
+
+    def _configuration_signature(self) -> tuple:
+        """List the settings of the link the model of the clocks reads.
+
+        N, CS and HD are not among them: they change no clock.
+
+        Returns:
+            tuple: Values that differ after a change the model has to follow.
+        """
+        return (
+            self.clocking_option,
+            self.jesd_class,
+            self.sample_clock,
+            self.converter_clock,
+            *(getattr(self, key) for key in ("M", "L", "F", "S", "K", "Np")),
+        )
 
     def apply_profile_settings(
         self, profile_json: str, bypass_version_check: bool = False
@@ -156,17 +218,17 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         self._converter_clock_config()  # type: ignore
 
         self.config["ad9084_m_vco"] = self._convert_input(
-            self.m_vco_available, "ad9084_m_vco"
+            self.m_vco_available, self._variable_name("ad9084_m_vco")
         )
 
         self.config["ad9084_r"] = self._convert_input(
-            self.r_available, "ad9084_r"
+            self.r_available, self._variable_name("ad9084_r")
         )
         self.config["ad9084_n_vco"] = self._convert_input(
-            self.n_vco_available, "ad9084_n_vco"
+            self.n_vco_available, self._variable_name("ad9084_n_vco")
         )
         self.config["ad9084_d"] = self._convert_input(
-            self.d_available, "ad9084_d"
+            self.d_available, self._variable_name("ad9084_d")
         )
 
         self.config["ad9084_ref_clk"] = self._add_intermediate(
@@ -256,29 +318,28 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         """
         # SYSREF
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 21)], "lmfc_divisor_sysref"
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisors([*range(1, 21)]),
+                self._variable_name("lmfc_divisor_sysref"),
+            )
 
-        if self.solver == "gekko":
-            self.config["sysref"] = self.model.Intermediate(
-                self.multiframe_clock  # type: ignore
-                / (
-                    self.config["lmfc_divisor_sysref"]
-                    * self.config["lmfc_divisor_sysref"]
+            if self.solver == "gekko":
+                self.config["sysref"] = self.model.Intermediate(
+                    self.multiframe_clock  # type: ignore
+                    / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
                 )
-            )
-        elif self.solver == "CPLEX":
-            self.config["sysref"] = self.multiframe_clock / (
-                self.config["lmfc_divisor_sysref"]
-                * self.config["lmfc_divisor_sysref"]
-            )
+            elif self.solver == "CPLEX":
+                self.config["sysref"] = (
+                    self.multiframe_clock
+                    / self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
+                )
 
         # Device Clocking
         if self.clocking_option == "direct":
             clk = self.sample_clock * self.datapath.decimation_overall
         elif self.clocking_option == "external":
-            return [[], self.config["sysref"]]
+            return [[], self.config.get("sysref")]
         else:
             clk = self._pll_config()  # type: ignore
 
@@ -286,7 +347,7 @@ class ad9084_core(ad9084_draw, converter, metaclass=ABCMeta):
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
         # self.model.Obj(-1*self.config["lmfc_divisor_sysref"])
 
-        return [clk, self.config["sysref"]]
+        return [clk, self.config.get("sysref")]
 
 
 class ad9084_rx(adc, ad9084_core):
@@ -360,7 +421,7 @@ class ad9084_rx(adc, ad9084_core):
         adc_clk = self.decimation * self.sample_clock
         # FIXME: Not sure if this divider is here anymore
         # self.config["l"] = self._convert_input([1, 2, 3, 4], "l")
-        self.config["l"] = self._convert_input([1], "l")
+        self.config["l"] = self._convert_input([1], self._variable_name("l"))
         self.config["adc_clk"] = self._convert_input(adc_clk)
 
         if self.solver == "gekko":
@@ -566,6 +627,18 @@ class ad9084(ad9084_core):
         )
         return [clk, "ad9084_adc_sysref", "ad9084_dac_sysref"]
 
+    def _configuration_signature(self) -> tuple:
+        """List the settings of both links the model of the clocks reads.
+
+        Returns:
+            tuple: Clocking option of the part and the signature of each link.
+        """
+        return (
+            self.clocking_option,
+            self.adc._configuration_signature(),
+            self.dac._configuration_signature(),
+        )
+
     def _converter_clock_config(self) -> None:
         """Combined RX+TX configuration of internal PLL config.
 
@@ -597,31 +670,35 @@ class ad9084(ad9084_core):
             List: List of solver variables, equations, and constants
         """
         self.config = {}
-        self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 21)], "adc_lmfc_divisor_sysref"
-        )
-        self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
-            [*range(1, 21)], "dac_lmfc_divisor_sysref"
-        )
+        if self.adc._takes_sysref:
+            self.config["adc_lmfc_divisor_sysref"] = self._convert_input(
+                self.adc._lmfc_divisors([*range(1, 21)]),
+                self._variable_name("adc_lmfc_divisor_sysref"),
+            )
+        if self.dac._takes_sysref:
+            self.config["dac_lmfc_divisor_sysref"] = self._convert_input(
+                self.dac._lmfc_divisors([*range(1, 21)]),
+                self._variable_name("dac_lmfc_divisor_sysref"),
+            )
 
-        self.config["sysref_adc"] = self._add_intermediate(
-            self.adc.multiframe_clock
-            / (
-                self.config["adc_lmfc_divisor_sysref"]
-                * self.config["adc_lmfc_divisor_sysref"]
+        if self.adc._takes_sysref:
+            self.config["sysref_adc"] = self._add_intermediate(
+                self.adc.multiframe_clock
+                / self.adc._lmfc_ratio(self.config["adc_lmfc_divisor_sysref"])
             )
-        )
-        self.config["sysref_dac"] = self._add_intermediate(
-            self.dac.multiframe_clock
-            / (
-                self.config["dac_lmfc_divisor_sysref"]
-                * self.config["dac_lmfc_divisor_sysref"]
+        if self.dac._takes_sysref:
+            self.config["sysref_dac"] = self._add_intermediate(
+                self.dac.multiframe_clock
+                / self.dac._lmfc_ratio(self.config["dac_lmfc_divisor_sysref"])
             )
-        )
 
         if self.clocking_option == "direct":
             clk = self.dac.interpolation * self.dac.sample_clock
         else:
             clk = self._pll_config(rxtx=True)
 
-        return [clk, self.config["sysref_adc"], self.config["sysref_dac"]]
+        return [
+            clk,
+            self.config.get("sysref_adc"),
+            self.config.get("sysref_dac"),
+        ]

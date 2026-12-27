@@ -1,5 +1,13 @@
 # PLLs Reference
 
+(adijif-plls-external)=
+## External clock
+```{eval-rst}
+.. automodule:: adijif.plls.external
+   :members:
+   :show-inheritance:
+```
+
 (adijif-plls-adf4030)=
 ## ADF4030
 ```{eval-rst}

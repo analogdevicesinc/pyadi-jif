@@ -108,7 +108,8 @@ class ad9084_dp_tx:
     fduc_nco_phases = [0, 0, 0, 0, 0, 0, 0, 0]
 
     cduc_sources = [[1], [1], [3], [3]]
-    # fduc_source[i] maps FDUC i (0-indexed) to its parent CDUC (1-indexed)
+    # fduc_source[i] maps FDUC i (0-indexed) to its parent CDUC (1-indexed).
+    # 0 is no CDUC, for a FDUC that is off.
     fduc_source = [1, 1, 2, 2, 3, 3, 4, 4]
 
     def __init__(self) -> None:
@@ -132,6 +133,7 @@ class ad9084_dp_tx:
         Raises:
             Exception: No FDUC or CDUC enabled
             Exception: Enabled FDUC's source CDUC not enabled
+            ValueError: Enabled FDUC without a source CDUC
 
         Returns:
             int: Overall interpolation factor
@@ -145,6 +147,11 @@ class ad9084_dp_tx:
                 if fduc:
                     cducs = [self.fduc_source[i]]
                     for cduc in cducs:
+                        if cduc < 1:
+                            raise ValueError(
+                                f"FDUC {i} is enabled and its fduc_source is"
+                                f" {cduc}. CDUCs count from 1"
+                            )
                         if not self.cduc_enabled[cduc - 1]:
                             raise Exception(
                                 f"Source CDUC {cduc} not enabled for FDUC {i}"
@@ -193,5 +200,6 @@ class ad9084_dp_tx:
         datapath["fduc"]["interpolation"] = self.fduc_interpolation
         datapath["fduc"]["nco_frequencies"] = self.fduc_nco_frequencies
         datapath["fduc"]["nco_phases"] = self.fduc_nco_phases
+        datapath["fduc"]["sources"] = self.fduc_source
 
         return copy.deepcopy(datapath)

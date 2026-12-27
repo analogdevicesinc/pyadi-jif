@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import warnings
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+
+from adijif.fpgas.fpga import fpga_link_size
+from adijif.registry import COMPONENT_REGISTRY
 
 CONTRACT_NAME = "adi.jif-dt"
 CONTRACT_VERSION = "1.0"
@@ -99,7 +103,11 @@ class JesdLink:
 
 @dataclass(frozen=True)
 class ClockRequirement:
-    """A solved semantic clock requirement, independent of output placement."""
+    """A solved semantic clock requirement, independent of output placement.
+
+    ``rate_hz`` is a whole number. For a SYSREF that isn't one, it is the
+    nearest, and ``divider`` is what makes the clock.
+    """
 
     id: str
     role: Literal[
@@ -176,6 +184,7 @@ class JifDtContract:
         Physical clock output channels and device-tree labels are intentionally
         absent. A pyadi-dt board profile binds these semantic requirements later.
         """
+        _check_board_topology(system)
         converter = system.converter
         if isinstance(converter, list) or getattr(converter, "_nested", None):
             raise ValueError(
@@ -185,6 +194,15 @@ class JifDtContract:
         name = converter.name
         jesd = solution[f"jesd_{name}"]
         fpga_config = solution[f"fpga_{name}"]
+        chips = fpga_link_size(fpga_config, jesd)["instances"]
+        if chips > 1:
+            raise ValueError(
+                f"{CONTRACT_NAME} {CONTRACT_VERSION} cannot describe {chips}"
+                f" chips on one FPGA link ({name}.instances): a"
+                " link has one set of JESD parameters for the converter and"
+                " the FPGA, and each clock one sink"
+            )
+
         converter_type = converter.converter_type.lower()
         if converter_type == "adc":
             direction = "adc-to-fpga"
@@ -219,20 +237,158 @@ class JifDtContract:
             fpga_config=deepcopy(fpga_config),
         )
 
-        clocks = tuple(
+        lmfc_hz = jesd.get("multiframe_clock")
+        found = [
             _clock_requirement(
-                clock_name, clock, name, system.fpga.name, system.clock.name
+                clock_name,
+                clock,
+                name,
+                system.fpga.name,
+                system.clock.name,
+                lmfc_hz,
             )
             for clock_name, clock in solution["clock"]["output_clocks"].items()
-        )
+        ]
+        # A clock from outside takes no part to describe, only its rate
+        for source in getattr(system, "plls", ()):
+            if source.is_a_part:
+                continue
+            made = solution[f"clock_ext_pll_{source.name}"]["output_clocks"]
+            found += [
+                _clock_requirement(
+                    clock_name.removesuffix("_from_ext_pll"),
+                    clock,
+                    name,
+                    system.fpga.name,
+                    source.name,
+                    lmfc_hz,
+                )
+                for clock_name, clock in made.items()
+            ]
+        clocks = tuple(clock for clock, _ in found)
+        rounded = {
+            clock.id: exact for clock, exact in found if exact is not None
+        }
+        metadata = {"solver": system.solver, **_board_metadata(system)}
+        if rounded:
+            metadata["exact_rate_hz"] = rounded
+            _warn_of_rounded_rates(clocks, rounded, lmfc_hz)
         import adijif
 
         return cls(
             producer=Producer(version=adijif.__version__),
             jesd_links=(link,),
             clock_requirements=clocks,
-            metadata={"solver": system.solver},
+            metadata=metadata,
         )
+
+
+def _check_board_topology(system: Any) -> None:
+    """Refuse a board preset that contract 1.0 cannot describe.
+
+    A system that was not built from a board preset is not looked at.
+
+    Args:
+        system: Solved system.
+
+    Raises:
+        ValueError: The preset has several converters, a converter that
+            holds several links, or a PLL that makes a converter clock.
+            The message names them.
+    """
+    context = getattr(system, "board", None)
+    if context is None:
+        return
+    preset = context.preset
+    slots = preset.converters
+    made_by = [
+        node
+        for node in preset.plls
+        if COMPONENT_REGISTRY["pll"][node.part.lower()].is_a_part
+    ]
+    listing = ", ".join(f"{slot.slot} ({slot.part})" for slot in slots)
+    count = sum(slot.instances for slot in slots)
+    nested = getattr(system.converter, "_nested", None)
+    one = "the contract holds one non-nested converter"
+    if count > 1:
+        why = f"{one} and the board has {count}: {listing}"
+    elif nested:
+        why = f"{one} and {listing} holds several links: {', '.join(nested)}"
+    elif made_by:
+        plls = ", ".join(f"{node.name} ({node.part})" for node in made_by)
+        why = (
+            "the contract holds the outputs of the clock chip only and the"
+            f" board has a PLL that makes a clock of the converter: {plls}"
+        )
+    else:
+        return
+    raise ValueError(
+        f"{preset.name} cannot be exported with {CONTRACT_NAME}"
+        f" {CONTRACT_VERSION}: {why}"
+    )
+
+
+def _board_metadata(system: Any) -> dict[str, Any]:
+    """Name the board preset a system was built from.
+
+    The keys go in ``metadata``, the open mapping of the contract, so they
+    are an optional addition within version 1.0.
+
+    Args:
+        system: Solved system.
+
+    Returns:
+        Board, carrier, variant, HDL project, pin level, and the release
+        and boot directory (``None`` when the preset is not an entry of a
+        release). Empty for a system without a board preset.
+    """
+    context = getattr(system, "board", None)
+    if context is None:
+        return {}
+    preset = context.preset
+    entry = preset.entry
+    return {
+        "board": preset.board.name,
+        "carrier": preset.carrier,
+        "variant": preset.variant,
+        "release": entry.release if entry else None,
+        "boot_dir": entry.boot_dir if entry else None,
+        "hdl_project": preset.board.hdl_project,
+        "pin": context.pin,
+    }
+
+
+def _warn_of_rounded_rates(
+    clocks: tuple[ClockRequirement, ...],
+    rounded: dict[str, float],
+    lmfc_hz: float | None,
+) -> None:
+    """Say which rates of a contract are not the solved ones.
+
+    Args:
+        clocks: The clocks of the contract.
+        rounded: Solved rate of each clock with a rounded one, by its ID.
+        lmfc_hz: LMFC or LEMC of the link.
+    """
+    listing = ", ".join(
+        f"{clock.id} is {rounded[clock.id]!r} Hz and exported as"
+        f" {clock.rate_hz}"
+        for clock in clocks
+        if clock.id in rounded
+    )
+    whole = lmfc_hz is not None and lmfc_hz == int(lmfc_hz)
+    warnings.warn(
+        f"{CONTRACT_NAME} {CONTRACT_VERSION} has whole rates only: {listing}."
+        " metadata.exact_rate_hz has the solved rate."
+        + (
+            f" The LMFC of {lmfc_hz} Hz is whole, so SYSREF can be: ask for"
+            " such a rate with clocks.constrain"
+            if whole
+            else ""
+        ),
+        # The caller of system.export_config
+        stacklevel=4,
+    )
 
 
 def _clock_requirement(
@@ -241,11 +397,40 @@ def _clock_requirement(
     converter_name: str,
     fpga_name: str,
     source_name: str,
-) -> ClockRequirement:
-    """Translate one semantic requested clock from a solved clock configuration."""
+    lmfc_hz: float | None = None,
+) -> tuple[ClockRequirement, float | None]:
+    """Translate one semantic requested clock from a solved clock configuration.
+
+    The contract has whole rates. A SYSREF divides the LMFC or LEMC, which is
+    often not a whole number of hertz, and then no SYSREF of the link is. If a
+    channel divider makes it, the rate is rounded: the divider is exact, so
+    with the rate it divides, which is not in the contract, it still says the
+    solved one. Any other clock has to be whole.
+
+    Args:
+        clock_name: Name of the clock in the solution.
+        config: Its rate, its divider and its source.
+        converter_name: Name of the converter.
+        fpga_name: Name of the FPGA.
+        source_name: Name of the chip that makes the clock.
+        lmfc_hz: LMFC or LEMC of the link.
+
+    Returns:
+        tuple[ClockRequirement, float | None]: The requirement, and the
+        solved rate when the one of the requirement is rounded.
+
+    Raises:
+        ValueError: The rate is not a whole number of hertz, and nothing
+            else in the contract says it.
+    """
     lower = clock_name.lower()
     converter_id = _semantic_id(converter_name)
-    if lower.endswith("_sysref"):
+    if lower == f"{fpga_name.lower()}_sysref":
+        # Contract 1.0 has no role of its own for it
+        role = "other"
+        sink = fpga_name
+        requirement_id = f"{converter_id}.fpga-sysref"
+    elif lower.endswith("_sysref"):
         role = "converter-sysref"
         sink = converter_name
         requirement_id = f"{converter_id}.sysref"
@@ -266,12 +451,34 @@ def _clock_requirement(
         sink = clock_name
         requirement_id = _semantic_id(clock_name)
 
+    rate = config["rate"]
+    if config.get("source") == "sysref_generator" and rate != int(rate):
+        raise ValueError(
+            f"{clock_name}.rate_hz must be a positive integral Hz value, and"
+            f" the SYSREF generator of the {source_name} makes {rate} Hz. "
+            + (
+                f"No divider of the LMFC of {lmfc_hz} Hz gives a whole rate."
+                " Let"
+                if lmfc_hz is not None and lmfc_hz != int(lmfc_hz)
+                else "Ask for another rate with clock.sysref, or let"
+            )
+            + " the channel dividers make it with clock.sysref_from ="
+            " 'channel_divider'"
+        )
     divider = config.get("divider")
-    return ClockRequirement(
+    exact = None
+    if (
+        requirement_id.endswith("sysref")
+        and divider is not None
+        and rate != int(rate)
+    ):
+        exact, rate = float(rate), round(rate)
+    requirement = ClockRequirement(
         id=requirement_id,
         role=role,
         sink=sink,
-        rate_hz=_integer_hz(config["rate"], f"{clock_name}.rate_hz"),
+        rate_hz=_integer_hz(rate, f"{clock_name}.rate_hz"),
         source=source_name,
         divider=int(divider) if divider is not None else None,
     )
+    return requirement, exact

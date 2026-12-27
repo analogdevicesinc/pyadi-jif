@@ -1,6 +1,8 @@
 """Translation methods for solvers and module."""
 
-from typing import List, Optional, Union
+import math
+from numbers import Real
+from typing import Any, List, Optional, Union
 
 import numpy as np
 
@@ -16,6 +18,87 @@ from adijif.solvers import (
     binary_var,
     integer_var,
 )
+
+RATE_TOLERANCE = 1e-9
+"""Largest relative difference between two rates that are one rate: what the
+arithmetic on floats leaves, not an offset of a clock."""
+
+
+def _is_known(value: Any) -> bool:
+    """Tell a number from a solver expression.
+
+    Args:
+        value (Any): Rate as a part returns or asks for it.
+
+    Returns:
+        bool: True for a number.
+    """
+    return isinstance(value, Real) and not isinstance(value, bool)
+
+
+def _fraction_noise(*rates: Any) -> float:  # noqa: ANN401
+    """Tell how far a PLL with a fraction can be off its lane rate.
+
+    A fraction has to make the lane rate exactly: the two ends of a link run
+    from one clock, and a lane that is off slips against its device clock. A
+    step of the modulator can come close without that. From 108.03 MHz it
+    comes within 6e-4 Hz of 10 Gbps.
+
+    Args:
+        rates (Any): Lane rate and reference in hertz, each a number or an
+            expression.
+
+    Returns:
+        float: Offset of VCO times M in hertz. It is float arithmetic, four
+        steps at 64 GHz, unless a given rate is not a whole number of hertz.
+        That one can be typed to a millionth of a hertz. A sample rate that
+        is typed so can be too far off: the lane rate has many times its
+        rounding.
+    """
+    typed = any(_is_known(rate) and rate % 1 for rate in rates)
+    return 1e-4 if typed else 3e-5
+
+
+def _exceeds(rate: Union[int, float], limit: Union[int, float]) -> bool:
+    """Whether a rate is above a limit, and not only by float arithmetic.
+
+    A lane rate worked back from a sample rate can end a step above the
+    limit it is at.
+
+    Args:
+        rate (int, float): Rate, a number.
+        limit (int, float): Highest rate allowed.
+
+    Returns:
+        bool: True above the limit by more than :data:`RATE_TOLERANCE`.
+    """
+    return rate > limit and not math.isclose(
+        rate, limit, rel_tol=RATE_TOLERANCE
+    )
+
+
+def _snapped(rate: Any, low: float, high: float) -> Any:  # noqa: ANN401
+    """Move a rate that float arithmetic took past a limit back to it.
+
+    The solver compares a rate with a limit almost exactly, so that a clock
+    of 4000000000.0000005 Hz has no solution where 4 GHz has one.
+
+    Args:
+        rate (Any): Rate, a number or an expression of the solver.
+        low (float): Lowest rate allowed.
+        high (float): Highest rate allowed.
+
+    Returns:
+        Any: The limit for a rate that is past it by no more than
+        :data:`RATE_TOLERANCE`, and the rate itself otherwise.
+    """
+    if not _is_known(rate):
+        return rate
+    if rate > high and not _exceeds(rate, high):
+        return high
+    if rate < low and not _exceeds(low, rate):
+        return low
+    return rate
 
 
 class gekko_translation:
@@ -64,17 +147,82 @@ class gekko_translation:
 
         Raises:
             Exception: Unknown solver selected
+            ValueError: GEKKO, which takes no equation without a variable,
+                and one between two numbers is not met.
         """
         if not isinstance(eqs, list):
             eqs = [eqs]
 
         if self.solver == "gekko":
+            # Two numbers compare to a truth value, not to an equation
+            known = [eq for eq in eqs if isinstance(eq, (bool, np.bool_))]
+            if not all(known):
+                raise ValueError(
+                    "No solution: two rates that are given contradict"
+                )
+            eqs = [eq for eq in eqs if not isinstance(eq, (bool, np.bool_))]
             self.model.Equations(eqs)
         elif self.solver == "CPLEX":
             for eq in eqs:
                 self.model.add_constraint(eq)
         else:
             raise Exception(f"Unknown solver {self.solver}")
+
+    @staticmethod
+    def _same_rate(rate: Any, other: Any) -> Any:  # noqa: ANN401
+        """Compare two rates in a rule for the solver.
+
+        Args:
+            rate (Any): Rate, a number or an expression.
+            other (Any): Rate, a number or an expression.
+
+        Returns:
+            Any: The equation of the two, or its truth when both are
+            numbers. Then the last bits of the floats do not count.
+        """
+        if _is_known(rate) and _is_known(other):
+            return math.isclose(rate, other, rel_tol=RATE_TOLERANCE)
+        return rate == other
+
+    def _connect_rates(
+        self,
+        output: Any,  # noqa: ANN401
+        required: Any,  # noqa: ANN401
+        name: str,
+    ) -> None:
+        """Make the rate of an output the one a part asks for.
+
+        Usually one of the two is a solver expression. Where the output has
+        a rate that is given, no solver has to look for it: two numbers are
+        compared here, and a mismatch says so. A given rate and an
+        expression are held together within :data:`RATE_TOLERANCE`, so that
+        a third of a rate need not have the last bit of what the solver
+        works out.
+
+        Args:
+            output (Any): Rate of the output, a number or an expression.
+            required (Any): Rate asked for, a number or an expression.
+            name (str): Name of the output, for the error message.
+
+        Raises:
+            ValueError: Both rates are known and differ.
+        """
+        if not _is_known(output) or (
+            self.solver == "gekko" and not _is_known(required)
+        ):
+            self._add_equation([output == required])
+        elif not _is_known(required):
+            self._add_equation(
+                [
+                    required >= output * (1 - RATE_TOLERANCE),
+                    required <= output * (1 + RATE_TOLERANCE),
+                ]
+            )
+        elif not math.isclose(output, required, rel_tol=RATE_TOLERANCE):
+            raise ValueError(
+                f"{name} has a rate of {output} Hz, and what it clocks"
+                f" needs {required} Hz"
+            )
 
     def _get_val(
         self,
@@ -182,6 +330,9 @@ class gekko_translation:
         """
         if isinstance(val, list) and len(val) > 1:
             return self._convert_list(val, name, default)
+        if isinstance(val, list) and val:
+            # A constant of GEKKO is one number
+            (val,) = val
         if name:
             name + "_Const"
         return self.model.Const(value=val, name=name)

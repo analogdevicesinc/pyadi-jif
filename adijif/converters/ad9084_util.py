@@ -1,8 +1,11 @@
 """AD9084 MxFE Utility Functions."""
 
+import functools
 import json
+import math
 import os
-from typing import Dict, Union
+import warnings
+from typing import Dict, List, Union
 
 import pandas as pd
 
@@ -41,6 +44,47 @@ def _convert_to_config(
     }
 
 
+def jesd_defaults(F: int, Np: int, jesd_class: str) -> Dict[str, int]:
+    """Work out the link parameters the mode table has no column for.
+
+    The spreadsheet has M, L, S, F and Np of each mode. The rest follows from
+    them:
+
+    - ``K`` of a JESD204C link: K frames of F octets fill an extended
+      multiblock of E multiblocks, of 256 octets of a lane each, so
+      K * F = 256 * E. E is the smallest whole number that makes K one,
+      F / gcd(F, 256). LEMC is then the lane rate / (66 * 32 * E), as the
+      Linux driver has it (drivers/jesd204/jesd204-core.c:415-419 at
+      4b2e305bc496). The device profiles at hand agree: seven of the
+      release, for F of 1, 2, 3 and 8, and two of version 9, for F of 1 and
+      4.
+    - ``K`` of a JESD204B link: 32, the most the standard has. It meets
+      17 <= F * K <= 1024 for each F of the table, 1 to 32, where a smaller
+      one does not for F = 1. A larger LMFC period is the safe choice for
+      deterministic latency. UNCONFIRMED for the part: its data sheet leaves
+      the modes to UG-2300, which was not at hand, and no profile at hand is
+      JESD204B.
+    - ``N``: Np, no tail bits. All profiles have it so.
+    - ``HD``: 1 when the octets of a frame on a lane do not hold whole
+      samples, so that a sample is split over lanes. This is the definition
+      of the standard. The profiles agree: 1 for F = 1 and 0 for F of 2, 4
+      and 8 with Np = 16, 0 for F = 3 with Np = 12. UNCONFIRMED against
+      UG-2300 for the modes without a profile, above all where it is not
+      the same as F = 1: 16, 18, 36, 56, 72 and 74 (F > 1, split) and the
+      modes with F = 1 and Np = 8 (whole samples).
+
+    Args:
+        F (int): Octets per frame and lane.
+        Np (int): Bits per sample on the link.
+        jesd_class (str): ``"jesd204b"`` or ``"jesd204c"``.
+
+    Returns:
+        Dict[str, int]: ``K``, ``N`` and ``HD``.
+    """
+    K = 256 // math.gcd(F, 256) if jesd_class == "jesd204c" else 32
+    return {"K": K, "N": Np, "HD": 1 if 8 * F % Np else 0}
+
+
 def _load_rx_config_modes(part: str) -> Dict:
     """Load RX JESD configuration tables from file.
 
@@ -77,6 +121,24 @@ def _load_tx_config_modes(part: str) -> Dict:
     )
 
 
+@functools.lru_cache(maxsize=None)
+def _read_sheet(filename: str, sheet_name: str) -> pd.DataFrame:
+    """Read a worksheet once: the AD9084 and the AD9088 share them.
+
+    The frame is the one in the cache. A caller must not change it.
+
+    Args:
+        filename (str): Excel filename inside the resources directory.
+        sheet_name (str): Worksheet name.
+
+    Returns:
+        pd.DataFrame: The worksheet.
+    """
+    loc = os.path.dirname(__file__)
+    with open(os.path.join(loc, "resources", filename), "rb") as f:
+        return pd.read_excel(f, sheet_name=sheet_name)
+
+
 def _read_table_xlsx(filename: str, part: str, sheet_name: str) -> Dict:
     """Parse JESD configuration table from an Excel file.
 
@@ -86,14 +148,11 @@ def _read_table_xlsx(filename: str, part: str, sheet_name: str) -> Dict:
         sheet_name (str): Worksheet name to read ("JTX_RxPath" or "JRX_TxPath").
 
     Returns:
-        Dict: Nested dict keyed by jesd class then mode number string.
+        Dict: Nested dict keyed by jesd class then mode number string. It
+        belongs to the caller: every call builds new ones.
     """
-    loc = os.path.dirname(__file__)
-    fn = os.path.join(loc, "resources", filename)
-    table = pd.read_excel(open(fn, "rb"), sheet_name=sheet_name)
-
     # Normalize TX-specific column names if reading the TX sheet
-    table = table.rename(
+    table = _read_sheet(filename, sheet_name).rename(
         columns={
             "Parameter\n/Mode": "Mode",
             "M ": "M",
@@ -124,21 +183,202 @@ def _read_table_xlsx(filename: str, part: str, sheet_name: str) -> Dict:
             "M": int(row["M"]),
             "F": int(row["F"]),
             "S": int(row["S"]),
-            "HD": 1,
             "Np": int(row["Np"]),
         }
 
-        if has_204b:
-            b_cfg = cfg.copy()
-            b_cfg["jesd_class"] = "jesd204b"
-            modes_204b[mode_str] = b_cfg
-
-        if has_204c:
-            c_cfg = cfg.copy()
-            c_cfg["jesd_class"] = "jesd204c"
-            modes_204c[mode_str] = c_cfg
+        for listed, jesd_class, modes in (
+            (has_204b, "jesd204b", modes_204b),
+            (has_204c, "jesd204c", modes_204c),
+        ):
+            if listed:
+                modes[mode_str] = {
+                    **cfg,
+                    **jesd_defaults(cfg["F"], cfg["Np"], jesd_class),
+                    "jesd_class": jesd_class,
+                }
 
     return {"jesd204b": modes_204b, "jesd204c": modes_204c}
+
+
+# CDDC decimation by drc_ratio of a profile, by the major version of the
+# profile. Version 10 has no code 5: enum adi_apollo_cddc_ratio in
+# drivers/iio/trx-rf/ad9088/public/inc/apollo_cpu_device_profile_types.h:547-555
+# at Linux 4b2e305bc496.
+_CDDC_DECIMATION = {
+    9: {0: 1, 1: 2, 2: 3, 3: 4, 4: 6, 5: 12},
+    10: {0: 1, 1: 2, 2: 3, 3: 4, 4: 6, 6: 12},
+}
+
+# Parameters of a link, and by how much the profile states each of them less
+_LINK_KEYS = {
+    "L": ("l_minus1", 1),
+    "F": ("f_minus1", 1),
+    "M": ("m_minus1", 1),
+    "S": ("s_minus1", 1),
+    "HD": ("high_dens", 0),
+    "K": ("k_minus1", 1),
+    "N": ("n_minus1", 1),
+    "Np": ("np_minus1", 1),
+    "E": ("e_minus1", 1),
+    "CS": ("cs", 0),
+}
+
+
+def _check_profile_version(profile_json: str, profile_data: Dict) -> None:
+    """Refuse a profile whose version the importer was not checked with.
+
+    Args:
+        profile_json (str): Path of the profile, for the messages.
+        profile_data (Dict): Contents of the profile.
+
+    Raises:
+        KeyError: The profile has no version or another one.
+    """
+    version = profile_data.get("profile_cfg", {}).get("profile_version")
+    if version is None:
+        raise KeyError(
+            f"ERROR {profile_json} because 'profile_cfg' "
+            + f"key is missing in {profile_json}"
+        )
+    found = (version["major"], version["minor"], version["patch"])
+    # The driver looks at major and minor only (ad9088_dt.c:251-252 at Linux
+    # 4b2e305bc496)
+    if found != (9, 1, 0) and found[:2] != (10, 1):
+        raise KeyError(
+            f"ERROR {profile_json} because 'profile_version' is not "
+            + f"supported: {version}. Supported are 9.1.0 and 10.1.x"
+        )
+
+
+def _parse_link(profile_json: str, profile_data: Dict, rtx: str) -> Dict:
+    """Read the first JESD204 link of a direction.
+
+    Args:
+        profile_json (str): Path of the profile, for the messages.
+        profile_data (Dict): Contents of the profile.
+        rtx (str): ``"jtx"`` for the ADC, ``"jrx"`` for the DAC.
+
+    Returns:
+        Dict: ``framing``, the parameters a converter model has too as
+        numbers, and ``link`` with what else the profile says about the link:
+        ``E``, ``subclass``, ``link_in_use`` and ``quick_mode_id``.
+
+    Raises:
+        KeyError: The profile leaves out a parameter.
+        ValueError: The link is JESD204B, or K and F do not make E
+            multiblocks.
+    """
+    common = profile_data[rtx][0]["common_link_cfg"]
+    cfg = {"jtx": "tx_link_cfg", "jrx": "rx_link_cfg"}[rtx]
+    link = profile_data[rtx][0][cfg][0]
+    in_use = bool(link.get("link_in_use", True))
+    # The settings of a link that is off are zeros
+    if in_use and common["ver"] == 0:
+        raise ValueError(
+            f"Skipping {profile_json} because it is a JESD204B profile"
+        )
+    settings = {}
+    for setting, (key, offset) in _LINK_KEYS.items():
+        if key not in link:
+            raise KeyError(
+                f"Skipping {profile_json} because {key} "
+                + f"key is missing in {rtx} {cfg}"
+            )
+        settings[setting] = int(link[key]) + offset
+    K, F, E = settings["K"], settings["F"], settings["E"]
+    if in_use and K * F != 256 * E:
+        raise ValueError(
+            f"{profile_json}: K={K} and F={F} of {rtx} {cfg} do not fill"
+            f" E={E} multiblocks of 256 octets"
+        )
+    if link.get("quick_mode_id") is None:
+        raise KeyError(
+            f"Skipping {profile_json} because 'quick_mode_id' "
+            + f"key is missing in {rtx} {cfg}"
+        )
+    del settings["E"]
+    return {
+        "framing": settings,
+        "link": {
+            "E": E,
+            "subclass": common.get("subclass"),
+            "link_in_use": in_use,
+            "quick_mode_id": link["quick_mode_id"],
+        },
+    }
+
+
+def _fduc_sources(profile_json: str, tx: Dict) -> List[int]:
+    """Read which coarse path each fine transmit path of a side adds to.
+
+    ``fduc_cduc_summer`` has a mask for each coarse path, with bit n for fine
+    path n (adi_apollo_tx.c:507-518, ad9088.c:783-790 and
+    adi_apollo_fduc_types.h:31-34 in drivers/iio/trx-rf/ad9088 at Linux
+    4b2e305bc496). A side has 4 fine and 2 coarse paths.
+
+    Args:
+        profile_json (str): Path of the profile, for the messages.
+        tx (Dict): Transmit path of one side.
+
+    Returns:
+        List[int]: The coarse path of each of the 8 fine paths of the model,
+        from 1, and 0 for one that is off. The last 4 are side B, and are
+        off.
+    """
+    masks = tx.get("tx_mux_summer_xbar", {}).get("fduc_cduc_summer", [])[:2]
+    sources = [0] * 8
+    for fine in range(4):
+        fed = [i for i, mask in enumerate(masks, 1) if mask >> fine & 1]
+        if not fed:
+            continue
+        # The model has one coarse path for each. The driver takes the first
+        # as well where it needs one
+        sources[fine] = fed[0]
+        if len(fed) > 1:
+            warnings.warn(
+                f"{profile_json} feeds CDUCs {fed} from FDUC {fine}, counted"
+                f" from 1 and from 0. The model has CDUC {fed[0]} only",
+                stacklevel=2,
+            )
+    return sources
+
+
+def _parse_datapath(profile_json: str, profile_data: Dict) -> Dict:
+    """Read the rate changes and the fine transmit crossbar of side A.
+
+    Args:
+        profile_json (str): Path of the profile, for the messages.
+        profile_data (Dict): Contents of the profile.
+
+    Returns:
+        Dict: Decimation and interpolation of the first path of each stage,
+        and ``fduc_source`` as the converter model has it, when the profile
+        has the crossbar and connects a path.
+
+    Raises:
+        ValueError: The decimation code is none of version 10.
+    """
+    rx, tx = profile_data["rx_path"][0], profile_data["tx_path"][0]
+    code = rx["rx_cddc"][0]["drc_ratio"]
+    version = profile_data.get("profile_cfg", {}).get("profile_version", {})
+    if version.get("major", 9) >= 10:
+        if code not in _CDDC_DECIMATION[10]:
+            raise ValueError(
+                f"{profile_json}: {code} is no CDDC drc_ratio of a version"
+                f" 10 profile, which has {list(_CDDC_DECIMATION[10])}"
+            )
+        cddc_decimation = _CDDC_DECIMATION[10][code]
+    else:
+        cddc_decimation = _CDDC_DECIMATION[9].get(code, code)
+    sources = _fduc_sources(profile_json, tx)
+    return {
+        **({"fduc_source": sources} if any(sources) else {}),
+        "cddc_decimation": cddc_decimation,
+        # The only stage that has the exponent
+        "fddc_decimation": 2 ** int(rx["rx_fddc"][0]["drc_ratio"]),
+        "cduc_interpolation": int(tx["tx_cduc"][0]["drc_ratio"]),
+        "fduc_interpolation": int(tx["tx_fduc"][0]["drc_ratio"]),
+    }
 
 
 def parse_json_config(
@@ -146,249 +386,123 @@ def parse_json_config(
 ) -> Dict:
     """Parse Apollo profiles and extract desired part information.
 
+    Profiles of version 9.1.0 and 10.1.x are read. The first link and the
+    first paths of side A are taken.
+
     Args:
         profile_json (str): Path to the profile JSON file.
         bypass_version_check (bool): If True, bypasses the version check for
-            the profile.
+            the profile. The CDDC decimation is read as version 10 has it if
+            the profile says it is of version 10 or later, else as version 9.
 
     Returns:
         Dict: A dictionary containing parsed configuration data.
+        ``jesd_settings`` has the framing of the ``jtx`` (ADC) and ``jrx``
+        (DAC) link under the names of the converter model: L, F, M, S, HD,
+        K, N, Np and CS. ``jesd_links`` has ``E``, ``subclass``,
+        ``link_in_use`` and ``quick_mode_id`` of both.
 
     Raises:
-        FileNotFoundError: If the summary or profile JSON file does not exist.
+        FileNotFoundError: If the profile JSON file does not exist.
         KeyError: If required keys are missing in the JSON data.
-        Exception: If the profile is not supported or if it is a JESD204B profile.
+        ValueError: If a value of the profile is not possible, or if it is a
+            JESD204B profile.
+        Exception: If the profile is not supported.
     """
-    use_summary = False  # cannot use summary for now as its broken in ACE
-    summary_json = None  # Needed for lint
-    if use_summary:
-        if not os.path.exists(summary_json):
-            raise FileNotFoundError(
-                f"Summary JSON file does not exist: {summary_json}"
-            )
     if not os.path.exists(profile_json):
         raise FileNotFoundError(
             f"Profile JSON file does not exist: {profile_json}"
         )
-    full_profile_filename = os.path.abspath(profile_json)
-
-    with open(full_profile_filename, "r") as f:
+    with open(profile_json, "r") as f:
         profile_data = json.load(f)
 
-    # Check version
     if not bypass_version_check:
-        if (
-            "profile_cfg" not in profile_data
-            or "profile_version" not in profile_data["profile_cfg"]
-        ):
-            raise KeyError(
-                f"ERROR {profile_json} because 'profile_cfg' "
-                + f"key is missing in {profile_json}"
-            )
+        _check_profile_version(profile_json, profile_data)
 
-        profile_version = profile_data["profile_cfg"]["profile_version"]
-        if (
-            profile_version["major"] != 9
-            or profile_version["minor"] != 1
-            or profile_version["patch"] != 0
-        ):
-            raise KeyError(
-                f"ERROR {profile_json} because 'profile_version' is not "
-                + f"supported: {profile_version}"
-            )
+    if profile_data["profile_cfg"]["is_8t8r"]:
+        raise Exception("AD9088 is not supported")
 
-    if use_summary:
-        with open(summary_json, "r") as f:
-            summary_data = json.load(f)
-
-        summary_file = summary_json
-
-    iduc = os.path.basename(profile_json)
-    iduc = iduc.replace(".json", "")
-
-    df_row = {
-        "id": iduc,
-        "profile_name": None,
-        "device_clock_Hz": None,
-        "core_clock_Hz": None,
-        "common_lane_rate_Hz": None,
-        "rx_jesd_mode": None,
-        "tx_jesd_mode": None,
-        # "failed_reason": None,
-        "is_8t8r": None,
-        "jesd_settings": None,
-        "datapath": None,
-        # "jif_model": None,
-        # "dts_file": None,
-        # "bin_filename": None,
-        # "hdl_build_id": None,
-    }
-
-    if use_summary:
-        if "is_8t8r" not in summary_data:
-            raise Exception("AD9088 is not supported")
-
-        if "is_8t8r" in summary_data and summary_data["is_8t8r"]:
-            raise Exception("AD9088 is not supported")
-
-    else:
-        df_row["is_8t8r"] = profile_data["profile_cfg"]["is_8t8r"]
-        if df_row["is_8t8r"]:
-            raise Exception("AD9088 is not supported")
-
-    if use_summary:
-        device_clock_Hz = summary_data["general_info"]["device_clock_Hz"]
-    else:
-        device_clock_Hz = profile_data["clk_cfg"]["dev_clk_freq_kHz"] * 1000
+    # Version 10 has the device clock in Hz and version 9 in kHz
+    clk_cfg = profile_data["clk_cfg"]
+    device_clock_Hz = clk_cfg.get("dev_clk_freq_Hz")
+    if device_clock_Hz is None and clk_cfg.get("dev_clk_freq_kHz") is not None:
+        device_clock_Hz = clk_cfg["dev_clk_freq_kHz"] * 1000
     if device_clock_Hz is None:
         raise KeyError(
-            f"Skipping {profile_data} because 'device_clock_Hz' key is missing"
-        )
-    df_row["device_clock_Hz"] = device_clock_Hz
-
-    if use_summary:
-        core_clock_Hz = summary_data["general_info"]["fpga_clock_Hz"]
-        if core_clock_Hz is None:
-            raise KeyError(
-                f"Skipping {profile_data} because 'core_clock_Hz' key is missing"
-            )
-        df_row["core_clock_Hz"] = core_clock_Hz
-
-    if use_summary:
-        common_lane_rate_Hz = summary_data["general_info"][
-            "common_lane_rate_Hz"
-        ]
-        if common_lane_rate_Hz is None:
-            raise KeyError(
-                f"Skipping {profile_data} because 'common_lane_rate_Hz' key is missing"
-            )
-    else:
-        common_lane_rate_Hz = (
-            profile_data["jtx"][0]["common_link_cfg"]["lane_rate_kHz"] * 1000
+            f"Skipping {profile_json} because neither 'dev_clk_freq_Hz' nor"
+            " 'dev_clk_freq_kHz' is in its clk_cfg"
         )
 
-    df_row["common_lane_rate_Hz"] = common_lane_rate_Hz
-
-    # Parse datapath config
-    path = 0
-    if use_summary:
-        cddc_decimation = summary_data["rx_routes"][path]["cdrc"]
-        fddc_decimation = summary_data["rx_routes"][path]["fdrc"]
-        cduc_interpolation = summary_data["tx_routes"][path]["cdrc"]
-        fduc_interpolation = summary_data["tx_routes"][path]["fdrc"]
-    else:
-        cddc_decimation = profile_data["rx_path"][0]["rx_cddc"][0]["drc_ratio"]
-        fddc_decimation = profile_data["rx_path"][0]["rx_fddc"][0]["drc_ratio"]
-        cduc_interpolation = profile_data["tx_path"][0]["tx_cduc"][0][
-            "drc_ratio"
+    links = {
+        rtx: _parse_link(profile_json, profile_data, rtx)
+        for rtx in ("jtx", "jrx")
+    }
+    name = os.path.basename(profile_json).replace(".json", "")
+    return {
+        "id": name,
+        "profile_name": name,
+        "device_clock_Hz": device_clock_Hz,
+        "core_clock_Hz": None,
+        "common_lane_rate_Hz": profile_data["jtx"][0]["common_link_cfg"][
+            "lane_rate_kHz"
         ]
-        fduc_interpolation = profile_data["tx_path"][0]["tx_fduc"][0][
-            "drc_ratio"
-        ]
-
-        if cddc_decimation == 0:
-            cddc_decimation = 1
-        elif cddc_decimation == 1:
-            cddc_decimation = 2
-        elif cddc_decimation == 2:
-            cddc_decimation = 3
-        elif cddc_decimation == 3:
-            cddc_decimation = 4
-        elif cddc_decimation == 4:
-            cddc_decimation = 6
-        elif cddc_decimation == 5:
-            cddc_decimation = 12
-
-        fddc_decimation = int(fddc_decimation)
-        fddc_decimation = 2**fddc_decimation
-
-        cduc_interpolation = int(cduc_interpolation)
-
-        # THIS IS REALLY BIZARRE but how the profile gen works
-        fduc_interpolation = int(fduc_interpolation)
-
-    df_row["datapath"] = {
-        "cddc_decimation": cddc_decimation,
-        "fddc_decimation": fddc_decimation,
-        "cduc_interpolation": cduc_interpolation,
-        "fduc_interpolation": fduc_interpolation,
+        * 1000,
+        "rx_jesd_mode": links["jtx"]["link"]["quick_mode_id"],
+        "tx_jesd_mode": links["jrx"]["link"]["quick_mode_id"],
+        "is_8t8r": False,
+        "jesd_settings": {k: link["framing"] for k, link in links.items()},
+        "jesd_links": {k: link["link"] for k, link in links.items()},
+        "datapath": _parse_datapath(profile_json, profile_data),
     }
 
-    # Parse JESD204 config
-    link_index = 0
-    lane_index = 0
-    rx_jesd_mode = profile_data["jtx"][link_index]["tx_link_cfg"][lane_index][
-        "quick_mode_id"
-    ]
-    tx_jesd_mode = profile_data["jrx"][link_index]["rx_link_cfg"][lane_index][
-        "quick_mode_id"
-    ]
 
-    if profile_data["jtx"][link_index]["common_link_cfg"]["ver"] == 0:
-        # JESD204B
-        raise Exception(
-            f"Skipping {summary_file} because it is a JESD204B profile"
-        )
-    if profile_data["jrx"][link_index]["common_link_cfg"]["ver"] == 0:
-        # JESD204B
-        raise Exception(
-            f"Skipping {summary_file} because it is a JESD204B profile"
-        )
+def _link_in_use(profile_settings: Dict, rtx: str) -> bool:
+    """Whether a profile uses the JESD204 link of a direction.
 
-    df_row["jesd_settings"] = {}
-    for rtx, cfg in zip(["jtx", "jrx"], ["tx_link_cfg", "rx_link_cfg"]):
-        df_row["jesd_settings"][rtx] = {}
-        for setting, jesd_setting_key in zip(
-            ["L", "F", "M", "S", "HD", "K", "N", "Np"],
-            [
-                "l_minus1",
-                "f_minus1",
-                "m_minus1",
-                "s_minus1",
-                "high_dens",
-                "k_minus1",
-                "n_minus1",
-                "np_minus1",
-            ],
-        ):
-            if setting in ["N", "K"]:
-                continue
-            if (
-                jesd_setting_key
-                not in profile_data[rtx][link_index][cfg][lane_index]
-            ):
-                raise KeyError(
-                    f"Skipping {summary_file} because {jesd_setting_key} "
-                    + f"key is missing in {rtx} {cfg}"
-                )
-            if setting == "HD":
-                df_row["jesd_settings"][rtx][setting] = profile_data[rtx][
-                    link_index
-                ][cfg][lane_index][jesd_setting_key]
-            else:
-                df_row["jesd_settings"][rtx][setting] = (
-                    int(
-                        profile_data[rtx][link_index][cfg][lane_index][
-                            jesd_setting_key
-                        ]
-                    )
-                    + 1
-                )
+    Args:
+        profile_settings (Dict): The profile settings dictionary.
+        rtx (str): ``"jtx"`` for the ADC, ``"jrx"`` for the DAC.
 
-    if rx_jesd_mode is None:
-        raise KeyError(
-            f"Skipping {summary_file} because 'rx_jesd_mode' key is missing"
-        )
-    df_row["rx_jesd_mode"] = rx_jesd_mode
-    if tx_jesd_mode is None:
-        raise KeyError(
-            f"Skipping {summary_file} because 'tx_jesd_mode' key is missing"
-        )
-    df_row["tx_jesd_mode"] = tx_jesd_mode
-    profile_name = os.path.basename(full_profile_filename)
-    df_row["profile_name"] = profile_name.replace(".json", "")
+    Returns:
+        bool: True also for settings that do not say.
+    """
+    links = profile_settings.get("jesd_links", {})
+    return links.get(rtx, {}).get("link_in_use", True)
 
-    return df_row
+
+def _apply_link(
+    conv: converter, profile_settings: Dict, rtx: str, jesd_class: str
+) -> None:
+    """Set the framing of a converter to the one of a profile.
+
+    K, N, CS and HD are not part of the mode, so they are set after it. The
+    subclass is not applied: the driver takes it from the device tree and
+    writes it over the one of the profile (ad9088_dt.c:237-262 at Linux
+    4b2e305bc496). ``sysref_source`` of the converter says whether the link
+    has a SYSREF.
+
+    Args:
+        conv (converter): One direction of the part.
+        profile_settings (Dict): The profile settings dictionary. K, N, CS
+            and HD of a link may be left out.
+        rtx (str): ``"jtx"`` for the ADC, ``"jrx"`` for the DAC.
+        jesd_class (str): JESD class to use.
+
+    Raises:
+        ValueError: The profile does not use the link.
+    """
+    if not _link_in_use(profile_settings, rtx):
+        raise ValueError(
+            f"The profile does not use the JESD204 link of {conv.name}"
+        )
+    link = profile_settings["jesd_settings"][rtx]
+    framing = {key: link[key] for key in ("M", "L", "S", "Np")}
+    mode = get_jesd_mode_from_params(conv, **framing, jesd_class=jesd_class)
+    assert mode, f"Could not find {jesd_class} mode for {framing}"
+    conv.set_quick_configuration_mode(mode[0]["mode"], jesd_class)
+    for key in ("K", "N", "CS", "HD"):
+        if key in link:
+            setattr(conv, key, link[key])
 
 
 def _apply_rx_settings(
@@ -411,18 +525,7 @@ def _apply_rx_settings(
     conv.datapath.fddc_enabled = [True] * 8
 
     # jtx = JESD Transmitter path = ADC output
-    M = profile_settings["jesd_settings"]["jtx"]["M"]
-    L = profile_settings["jesd_settings"]["jtx"]["L"]
-    S = profile_settings["jesd_settings"]["jtx"]["S"]
-    Np = profile_settings["jesd_settings"]["jtx"]["Np"]
-
-    mode = get_jesd_mode_from_params(
-        conv, M=M, L=L, S=S, Np=Np, jesd_class=jesd_class
-    )
-    assert mode, (
-        f"Could not find {jesd_class} mode for M={M}, L={L}, S={S}, Np={Np}"
-    )
-    conv.set_quick_configuration_mode(mode[0]["mode"], jesd_class)
+    _apply_link(conv, profile_settings, "jtx", jesd_class)
 
 
 def _apply_tx_settings(
@@ -442,21 +545,16 @@ def _apply_tx_settings(
     conv.sample_clock = converter_rate / (cduc_interp * fduc_interp)
     conv.datapath.cduc_interpolation = cduc_interp
     conv.datapath.fduc_interpolation = fduc_interp
-    conv.datapath.fduc_enabled = [True] * 8
+    # The crossbar of the model where the profile has none, also after another
+    # profile
+    sources = profile_settings["datapath"].get(
+        "fduc_source", type(conv.datapath).fduc_source
+    )
+    conv.datapath.fduc_source = list(sources)
+    conv.datapath.fduc_enabled = [source > 0 for source in sources]
 
     # jrx = JESD Receiver path = DAC input
-    M = profile_settings["jesd_settings"]["jrx"]["M"]
-    L = profile_settings["jesd_settings"]["jrx"]["L"]
-    S = profile_settings["jesd_settings"]["jrx"]["S"]
-    Np = profile_settings["jesd_settings"]["jrx"]["Np"]
-
-    mode = get_jesd_mode_from_params(
-        conv, M=M, L=L, S=S, Np=Np, jesd_class=jesd_class
-    )
-    assert mode, (
-        f"Could not find {jesd_class} mode for M={M}, L={L}, S={S}, Np={Np}"
-    )
-    conv.set_quick_configuration_mode(mode[0]["mode"], jesd_class)
+    _apply_link(conv, profile_settings, "jrx", jesd_class)
 
 
 def apply_settings(conv: converter, profile_settings: Dict) -> None:
@@ -486,20 +584,16 @@ def apply_settings(conv: converter, profile_settings: Dict) -> None:
         _apply_tx_settings(conv, profile_settings, jesd_class)
         return
 
-    # ADC path: verify TX/RX mode consistency first (preserves original ordering)
-    M = profile_settings["jesd_settings"]["jtx"]["M"]
-    L = profile_settings["jesd_settings"]["jtx"]["L"]
-    S = profile_settings["jesd_settings"]["jtx"]["S"]
-    Np = profile_settings["jesd_settings"]["jtx"]["Np"]
-    M_tx = profile_settings["jesd_settings"]["jrx"]["M"]
-    L_tx = profile_settings["jesd_settings"]["jrx"]["L"]
-    S_tx = profile_settings["jesd_settings"]["jrx"]["S"]
-    Np_tx = profile_settings["jesd_settings"]["jrx"]["Np"]
-    if M != M_tx or L != L_tx or S != S_tx or Np != Np_tx:
+    # ADC path: verify TX/RX mode consistency first (preserves original
+    # ordering). A profile without a DAC link has no TX mode to compare.
+    links = profile_settings["jesd_settings"]
+    rx, tx = (
+        {key: links[rtx][key] for key in ("M", "L", "S", "Np")}
+        for rtx in ("jtx", "jrx")
+    )
+    if _link_in_use(profile_settings, "jrx") and rx != tx:
         raise ValueError(
-            f"TX and RX JESD204C modes do not match: "
-            f"TX (M={M_tx}, L={L_tx}, S={S_tx}, Np={Np_tx}), "
-            f"RX (M={M}, L={L}, S={S}, Np={Np})"
+            f"TX and RX JESD204C modes do not match: TX {tx}, RX {rx}"
         )
 
     _apply_rx_settings(conv, profile_settings, jesd_class)

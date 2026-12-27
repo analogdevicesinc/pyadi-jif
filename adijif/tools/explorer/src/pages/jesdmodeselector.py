@@ -12,7 +12,7 @@ from adijif.registry import get_component_class
 from ..utils import Page, get_diagram_theme
 from .helpers.adrv9042 import select_link
 from .helpers.datapath import gen_datapath
-from .helpers.drawers import draw_adc, draw_dac
+from .helpers.drawers import draw_part
 from .helpers.jesd import get_jesd_controls, get_valid_jesd_modes
 
 # options_to_skip = ["global_index", "decimations"]
@@ -45,7 +45,6 @@ class JESDModeSelector(Page):
             state: Application state object
         """
         self.state = state
-        self.part_images = {}
 
     def write(self) -> None:
         """Render the JESD mode selector page."""
@@ -79,25 +78,18 @@ class JESDModeSelector(Page):
 
         # Show diagram
         self.section("Diagram")
-        diagram_theme = get_diagram_theme()
-        diagram_key = (sb, diagram_theme)
-        if diagram_key not in self.part_images:
-            try:
-                if converter.converter_type.lower() == "adc":
-                    self.part_images[diagram_key] = draw_adc(
-                        converter, theme=diagram_theme
-                    )
-                    # FIXME: State is not being saved
-                else:
-                    self.part_images[diagram_key] = draw_dac(
-                        converter, theme=diagram_theme
-                    )
-            except Exception:
-                # Diagram generation requires a solver (e.g. CPLEX) that
-                # may not be installed in all environments.
-                self.part_images[diagram_key] = None
-        if self.part_images[diagram_key]:
-            st.image(self.part_images[diagram_key], width="stretch")
+        try:
+            diagram = draw_part(
+                sb,
+                converter.link_index if is_adrv9042 else None,
+                get_diagram_theme(),
+            )
+        except Exception:
+            # Diagram generation requires a solver (e.g. CPLEX) that
+            # may not be installed in all environments.
+            diagram = None
+        if diagram:
+            st.image(diagram, width="stretch")
 
         # Datapath Configuration
         self.section("Datapath configuration")

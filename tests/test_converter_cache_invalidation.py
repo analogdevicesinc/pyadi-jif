@@ -12,6 +12,7 @@ import adijif
     [
         (adijif.ad9680, "1", "jesd204b"),
         (adijif.ad9144, "4", "jesd204b"),
+        (adijif.ad9209_rx, "27.0", "jesd204c"),
         (adijif.ad9084_rx, "47", "jesd204c"),
         (adijif.ad9084_tx, "3", "jesd204c"),
     ],

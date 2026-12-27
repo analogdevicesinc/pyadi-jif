@@ -1,10 +1,18 @@
 """Transport-neutral operations for MCP and local agent clients."""
 
+import dataclasses
 import inspect
 import json
-from typing import Any, Callable, Dict
+from collections import Counter
+from typing import Any, Callable, Dict, List, Mapping, Optional
+
+import numpy as np
 
 import adijif.types
+from adijif import boards as _boards
+from adijif.boards.registry import normalize as _normalize
+from adijif.boards.types import to_jsonable
+from adijif.jif_dt import CONTRACT_NAME
 from adijif.registry import COMPONENT_REGISTRY, get_component_class
 from adijif.system import system as _system
 from adijif.utils import get_jesd_mode_from_params
@@ -14,8 +22,10 @@ AgentOperation = Callable[..., AgentResult]
 _COMPONENT_KINDS = ("converter", "clock", "fpga", "pll")
 
 
-def _parse_vcxo(vcxo_config: Dict[str, Any]) -> Any:
+def _parse_vcxo(vcxo_config: Optional[Dict[str, Any]]) -> Any:
     """Parse a JSON VCXO description into a pyadi-jif source."""
+    if vcxo_config is None:
+        return None
     vcxo_type = vcxo_config.get("type")
     value = vcxo_config.get("value")
 
@@ -50,7 +60,10 @@ def _apply_config_recursively(obj: Any, config: Dict[str, Any]) -> None:
                 f"{type(obj).__name__}"
             )
         current = getattr(obj, key)
-        if isinstance(value, dict):
+        if key in getattr(obj, "_mapping_settings", ()):
+            # The value itself is the mapping
+            setattr(obj, key, value)
+        elif isinstance(value, dict):
             if current is None or isinstance(
                 current, (str, bytes, int, float, bool, list, tuple, dict)
             ):
@@ -76,12 +89,27 @@ def _registry_for(component_type: str) -> Dict[str, type]:
 
 
 def list_components(component_type: str) -> AgentResult:
-    """List supported component names for one component kind."""
+    """List supported component names for one component kind.
+
+    ``sources`` has the names that are no part and stand in for a clock
+    from outside the board, whose rate is given. Only the clock and PLL
+    kinds have any.
+    """
     try:
         registry = _registry_for(component_type)
     except ValueError as exc:
         return {"error": str(exc)}
-    return {"components": sorted(name.upper() for name in registry)}
+    found: AgentResult = {
+        "components": sorted(
+            name.upper() for name, cls in registry.items() if cls.is_a_part
+        )
+    }
+    sources = sorted(
+        name.upper() for name, cls in registry.items() if not cls.is_a_part
+    )
+    if sources:
+        found["sources"] = sources
+    return found
 
 
 def query_jesd_modes(
@@ -232,7 +260,7 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
             f"Converter '{conv_name}' not found in registry."
         ) from exc
     try:
-        get_component_class("clock", clk_name)
+        clock_class = get_component_class("clock", clk_name)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Clock '{clk_name}' not found in registry.") from exc
     try:
@@ -240,8 +268,12 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"FPGA '{fpga_name}' not found in registry.") from exc
 
+    # A board without a clock chip has a VCXO only if the caller says so
     vcxo_config = system_config.get(
-        "vcxo", {"type": "fixed", "value": 100_000_000}
+        "vcxo",
+        {"type": "fixed", "value": 100_000_000}
+        if clock_class.is_a_part
+        else None,
     )
     solver = system_config.get("solver", "CPLEX")
     sys_instance = _system(
@@ -280,7 +312,7 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
                     f"Invalid target_component for inline PLL: {target}"
                 )
             try:
-                get_component_class("pll", pll_name)
+                pll_class = get_component_class("pll", pll_name)
             except (TypeError, ValueError) as exc:
                 raise ValueError(
                     f"PLL '{pll_name}' not found in clock registry."
@@ -290,8 +322,20 @@ def _solve_from_config(system_config: Dict[str, Any]) -> tuple:
                     "Per-PLL 'vcxo' is not supported; PLL references are "
                     "wired from the system clock"
                 )
+            # A clock from outside has a rate where a PLL has a reference
+            if pll_class.is_a_part and "rate" in pll_config:
+                raise ValueError(
+                    f"'rate' is for a clock from outside, not for {pll_name}"
+                )
+            if not pll_class.is_a_part and "rate" not in pll_config:
+                raise ValueError(
+                    f"{pll_name} requires a 'rate' in hertz: nothing "
+                    "solves for it"
+                )
             sys_instance.add_pll_inline(
-                pll_name, sys_instance.clock, sys_instance.converter
+                pll_name,
+                pll_config.get("rate", sys_instance.clock),
+                sys_instance.converter,
             )
             _apply_config_recursively(sys_instance.plls[-1], pll_properties)
         elif pll_type == "sysref":
@@ -408,12 +452,425 @@ def export_xgt_wizard(
         }
 
 
+def _json_safe(value: Any) -> Any:
+    """Convert solver results and board data to plain JSON values.
+
+    Args:
+        value: Scalar, container or dataclass, possibly with numpy scalars
+            in it.
+
+    Returns:
+        Value made of dictionaries, lists, strings, numbers, booleans and
+        ``None`` only.
+    """
+    if isinstance(value, np.generic):
+        return value.item()
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {
+            item.name: _json_safe(getattr(value, item.name))
+            for item in dataclasses.fields(value)
+        }
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return to_jsonable(value)
+
+
+def _check_strings(arguments: Dict[str, Any]) -> None:
+    """Refuse operation arguments that are not strings.
+
+    Args:
+        arguments: Argument values by name.
+
+    Raises:
+        ValueError: An argument has another type.
+    """
+    for name, value in arguments.items():
+        if not isinstance(value, str):
+            raise ValueError(f"{name} must be a string")
+
+
+def _from_boot_dir(name: str) -> Optional[_boards.Preset]:
+    """Find the preset of a Kuiper boot directory.
+
+    Some boot directories are below another directory. The name of the
+    inner directory is enough when it names the platform
+    (``versal_apollo/versal-vck190-reva-ad9084``). One that names a
+    variant only (``m8_l4``) is not taken for a board.
+
+    Args:
+        name: Directory below ``/boot``, with or without the ``/boot/``.
+
+    Returns:
+        The preset, or ``None`` when no boot directory has the name.
+
+    Raises:
+        ValueError: The name fits several boot directories and is the whole
+            path of none. The message lists them.
+    """
+    path = name.strip().strip("/")
+    if path.startswith("boot/"):
+        path = path[len("boot/") :]
+    wanted = [_normalize(part) for part in path.split("/")]
+    found = []
+    for entry in _boards.kuiper_entries():
+        parts = [_normalize(part) for part in entry.boot_dir.split("/")]
+        if parts == wanted:
+            return _boards.from_kuiper(entry.boot_dir)
+        inner = parts[-len(wanted) :] == wanted and entry.arch in wanted[0]
+        if inner or parts[: len(wanted)] == wanted:
+            found.append(entry.boot_dir)
+    if len(found) > 1:
+        raise ValueError(
+            f"Boot directory {name!r} is ambiguous. Choices: {', '.join(found)}"
+        )
+    return _boards.from_kuiper(found[0]) if found else None
+
+
+def _find_preset(board: str, carrier: str, variant: str) -> _boards.Preset:
+    """Resolve the names an agent gave to a board preset.
+
+    Args:
+        board: Board name, alias or Kuiper boot directory.
+        carrier: Carrier name, or ``""``.
+        variant: Variant name, or ``""``.
+
+    Returns:
+        The preset.
+
+    Raises:
+        ValueError: Unknown or ambiguous name, or a carrier or variant that
+            is not the one of the boot directory. The message lists the
+            choices.
+    """
+    try:
+        name = _boards.get_board(board).name
+    except ValueError as exc:
+        found = _from_boot_dir(board)
+        if found is None:
+            raise ValueError(
+                f"{exc}. The name of a Kuiper boot directory is accepted too"
+            ) from exc
+    else:
+        return _boards.get_preset(name, carrier or None, variant or None)
+    asked = _boards.get_preset(
+        found.board.name, carrier or found.carrier, variant or found.variant
+    )
+    if asked.name != found.name:
+        raise ValueError(
+            f"Boot directory {board!r} is {found.name}, not {asked.name}."
+            " Leave out the carrier and the variant, or give the board name"
+            f" {found.board.name!r}"
+        )
+    return found
+
+
+def _entry_json(preset: _boards.Preset) -> Optional[Dict[str, str]]:
+    """Describe the Kuiper release entry of a preset.
+
+    Args:
+        preset: The preset.
+
+    Returns:
+        Release, architecture, project name, carrier name and boot
+        directory, or ``None`` when the preset is not a release entry.
+    """
+    entry = preset.entry
+    if entry is None:
+        return None
+    return {
+        "release": entry.release,
+        "arch": entry.arch,
+        "name": entry.kuiper_name,
+        "carrier": entry.kuiper_carrier,
+        "boot_dir": entry.boot_dir,
+    }
+
+
+def _identity_json(preset: _boards.Preset) -> AgentResult:
+    """Name a preset and say what state it is in.
+
+    Args:
+        preset: The preset.
+
+    Returns:
+        Names, status and release entry.
+    """
+    return {
+        "name": preset.name,
+        "board": preset.board.name,
+        "carrier": preset.carrier,
+        "variant": preset.variant,
+        "status": preset.status,
+        "provisional": preset.provisional,
+        "kuiper": _entry_json(preset),
+    }
+
+
+def list_boards(
+    carrier: str = "", converter: str = "", status: str = ""
+) -> AgentResult:
+    """List the board presets, optionally filtered.
+
+    Args:
+        carrier: Only presets on this carrier. Ex: ``zcu102``.
+        converter: Only presets with this converter part. Ex: ``ad9680``.
+        status: Only presets of this status: ``ready``, ``partial`` or
+            ``blocked``.
+
+    Returns:
+        Dictionary with a ``boards`` list. Each board has its names, parts
+        and the ``presets`` that match, or an ``error`` entry.
+    """
+    try:
+        _check_strings(
+            {"carrier": carrier, "converter": converter, "status": status}
+        )
+        names = _boards.list_boards(
+            carrier=carrier or None,
+            converter=converter or None,
+            status=status or None,
+        )
+        found = []
+        for name in names:
+            presets = [
+                preset
+                for preset in _boards.list_presets(
+                    name, carrier=carrier or None
+                )
+                if (not status or preset.status == status)
+                and (
+                    not converter
+                    or _normalize(converter)
+                    in {_normalize(slot.part) for slot in preset.converters}
+                )
+            ]
+            if not presets:
+                continue
+            spec = presets[0].board
+            found.append(
+                {
+                    "name": spec.name,
+                    "title": spec.title,
+                    "aliases": list(spec.aliases),
+                    "hdl_project": spec.hdl_project,
+                    "converters": list(
+                        dict.fromkeys(
+                            slot.part
+                            for preset in presets
+                            for slot in preset.converters
+                        )
+                    ),
+                    "clock": spec.clock.part if spec.clock else None,
+                    "presets": [_identity_json(preset) for preset in presets],
+                }
+            )
+        return {"boards": found}
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
+def get_board(board: str, carrier: str = "", variant: str = "") -> AgentResult:
+    """Describe one board preset and the values its release ships.
+
+    Args:
+        board: Board name, alias or Kuiper boot directory.
+        carrier: Carrier name. May be left out when the board has one, and
+            with a boot directory.
+        variant: Variant name. The default variant when left out.
+
+    Returns:
+        Dictionary with the ``preset`` (parts and solver inputs), its
+        ``status``, its ``blockers`` and the ``reference`` (values with
+        their sources, or ``None`` when none is entered), or an ``error``
+        entry. A blocked preset is described like any other.
+    """
+    request = {"board": board, "carrier": carrier, "variant": variant}
+    try:
+        _check_strings(request)
+        preset = _find_preset(board, carrier, variant)
+    except ValueError as exc:
+        return {"error": str(exc), **request}
+    spec = preset.board
+    details = {
+        **_identity_json(preset),
+        "title": spec.title,
+        "aliases": list(spec.aliases),
+        "hdl_project": spec.hdl_project,
+        "notes": spec.notes,
+        "converters": _json_safe(preset.converters),
+        "clock": _json_safe(spec.clock),
+        "plls": _json_safe(preset.plls),
+        "upstream": _json_safe(spec.upstream),
+        "design": _json_safe(preset.design),
+    }
+    return {
+        "preset": details,
+        "status": preset.status,
+        "blockers": list(preset.blockers),
+        "reference": _json_safe(preset.reference),
+    }
+
+
+def _report_json(report: _boards.ReferenceReport) -> AgentResult:
+    """Convert the comparison with the reference.
+
+    Args:
+        report: Report of a solved preset.
+
+    Returns:
+        ``ok``, the number of rows per verdict, the rows, and what a
+        matching row does not show: ``conflicts`` between the sources and
+        ``deviations`` from the rules of the models.
+    """
+    rows: List[AgentResult] = [_json_safe(row) for row in report.rows]
+    return {
+        "ok": report.ok,
+        "verdicts": dict(Counter(row["verdict"] for row in rows)),
+        "rows": rows,
+        "conflicts": _json_safe(report.conflicts),
+        "deviations": _json_safe(report.deviations),
+    }
+
+
+def _parse_overrides(overrides_json: str) -> Dict[str, Any]:
+    """Parse the overrides of ``solve_board``.
+
+    Args:
+        overrides_json: JSON object string of override values by key.
+
+    Returns:
+        Parsed overrides.
+
+    Raises:
+        ValueError: The payload is not valid JSON or not an object.
+    """
+    try:
+        overrides = json.loads(overrides_json)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Invalid JSON string for overrides_json: {exc}"
+        ) from exc
+    if not isinstance(overrides, dict):
+        raise ValueError(
+            "overrides_json must be a JSON object of values by override key."
+            f" Forms: {', '.join(_boards.OVERRIDE_KEYS)}"
+        )
+    return overrides
+
+
+def solve_board(
+    board: str,
+    carrier: str = "",
+    variant: str = "",
+    pin: str = "reference",
+    overrides_json: str = "{}",
+    export_format: str = "",
+) -> AgentResult:
+    """Solve a board preset and compare it with the values its release ships.
+
+    Args:
+        board: Board name, alias or Kuiper boot directory.
+        carrier: Carrier name. May be left out when the board has one, and
+            with a boot directory.
+        variant: Variant name. The default variant when left out.
+        pin: ``reference`` fixes the settings and clock rates of the
+            release. ``topology`` keeps the wiring of the board and lets
+            the solver choose the rest.
+        overrides_json: JSON object string of values that replace settings
+            of the preset. Keys: ``vcxo``, ``<link>.sample_rate``,
+            ``<link>.jesd``, ``<link>.datapath.<attr>``,
+            ``<link>.xcvr_pll``, ``<link>.xcvr_pll_dividers``,
+            ``<link>.out_clk``, ``clock.<attr>``, ``pll.<name>.<attr>``
+            and ``fpga.<attr>``.
+        export_format: ``adi.jif-dt`` adds the versioned contract. Only a
+            preset with one non-nested converter and no PLL between the
+            clock chip and the converter can be exported.
+
+    Returns:
+        Dictionary with ``status`` (``solved``), ``preset``, ``pin``,
+        ``pins``, ``overrides``, ``solution``, ``upstream``, ``report``
+        (``None`` without a reference) and optionally ``contract``, or an
+        ``error`` entry.
+    """
+    request = {"board": board, "carrier": carrier, "variant": variant}
+    try:
+        _check_strings(
+            {
+                **request,
+                "pin": pin,
+                "overrides_json": overrides_json,
+                "export_format": export_format,
+            }
+        )
+        if export_format and export_format != CONTRACT_NAME:
+            raise ValueError(
+                f"unsupported export format: {export_format}."
+                f" Choices: {CONTRACT_NAME}"
+            )
+        overrides = _parse_overrides(overrides_json)
+        preset = _find_preset(board, carrier, variant)
+    except ValueError as exc:
+        return {"error": str(exc), **request}
+
+    try:
+        solved = _boards.solve_preset(preset, pin=pin, overrides=overrides)
+        has_reference = preset.reference is not None
+        result: AgentResult = {
+            "status": "solved",
+            "preset": _identity_json(preset),
+            "pin": pin,
+            "pins": list(solved.system.board.pins),
+            "overrides": overrides,
+            "solution": _json_safe(solved.config),
+            "upstream": _json_safe(solved.upstream),
+            "report": _report_json(solved.report) if has_reference else None,
+        }
+        if export_format:
+            try:
+                contract = solved.system.export_config(
+                    format=export_format, solution=result["solution"]
+                )
+            except ValueError as exc:
+                return {
+                    "error": f"The preset is solved but not exported: {exc}",
+                    **request,
+                }
+            result["contract"] = contract.to_dict()
+        return result
+    except _boards.BoardNotBuildable as exc:
+        return {
+            "error": str(exc),
+            "blockers": list(exc.blockers),
+            **request,
+        }
+    except _boards.PinnedSolveFailed as exc:
+        return {"error": str(exc), "pins": list(exc.pins), **request}
+    except _boards.ReferenceMismatch as exc:
+        return {
+            "error": str(exc),
+            "report": _report_json(exc.report),
+            **request,
+        }
+    except (TypeError, ValueError) as exc:
+        return {"error": f"Configuration error: {exc}", **request}
+    except Exception as exc:
+        return {
+            "error": f"An unexpected error occurred during board solving: {exc}",
+            **request,
+        }
+
+
 AGENT_OPERATIONS: Dict[str, AgentOperation] = {
     "list_components": list_components,
     "query_jesd_modes": query_jesd_modes,
     "get_component_info": get_component_info,
     "solve_system": solve_system,
     "export_xgt_wizard": export_xgt_wizard,
+    "list_boards": list_boards,
+    "get_board": get_board,
+    "solve_board": solve_board,
 }
 
 

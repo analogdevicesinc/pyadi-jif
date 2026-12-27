@@ -63,14 +63,13 @@ def _read_table(fn: str, jesd204b: bool, qcm: Union[Dict, None] = None) -> Dict:
             quick_configuration_modes = {}
         for row in records:
             d = dict(row)
+            HD = int(float(d["HD"]))
             if "_JTx_" in fn:
-                HD = int(float(d["HD"]))
                 conv_min = float(d["FADC Min (GSPS)"])
                 conv_max = float(d["FADC Max (GSPS)"])
                 lane_min = float(d["Lane Rate Min (GSPS)"])
                 lane_max = float(d["Lane Rate Max (GSPS)"])
             else:
-                HD = 0
                 conv_min = -1
                 conv_max = -1
                 lane_min = -1

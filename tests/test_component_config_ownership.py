@@ -10,11 +10,13 @@ import adijif
     [
         adijif.ad9680,
         adijif.ad9081_rx,
+        adijif.ad9209_rx,
         adijif.ad9084_rx,
         adijif.ad9144,
         adijif.adrv9009_rx,
         adijif.hmc7044,
         adijif.ad9545,
+        adijif.fixed_clock,
         adijif.xilinx,
         adijif.adf4382,
     ],

@@ -189,21 +189,22 @@ class ad9680(ad9680_draw, ad9680_bf):
         # self.config = {"sysref": self.model.sos1(possible_sysrefs)}
 
         self.config = {}
-        self.config["lmfc_divisor_sysref"] = self._convert_input(
-            self._lmfc_sys_divisor,
-            default=self._lmfc_sys_divisor[-1],
-            name="AD9680_lmfc_divisor_sysref",
-        )
+        if self._takes_sysref:
+            self.config["lmfc_divisor_sysref"] = self._convert_input(
+                self._lmfc_divisors(self._lmfc_sys_divisor),
+                default=self._lmfc_sys_divisor[-1],
+                name=self._variable_name("AD9680_lmfc_divisor_sysref"),
+            )
 
-        self.config["lmfc_divisor_sysref_squared"] = self._add_intermediate(
-            self.config["lmfc_divisor_sysref"]
-            * self.config["lmfc_divisor_sysref"]
-        )
-        self.config["sysref"] = self._add_intermediate(
-            self.multiframe_clock / self.config["lmfc_divisor_sysref_squared"]
-        )
+            self.config["lmfc_divisor_sysref_squared"] = self._add_intermediate(
+                self._lmfc_ratio(self.config["lmfc_divisor_sysref"])
+            )
+            self.config["sysref"] = self._add_intermediate(
+                self.multiframe_clock
+                / self.config["lmfc_divisor_sysref_squared"]
+            )
 
         # Objectives
         # self.model.Obj(self.config["sysref"])  # This breaks many searches
 
-        return [self.converter_clock, self.config["sysref"]]
+        return [self.converter_clock, self.config.get("sysref")]

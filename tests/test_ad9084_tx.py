@@ -198,3 +198,29 @@ def test_ad9084_tx_in_supported_parts():
     from adijif import converters
 
     assert "ad9084_tx" in converters.supported_parts
+
+
+def test_the_fine_transmit_crossbar_is_reported():
+    tx = ad9084_tx(solver="CPLEX")
+    assert tx.datapath.get_config()["fduc"]["sources"] == [
+        *(1, 1, 2, 2, 3, 3, 4, 4)
+    ]
+    tx.datapath.fduc_source = [1, 2, 0, 0, 0, 0, 0, 0]
+    reported = tx.datapath.get_config()["fduc"]["sources"]
+    assert reported == [1, 2, 0, 0, 0, 0, 0, 0]
+    reported[0] = 4
+    assert tx.datapath.fduc_source[0] == 1
+
+
+def test_a_fine_path_that_is_on_needs_a_coarse_one():
+    path = ad9084_tx(solver="CPLEX").datapath
+    path.cduc_interpolation, path.fduc_interpolation = 4, 16
+    path.cduc_enabled = [True, True, False, False]
+    path.fduc_enabled = [True, True] + [False] * 6
+    path.fduc_source = [1, 2, 0, 0, 0, 0, 0, 0]
+    assert path.interpolation_overall == 64
+    # 0 is no path, and not the last one of the list
+    path.cduc_enabled = [True] * 4
+    path.fduc_enabled = [True] * 3 + [False] * 5
+    with pytest.raises(ValueError, match="FDUC 2 is enabled"):
+        _ = path.interpolation_overall

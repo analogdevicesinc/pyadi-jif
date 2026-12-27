@@ -65,7 +65,8 @@ JESD204 is a high-speed serial interface standard used to connect data converter
 ## Key Features
 
 - Automatic constraint solving for JESD204B/C clock and link parameters
-- Models for ADI converters (ADCs, DACs, MxFEs), clock chips (HMC7044, AD9523-1, AD9545), and FPGA transceivers (Xilinx, Intel)
+- Models for ADI converters (ADCs, DACs, MxFEs), clock chips (HMC7044, AD9523-1, AD9545), and Xilinx FPGA transceivers
+- Named [board presets](boards/index.md) that build an evaluation board as Kuiper Linux ships it
 - Interactive web-based **JIF Tools Explorer** (`jiftools`) for graphical configuration and exploration
 - MCP server for AI assistant integration
 - JSON CLI (`jifagent`) for local coding agents and shell automation
@@ -103,11 +104,12 @@ See [Installation](install.md) for full setup instructions, and [Usage Flows](fl
 
 ## Interactive Tools
 
-The **JIF Tools Explorer** (`jiftools`) is a Streamlit web application with three tools:
+The **JIF Tools Explorer** (`jiftools`) is a Streamlit web application. Its tools include:
 
 - **JESD204 Mode Selector**—browse and filter valid JESD204 modes for a given converter and sample rate
 - **Clock Configurator**—configure ADI clock chips to generate required output clocks
 - **System Configurator**—end-to-end configuration of converter + clock chip + FPGA
+- **Board Presets**—what a release ships for an evaluation board, next to the solved configuration
 
 See the [Quick Start Guide](tools_quickstart.md) and [full tools documentation](tools.md).
 
@@ -144,12 +146,14 @@ draw.md
 :maxdepth: 1
 :caption: Hardware Models & Parameters
 
+boards/index
 converters.md
 converter_profiles.md
 clocking/index
 fpgas/index
 parts.md
 defs.md
+changed_results.md
 ```
 
 ```{toctree}

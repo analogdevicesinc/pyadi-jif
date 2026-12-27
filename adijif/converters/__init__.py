@@ -16,6 +16,7 @@ supported_parts = [
     "ad9081_tx",
     "ad9082_rx",
     "ad9082_tx",
+    "ad9209_rx",
     "ad9144",
     "ad9152",
     "ad9084_rx",

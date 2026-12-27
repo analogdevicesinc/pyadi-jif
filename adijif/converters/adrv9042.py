@@ -56,36 +56,53 @@ class _adrv9042_clock:
             *[
                 Fraction(str(link.sample_clock)) / (link.S * link.K)
                 for link in self._get_converters()
+                if link._takes_sysref
             ],
         ]
 
     def sysref_candidates(self) -> list[Fraction]:
-        """Return exact common submultiples of DEVCLK and active LMFC/LEMCs."""
+        """Return exact common submultiples of DEVCLK and active LMFC/LEMCs.
+
+        Only the links that take SYSREF count. The list is empty when no
+        enabled link does.
+        """
         self.validate_config()
         base = _common_rate(self._clock_rates())
         if not self.sysref_dividers or any(
             type(d) is not int or d < 1 for d in self.sysref_dividers
         ):
             raise ValueError("sysref_dividers must contain positive integers")
+        if not any(link._takes_sysref for link in self._get_converters()):
+            return []
         return [base / d for d in sorted(set(self.sysref_dividers))]
 
     def get_required_clocks(self) -> list:
-        """Request one DEVCLK and a common SYSREF for each enabled link."""
+        """Request one DEVCLK and a common SYSREF for each enabled link.
+
+        The place of a link whose ``sysref_source`` is ``"none"`` holds
+        ``None``.
+        """
         candidates = self.sysref_candidates()
-        base = max(candidates) * min(self.sysref_dividers)
-        divider = self._convert_input(
-            sorted(set(self.sysref_dividers)),
-            name=f"{self.name}_sysref_divider",
-        )
-        self.config = {
-            "sysref_divider": divider,
-            "sysref_base": float(base),
-            "ref_clk": self._add_intermediate(self.reference_clock),
-            "sysref": self._add_intermediate(float(base) / divider),
-        }
+        self.config = {}
+        if candidates:
+            base = max(candidates) * min(self.sysref_dividers)
+            divider = self._convert_input(
+                sorted(set(self.sysref_dividers)),
+                name=f"{self.name}_sysref_divider",
+            )
+            self.config["sysref_divider"] = divider
+            self.config["sysref_base"] = float(base)
+        self.config["ref_clk"] = self._add_intermediate(self.reference_clock)
+        if candidates:
+            self.config["sysref"] = self._add_intermediate(
+                float(base) / divider
+            )
         return [
             self.config["ref_clk"],
-            *[self.config["sysref"] for _ in self._get_converters()],
+            *[
+                self.config["sysref"] if link._takes_sysref else None
+                for link in self._get_converters()
+            ],
         ]
 
     def device_clock_available(self) -> list:
@@ -343,6 +360,7 @@ class adrv9042(_adrv9042_clock, converter):
         F_available
     ) = []
     _link_names = ("framer0", "framer1", "framer2", "deframer0", "deframer1")
+    _one_sysref = True
 
     def __init__(self, model=None, solver=None) -> None:
         if solver not in (None, "CPLEX"):

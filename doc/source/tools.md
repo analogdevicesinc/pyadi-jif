@@ -33,7 +33,7 @@ This will start a local web server and automatically open the application in you
 
 ## Application Overview
 
-The JIF Tools Explorer provides six tools accessible from the sidebar:
+The JIF Tools Explorer provides these tools, accessible from the sidebar:
 
 1. **JESD204 Mode Selector** - Explore and filter JESD204 modes for ADI converters
 2. **Clock Configurator** - Configure clock distribution chips for your system
@@ -47,6 +47,8 @@ The JIF Tools Explorer provides six tools accessible from the sidebar:
    clock directly from a small set of JESD204 link parameters
 6. **Frequency Planner** - Place signals through a converter's DDC/DUC chains
    and check what each output captures
+7. **Board Presets** - See what a release ships for an evaluation board, next to
+   the solved configuration
 
 ---
 
@@ -77,7 +79,7 @@ controls that determine its sample rate and JESD204 operating mode.
 #### 1. Select a Converter
 
 From the "Select a part" dropdown, choose your converter. The list includes:
-- ADCs: AD9680, AD9625, etc.
+- ADCs: AD9680, AD9209, AD9625, etc.
 - DACs: AD9144, AD9136, etc.
 - MxFEs: AD9081, AD9082, etc.
 - Transceivers: adrv9009, etc.
@@ -233,7 +235,7 @@ The System Configurator provides end-to-end configuration of a complete JESD204 
 ### Features
 
 - **Complete System**: Configure all components together
-- **FPGA Integration**: Set up FPGA transceiver parameters (Xilinx, Intel)
+- **FPGA Integration**: Set up Xilinx FPGA transceiver parameters
 - **Development Kit Presets**: Quick setup for common evaluation boards
 - **Automatic Solving**: Automatically finds valid configurations across all components
 - **System Diagram**: Visualize the complete system architecture
@@ -253,7 +255,7 @@ parallel columns for an at-a-glance view of the complete setup.
 Choose:
 - **Converter**: Your ADI converter (ADC/DAC/MxFE)
 - **Clock Chip**: Clock distribution chip
-- **FPGA**: Target FPGA vendor (Xilinx, Intel)
+- **FPGA development kit**: Target Xilinx board, such as ZCU102
 
 #### 2. Configure Converter
 
@@ -608,7 +610,8 @@ The same alpha applies to Rx and Tx.
 
 Choose the part and set the alpha slider at the top of the page. The
 **FPGA (optional)** picker beside them is used only by the JESD204 link check
-(step 5): pick a development kit (`zcu102`, `zc706`, `vcu118`, `adsy1100`, `vck190`),
+(step 5): pick a development kit (`zcu102`, `zc706`, `vcu118`, `adsy1100`, `vck190`,
+`vpk180`),
 or **Custom transceiver** to enter a Xilinx transceiver type and lane count.
 Leave it at **None** to check modes against the converter alone.
 
@@ -1086,6 +1089,43 @@ PLLs or the clock tree; use the System Configurator for a full clock solve.
 
 ---
 
+(board-presets-page)=
+## Board Presets
+
+The Board Presets page shows [named evaluation boards](boards/index.md) in the
+configuration that a Kuiper Linux release ships. Select a board, a carrier, and
+a variant. The page is read-only: it shows the status of the preset and changes
+no setting.
+
+### Features
+
+- **Status**: whether the preset is ready, partial, or blocked, and which boot
+  directory of the release it stands for
+- **Blockers**: what is missing, for a preset that can't be built yet
+- **Reference and solution**: each value of the release next to the solved one,
+  with a verdict and the file and line it was read from
+- **Known differences**: values that are known to differ, and rules of the
+  models that the board doesn't follow, such as a lane rate below the data
+  sheet of the converter, each with the reason
+- **Conflicts**: where the device tree, the HDL project, and the drivers
+  disagree, and which one is used
+- **Diagram**: the solved system. The drawing code doesn't support every board.
+  Without a diagram the page says so and still shows the table
+
+```{figure} _static/imgs/boardpresets.png
+:alt: Board Presets page with the status of AD-FMCDAQ2-EBZ on ZCU102 and the table of reference and solved values
+:width: 100%
+
+The values that the release ships for AD-FMCDAQ2-EBZ on ZCU102, next to the
+values of the solved system.
+```
+
+The page solves with the transceiver, clock chip, and clock rate settings of the
+release. To let the solver choose, or to override a setting, use
+[`adijif.boards`](boards/index.md) in Python.
+
+---
+
 ## Tips and Best Practices
 
 ### Performance Optimization
@@ -1210,5 +1250,6 @@ For issues or questions:
 - [Installation Guide](install.md)
 - [Converter Documentation](converters.md)
 - [Clocking Documentation](clocking/index.md)
+- [Board Presets](boards/index.md)
 - [FPGA Integration](fpgas/index)
 - [Drawing Utilities](draw.md)

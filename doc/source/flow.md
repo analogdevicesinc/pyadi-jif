@@ -116,12 +116,12 @@ When calling `sys.solve()`, the returned dictionary contains configurations for 
 -   **`converter_<name>`**: Configuration for each data converter (for example, decimation/interpolation factors).
 -   **`jesd_<name>`**: Full JESD204 configuration parameters (L, M, F, S, K, N, Np, etc.).
 -   **`fpga_<name>`**: FPGA-specific settings, typically transceiver PLL configurations (type, dividers, and VCO rates).
--   **`datapath_<name>`**: Detailed datapath configuration for advanced converters (for example, CDDC/FDDC enabled status and NCO frequencies).
+-   **`datapath_<name>`**: Detailed datapath configuration for advanced converters (for example, CDDC/FDDC enabled status and NCO frequencies). AD9081, AD9082, AD9084, AD9088, and AD9209 have it, with one section for each link of a combined part.
 
 ### Component-level Output
 
 For standalone components, `get_config()` returns a dictionary specific to that device:
 
--   **Clock Chips**: Typically includes dividers like `r`, `n`, `m`, and a list of `out_dividers`. It also includes an `output_clocks` dictionary mapping names to rates and dividers.
+-   **Clock Chips**: Typically includes dividers like `r`, `n`, `m`, and a list of `out_dividers`. It also includes an `output_clocks` dictionary mapping names to rates and dividers. An output that has no channel divider, such as [SYSREF of the AD9528](#clock-chip-ad9528-sysref), has `None` as its divider.
 -   **Converters**: Includes the `clocking_option` and datapath settings like `decimation` or `interpolation`.
 -   **FPGAs**: Includes the PLL type (for example, `cpll`, `qpll`), internal dividers (`m`, `n`, `d`), and the resulting `vco` frequency.

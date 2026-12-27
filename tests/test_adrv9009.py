@@ -260,7 +260,14 @@ def test_arb_clock_sources(clock_name, source):
 
     org_v = clocks["dac_sysref"]["rate"]
 
-    clocks["dac_sysref"]["rate"] = int(clocks["dac_sysref"]["rate"] / 2)
+    # Every SYSREF of the AD9528 comes from its one generator, so the two
+    # links have the same rate there
+    halved = ["dac_sysref"]
+    if clock_name == "ad9528":
+        assert clocks["adc_sysref"]["rate"] == org_v
+        halved.append("adc_sysref")
+    for name in halved:
+        clocks[name]["rate"] = int(clocks[name]["rate"] / 2)
 
     sys._model_reset()
 
