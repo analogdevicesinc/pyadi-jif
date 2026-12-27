@@ -639,8 +639,9 @@ class RefOut:
     clock of the model.
 
     The model takes the clock of a role from the clock chip or a PLL node.
-    An output of the FPGA can be ``<link>.fpga-link`` of a link whose
-    :attr:`LinkSetup.device_clock` is made there; its rate is compared with
+    An output of the FPGA is ``<link>.fpga-link`` of a link whose
+    :attr:`LinkSetup.device_clock` is made there. A reference has to state
+    it, or the preset is ``partial``; its rate is compared with
     the one the solution has for the link, and its divider and parent, which
     adijif does not have, are given with the source ``derived`` or left out.
     Any other output of another chip (a fixed source that is only named, a
@@ -1033,8 +1034,9 @@ class ReportRow:
       (E of a 204C link, the rate and divider of an output the model has no
       clock for);
     - ``design``: equal to what the design sets and the model only
-      repeats (the subclass, and a JESD parameter the mode table of the
-      part has no column for, often K, N and CS);
+      repeats (the subclass, a JESD parameter the mode table of the part
+      has no column for, often K, N and CS, and the output clock select of
+      a transceiver whose output clock is unused);
     - ``reported``: derived in the reference, shown and not compared;
     - ``not_compared``: asserted, with nothing to compare it with, or
       missing from the reference. The preset is ``partial``;

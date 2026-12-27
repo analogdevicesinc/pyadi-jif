@@ -114,6 +114,22 @@ def hollow():
     )
 
 
+def without_outputs_of_the_fpga(preset):
+    """The preset with a reference that states no output of the FPGA."""
+    reference = dataclasses.replace(
+        preset.reference,
+        outputs=tuple(
+            output
+            for output in preset.reference.outputs
+            if output.chip != "fpga"
+        ),
+    )
+    entry = dataclasses.replace(preset.entry, reference=reference)
+    return registry.make_preset(
+        preset.board, preset.carrier, preset.variant, entry
+    )
+
+
 KINDS = ("sysref", "fpga-ref", "fpga-link")
 
 HOLLOW = {
@@ -169,6 +185,19 @@ CASES = {
     "a role that is on no output and in no list": (
         lambda: daq2(outputs=outputs(REF, DAC_CLK={"roles": ()})),
         {"roles.dac.device-clock"},
+    ),
+    "a device clock the FPGA makes": (
+        # The model makes one of 122.88 MHz whatever the board has
+        lambda: without_outputs_of_the_fpga(
+            synthetic.PRESETS["bench_trx_clkgen"]
+        ),
+        {"roles.rx.fpga-link", "roles.tx.fpga-link"},
+    ),
+    "the output clock of the transceivers as device clock": (
+        lambda: without_outputs_of_the_fpga(
+            synthetic.PRESETS["bench_trx_inside"]
+        ),
+        {"roles.rx.fpga-link"},
     ),
     "no VCO and no M1 rate": (
         lambda: daq2(

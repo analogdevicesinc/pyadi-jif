@@ -405,6 +405,20 @@ _AD6676_ZC706 = Reference(
             ("adc.device-clock", "rx.fpga-ref"),
             Val(200e6, "dt", cite=f"{_AD6676_DTS}:23"),
         ),
+        # The output clock of the transceivers, by the name of the tree
+        RefOut(
+            "rx_out_clk",
+            None,
+            ("rx.fpga-link",),
+            Val(
+                100e6,
+                "hdl",
+                cite=f"{_AD6676_DOC}:128 (lane rate / 40;"
+                f" {_AD6676_HDL}/common/ad6676evb_bd.tcl:84 and"
+                f" {_AD6676_DTS}:113 what it runs)",
+            ),
+            chip="fpga",
+        ),
         # A counter in the FPGA, on the link clock
         RefOut(
             "sysref_gen",
@@ -562,6 +576,26 @@ _FMCOMMS11_ZC706 = Reference(
             ),
             parent=Val(1966.08e6, "derived"),
             chip="adc",
+        ),
+        # The output clocks of the transceivers, by the names of the tree
+        *(
+            RefOut(
+                f"{name}_out_clk",
+                None,
+                (f"{name}.fpga-link",),
+                Val(
+                    rate,
+                    "hdl",
+                    cite=f"{_FMCOMMS11_DOC}:{line} (lane rate / 40;"
+                    f" {_FMCOMMS11_HDL}/common/fmcomms11_bd.tcl:{net} and"
+                    f" {_FMCOMMS11_DTS}:{node} what it runs)",
+                ),
+                chip="fpga",
+            )
+            for name, rate, line, net, node in (
+                ("rx", 122.88e6, 202, 183, 108),
+                ("tx", 245.76e6, 203, 154, 83),
+            )
         ),
     ),
     conflicts=(

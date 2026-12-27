@@ -401,6 +401,27 @@ def test_the_rate_a_rule_divides():
     assert sysref_policy.chip_inputs(SysrefPolicy("another")) == {}
 
 
+def test_a_policy_for_other_settings_of_the_chip():
+    # The rate the VCXO has exactly is no whole number of hertz
+    exact = Fraction(1_000_000_000, 7)
+    policy = SysrefPolicy("ad9528", {"vcxo_hz": exact, "m1": 3, "n2": 10})
+    solved = {"vcxo": float(exact), "m1": 3, "n2": 10, "r1": 1.0}
+    same = sysref_policy.with_chip_inputs(policy, solved)
+    assert same.params == policy.params
+    assert same.params["vcxo_hz"] is exact
+    # What the chip is set to instead, with floats for whole numbers
+    solved = {"vcxo": 40.96e6, "r1": 2.0, "use_vcxo_double": True}
+    other = sysref_policy.with_chip_inputs(policy, solved)
+    assert dict(other.params) == {
+        **{"vcxo_hz": 40_960_000, "m1": 3, "n2": 10},
+        **{"r1": 2, "doubler": True},
+    }
+    assert all(isinstance(value, int) for value in other.params.values())
+    assert sysref_policy.source_hz(other) == 20_480_000
+    # The first policy is as it was
+    assert sysref_policy.source_hz(policy) == exact / 2
+
+
 def test_the_class_names_are_those_of_a_link():
     # One table for the lane rate of a link and for the rules
     for name in ("jesd204c_8b10b", "jesd204c_64b80b", "jesd204a"):

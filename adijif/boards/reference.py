@@ -32,7 +32,10 @@ solver found, like any other divider.
 A JESD parameter the mode table of the part has no column for (often K, N
 and CS) and the subclass are set from the design and come back as they
 were set. Such a row says ``design``: the reference agrees with the design
-and the model has not confirmed either.
+and the model has not confirmed either. The output clock select of a
+transceiver is another where the link clock comes from the source of the
+device clock: that output clock is then unused, and no rate follows from the
+select.
 
 An asserted value with neither is ``not_compared``. :func:`gaps` finds
 those without a solver, together with what every reference has to state
@@ -437,8 +440,11 @@ def required_roles(preset: Preset) -> dict[str, tuple[str, ...]]:
     Returns:
         dict[str, tuple[str, ...]]: The converter clock of each slot, and
         the transceiver reference and, for subclass 1, the SYSREF of each
-        link. The value lists other ids of the same clock: the SYSREF of
-        the one link of a slot can be stated as that of the slot.
+        link. Also the device clock of a link that is made in the FPGA: the
+        model makes that one of whatever rate the link needs, and no clock
+        it asks the clock chip for shows that the board has another. The
+        value lists other ids of the same clock: the SYSREF of the one link
+        of a slot can be stated as that of the slot.
     """
     links = preset.design.links if preset.design else ()
     found: dict[str, tuple[str, ...]] = {
@@ -452,6 +458,7 @@ def required_roles(preset: Preset) -> dict[str, tuple[str, ...]]:
                 (f"{link.slot}.sysref",) if alone else ()
             )
         found[f"{link.name}.fpga-ref"] = ()
+    found.update(dict.fromkeys(roles.device_clocks_in_the_fpga(preset), ()))
     return found
 
 
@@ -1022,11 +1029,15 @@ def _link_rows(rows: _Rows, system: Any, config: Mapping[str, Any]) -> None:
                 same=actual == wanted,
             )
         if ref.out_clk is not None:
+            # No clock of the model follows from a select whose output clock
+            # is unused, so the solve does not confirm it
+            unused = fpga.get("link_clock_source") == "device_clock"
             rows.add(
                 f"{ref.name}.out_clk",
                 ref.out_clk,
                 fpga.get("out_clk_select"),
                 tree=True,
+                agrees="design" if unused else "match",
             )
 
 
@@ -1091,8 +1102,8 @@ def _generated_by_rule(
 
     Returns:
         tuple[Fraction, int | Fraction] | None: Rate in hertz as the rule of the
-        design gives it, and the K it takes to make that from the solved
-        reference and R1. ``None`` when a link does ask for SYSREF, or the
+        design gives it for the solved settings of the chip, and the K it
+        takes to make that. ``None`` when a link does ask for SYSREF, or the
         driver rejects the links.
     """
     board = system.board
@@ -1100,17 +1111,18 @@ def _generated_by_rule(
         binding.link.sysref_source != "none" for binding in board.links.values()
     ):
         return None
+    clock = system.clock
+    solved = {key: section[key] for key in ("vcxo", "m1", "n2", "r1")}
+    solved["use_vcxo_double"] = clock.use_vcxo_double
+    if clock.sysref_external:
+        # The generator divides the VCXO itself, as with neither of the two
+        solved.update(r1=1, use_vcxo_double=False)
+    policy = sysref_policy.with_chip_inputs(board.preset.design.sysref, solved)
     try:
-        rate = sysref_policy.evaluate(
-            board.preset.design.sysref, _links_in_effect(system)
-        )
+        rate = sysref_policy.evaluate(policy, _links_in_effect(system))
     except ValueError:
         return None
-    clock = system.clock
-    source = Fraction(section["vcxo"]) * (2 if clock.use_vcxo_double else 1) / 2
-    if not clock.sysref_external:
-        source /= section["r1"]
-    k = source / rate
+    k = sysref_policy.source_hz(policy) / rate
     return rate, int(k) if k.denominator == 1 else k
 
 

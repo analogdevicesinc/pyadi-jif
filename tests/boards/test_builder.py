@@ -1660,6 +1660,33 @@ def test_k_of_a_subclass_0_board_follows_the_solved_reference():
     assert (row.actual, row.verdict) == (32, "mismatch")
 
 
+@pytest.mark.parametrize(
+    "settings, vcxo, rate, k",
+    [
+        # 20.48 MHz has 2.56 MHz in common with the LMFC of 7.68 MHz, and
+        # the limit of 1 MHz halves it twice
+        ({}, 40.96e6, 640e3, 32),
+        ({"r1": 3}, None, 640e3, 32),
+        # 12.288 MHz has 1.536 MHz in common, halved once
+        ({"r1": 5}, None, 768e3, 16),
+        # 122.88 MHz: the rate of the design, with twice its K
+        ({"use_vcxo_double": True}, None, 960e3, 128),
+        # Past R1, 61.44 MHz as in the design
+        ({"r1": 3, "sysref_external": True}, None, 960e3, 64),
+    ],
+)
+def test_the_driver_rule_follows_the_solved_clock_chip(settings, vcxo, rate, k):
+    preset = synthetic.PRESETS["bench_trx_subclass0"]
+    system = boards.build_preset(
+        preset, pin="topology", overrides={"vcxo": vcxo} if vcxo else {}
+    )
+    for name, value in settings.items():
+        setattr(system.clock, name, value)
+    report = boards.check(system, system.solve())
+    for path, value in zip(_BOARD_SYSREF, [rate, k] * 2, strict=True):
+        assert report.row(path).actual == value, path
+
+
 def test_the_driver_rule_follows_an_override_of_the_sample_rate():
     # LMFC 204.8 MHz / 32 = 6.4 MHz has 1.28 MHz in common with 61.44 MHz,
     # which is halved once
@@ -1786,10 +1813,19 @@ def test_clock_generators_leave_the_transceiver_reference_free():
     for name in ("rx", "tx"):
         row = report.row(f"outputs.axi_{name}_clkgen.{name}.fpga-link.rate_hz")
         assert (row.actual, row.verdict) == (122.88e6, "match")
+        # The output clock of the transceivers is unused: any other select
+        # solves to the same clocks, so the solve confirms none
         row = report.row(f"{name}.out_clk")
-        assert (row.actual, row.verdict) == ("XCVR_REFCLK", "match")
+        assert (row.actual, row.verdict) == ("XCVR_REFCLK", "design")
     with pytest.raises(boards.ReferenceMismatch, match="axi_rx_clkgen"):
         boards.solve_preset(synthetic.bench_trx_clkgen(61.44e6))
+
+
+def test_a_select_whose_output_clock_runs_the_link_is_confirmed():
+    # Its transceivers make the link clock with their PROGDIV divider
+    report = boards.solve("daq2", "zcu102").report
+    for name in ("rx", "tx"):
+        assert report.row(f"{name}.out_clk").verdict == "match"
 
 
 def test_a_board_whose_link_clock_is_the_output_clock_has_no_such_freedom():

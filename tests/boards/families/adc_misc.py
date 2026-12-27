@@ -194,6 +194,8 @@ def check_the_ad9695_clocks():
 def check_the_ad6676_clocks():
     assert _outputs(_AD6676) == {
         "clkin": ("", None, 200e6, None, ("adc.device-clock", "rx.fpga-ref")),
+        # 4 Gbps / 40
+        "rx_out_clk": ("fpga", None, 100e6, None, ("rx.fpga-link",)),
         "sysref_gen": (
             "fpga",
             None,
@@ -222,6 +224,9 @@ def check_the_fmcomms11_clock_tree():
             4,
             ("rx.fpga-ref", "tx.fpga-ref"),
         ),
+        # 4.9152 Gbps / 40 and 9.8304 Gbps / 40
+        "rx_out_clk": ("fpga", None, 122.88e6, None, ("rx.fpga-link",)),
+        "tx_out_clk": ("fpga", None, 245.76e6, None, ("tx.fpga-link",)),
     }
     reference = _reference(_FMCOMMS11)
     assert reference.clock["vcxo"].value == 122.88e6

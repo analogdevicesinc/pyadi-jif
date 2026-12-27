@@ -59,7 +59,7 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `match` | The solved value is the expected one |
 | `mismatch` | The solved value differs. `solve` raises `ReferenceMismatch` |
 | `rule` | The models have no such value, and the expected one is what a driver rule or the solved clock tree gives. An example is an output listed in `board_only` |
-| `design` | The model only repeats this value from the design of the preset, such as the subclass, or a high density bit that differs from the mode table. It agrees with the reference, but the solver didn't work it out |
+| `design` | The model only repeats this value from the design of the preset, such as the subclass, a high density bit that differs from the mode table, or the output clock select of a transceiver whose output clock is unused. It agrees with the reference, but the solver didn't work it out |
 | `reported` | Shown and not compared: a derived value |
 | `not_compared` | Nothing to compare the value with, and the reference doesn't declare it as `not_modelled`. The preset is `partial` |
 | `differs` | Under `pin="topology"`, the solver or an override chose another clock tree or transceiver setting |
@@ -103,6 +103,6 @@ The AD9528 driver leaves a subclass 0 link out if it can't find a common rate wi
 A subclass 0 link doesn't ask for SYSREF, and the model has no SYSREF clock for it. What the board does decides what the reference states:
 
 - **The release switches the SYSREF outputs off.** They keep their rate and divider, have no role, and are listed in `board_only`. There is no SYSREF rule.
-- **The clock chip makes SYSREF all the same.** `ad9083_evb` is an example. Each output states what it's wired to, `<link>.sysref` or `<link>.fpga-sysref`, and is listed in `board_only`. The design names the SYSREF rule. If no link of the board asks for SYSREF, the solution of an AD9528 has no K. The report then compares the rate with the rule, and K with the solved input of the generator divided by that rate. These rows have the verdict `rule`.
+- **The clock chip makes SYSREF all the same.** `ad9083_evb` is an example. Each output states what it's wired to, `<link>.sysref` or `<link>.fpga-sysref`, and is listed in `board_only`. The design names the SYSREF rule. If no link of the board asks for SYSREF, the solution of an AD9528 has no K. The report then works the rule out for the settings of the clock chip in the solution, and compares the rate with it, and K with the solved input of the generator divided by that rate. These rows have the verdict `rule`.
 
 These rules were read from the drivers in Linux commit `4b2e305bc496`. A test works the rule out for every entry that has a reference and compares it with the stored rate.

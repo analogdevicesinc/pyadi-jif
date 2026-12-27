@@ -708,8 +708,6 @@ def _configure_link(
         bool: Whether the link has the framing of the design.
 
     Raises:
-        BoardNotBuildable: The link is subclass 0 and the model cannot turn
-            its SYSREF request off.
         ValueError: ``deviation`` is what the mode table has, N and CS do
             not fit in Np, or an override leaves a value to the mode table
             that the table does not have.

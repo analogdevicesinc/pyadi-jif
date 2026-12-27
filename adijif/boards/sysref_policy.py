@@ -851,6 +851,16 @@ def source_hz(policy: SysrefPolicy) -> Fraction | None:
     return None if key is None else Fraction(params[key])
 
 
+_AD9528_INPUTS = {
+    "vcxo": "vcxo_hz",
+    "m1": "m1",
+    "n2": "n2",
+    "r1": "r1",
+    "use_vcxo_double": "doubler",
+}
+"""Parameter of the ``ad9528`` rule by the name of the chip's setting."""
+
+
 def chip_inputs(policy: SysrefPolicy) -> dict[str, Any]:
     """Values of the chip that makes SYSREF, as a policy repeats them.
 
@@ -866,15 +876,52 @@ def chip_inputs(policy: SysrefPolicy) -> dict[str, Any]:
     """
     params = policy.params
     if policy.rule == "ad9528":
-        return {
-            "vcxo": params["vcxo_hz"],
-            "m1": params["m1"],
-            "n2": params["n2"],
-            "r1": params.get("r1", 1),
-            "use_vcxo_double": bool(params.get("doubler", False)),
-        }
+        stated = {"r1": 1, "doubler": False, **params}
+        found = {name: stated[key] for name, key in _AD9528_INPUTS.items()}
+        return {**found, "use_vcxo_double": bool(stated["doubler"])}
     if policy.rule == "hmc7044":
         return {"vco": params["pll2_hz"]}
     if policy.rule == "adf4030":
         return {"vco": params["vco_hz"]}
     return {}
+
+
+def with_chip_inputs(
+    policy: SysrefPolicy, settings: Mapping[str, Any]
+) -> SysrefPolicy:
+    """The policy for other settings of the chip that makes SYSREF.
+
+    A free solve can choose another reference divider than the design, and an
+    override another reference. The driver works from what the chip is set
+    to.
+
+    Args:
+        policy: Policy of a rule in :data:`GENERATOR_RULES`.
+        settings: Settings by the names of :func:`chip_inputs`.
+
+    Returns:
+        SysrefPolicy: The policy with these settings. One that is what the
+        policy states already keeps the exact value it has there.
+    """
+    stated = chip_inputs(policy)
+    changed = {
+        _AD9528_INPUTS[name]: value
+        if name == "use_vcxo_double"
+        else _exact(value)
+        for name, value in settings.items()
+        if float(value) != float(stated[name])
+    }
+    return SysrefPolicy(policy.rule, {**policy.params, **changed})
+
+
+def _exact(value: Any) -> int | Fraction:
+    """A solved number as the rules take it.
+
+    Args:
+        value: The number, a whole one possibly as a float.
+
+    Returns:
+        int | Fraction: The same number.
+    """
+    exact = Fraction(value)
+    return int(exact) if exact.denominator == 1 else exact

@@ -57,6 +57,12 @@ def required_spot_checks(preset, system):
             ):
                 # The model makes another clock, or this one elsewhere
                 continue
+            made = roles.device_clocks_in_the_fpga(preset).get(role)
+            if made is not None:
+                # No clock chip makes it. The solution has it with the link
+                prefix = system.board.links[made].prefix
+                found[role] = (f"fpga_{prefix}.device_clock_rate",)
+                continue
             key = roles.clock_key(served[0], system)
             name = system.board.clocks.solution_name(key)
             section = sections.get(output.chip, "clock")
