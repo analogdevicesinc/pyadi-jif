@@ -280,6 +280,15 @@ def test_gekko_solves_clocks_that_have_an_output():
     }
 
 
+def test_gekko_with_every_divider_given():
+    # Nothing is left to solve, and GEKKO refuses a model without a variable
+    given = {"outputs": {"a": 0}, "vco_divider": 1, "d0": 4}
+    config = solve(chip("gekko", **given), 1e9, a=250e6)
+    assert made(config) == {"a": (250e6, 4, "OUT0")}
+    with pytest.raises(ValueError, match="250000000.0 Hz.* needs 200000000"):
+        solve(chip("gekko", **given), 1e9, a=200e6)
+
+
 def test_gekko_does_not_choose_an_output():
     with pytest.raises(ValueError, match="GEKKO.*outputs.*for a"):
         solve(chip("gekko"), 1e9, a=1e9)

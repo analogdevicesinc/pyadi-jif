@@ -300,6 +300,10 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
             bool: Always False
         """
         apply_objectives(self.model, self.solver, self._objectives)
+        if not self.model._variables and not self.model._equations:
+            # Every divider is given and the rates were compared as numbers.
+            # GEKKO refuses a model without a variable
+            return False
         self.model.options.SOLVER = 1  # APOPT solver
         self.model.solver_options = [
             "minlp_maximum_iterations 1000",  # minlp iterations with integer solution
