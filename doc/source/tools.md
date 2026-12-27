@@ -233,7 +233,7 @@ The System Configurator provides end-to-end configuration of a complete JESD204 
 ### Features
 
 - **Complete System**: Configure all components together
-- **FPGA Integration**: Set up FPGA transceiver parameters (Xilinx, Intel)
+- **FPGA Integration**: Set up Xilinx FPGA transceiver parameters
 - **Development Kit Presets**: Quick setup for common evaluation boards
 - **Automatic Solving**: Automatically finds valid configurations across all components
 - **System Diagram**: Visualize the complete system architecture
@@ -253,7 +253,7 @@ parallel columns for an at-a-glance view of the complete setup.
 Choose:
 - **Converter**: Your ADI converter (ADC/DAC/MxFE)
 - **Clock Chip**: Clock distribution chip
-- **FPGA**: Target FPGA vendor (Xilinx, Intel)
+- **FPGA development kit**: Target Xilinx board, such as ZCU102
 
 #### 2. Configure Converter
 

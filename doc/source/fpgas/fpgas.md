@@ -110,7 +110,7 @@ For architecture details see [AM002 Versal GTY Transceivers](https://docs.amd.co
 
 ## Intel FPGAs
 
-None supported yet.
+**pyadi-jif** has no model of an Intel transceiver. A system needs one of the Xilinx FPGA models above. You can still solve a clock chip on its own, without an FPGA.
 
 ## Example usage
 

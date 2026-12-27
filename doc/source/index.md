@@ -65,7 +65,7 @@ JESD204 is a high-speed serial interface standard used to connect data converter
 ## Key Features
 
 - Automatic constraint solving for JESD204B/C clock and link parameters
-- Models for ADI converters (ADCs, DACs, MxFEs), clock chips (HMC7044, AD9523-1, AD9545), and FPGA transceivers (Xilinx, Intel)
+- Models for ADI converters (ADCs, DACs, MxFEs), clock chips (HMC7044, AD9523-1, AD9545), and Xilinx FPGA transceivers
 - Interactive web-based **JIF Tools Explorer** (`jiftools`) for graphical configuration and exploration
 - MCP server for AI assistant integration
 - JSON CLI (`jifagent`) for local coding agents and shell automation
