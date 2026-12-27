@@ -785,8 +785,8 @@ def _on_chip_dividers(slot: ConverterSlot) -> list[str]:
     if slot.attrs.get("clocking_option", default) != "integrated_pll":
         return []
     found = ["clocking_option"] if names else []
-    if names and not model._nested:
-        # The rates of the two sides of any other part say it
+    if names and model.converter_type == "adc":
+        # The rates of the two sides of a part with both say it
         found.append("l")
     return found + [f"pll_config.{name}" for name in names]
 

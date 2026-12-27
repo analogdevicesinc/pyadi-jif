@@ -401,7 +401,10 @@ def test_the_on_chip_pll_is_stated_where_it_runs():
     assert _mxfe_slot("ad9081") == both
     assert _mxfe_slot("ad9081", clocking_option="direct") == []
     # Without a DAC nothing else says how the ADC clock follows
-    assert _mxfe_slot("ad9209") == ["clocking_option", "l", *ON_CHIP]
+    for part in ("ad9209", "ad9081_rx"):
+        assert _mxfe_slot(part) == ["clocking_option", "l", *ON_CHIP]
+    # A transmitter has no ADC clock, and its solution no L
+    assert _mxfe_slot("ad9081_tx") == both
     # The models of these have no dividers to state
     for part in ("ad9680", "adrv9009", "no_such_part"):
         assert _mxfe_slot(part) == []
