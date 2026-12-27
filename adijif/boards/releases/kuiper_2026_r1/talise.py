@@ -856,6 +856,408 @@ def _adrv9008_2(carrier: str) -> Reference:
     )
 
 
+# --- HMC7044 boards
+
+
+def _hmc7044_values(dts: str, vcxo: int, pll2: int) -> dict[str, Val]:
+    """Expected values of an HMC7044.
+
+    Args:
+        dts: Device tree file.
+        vcxo: Line of the VCXO rate.
+        pll2: Line of the PLL2 rate.
+
+    Returns:
+        dict[str, Val]: The two rates, and PLL2 as the driver sets it.
+    """
+    rate = f"{dts}:{pll2}"
+    if dts in (_MODULE, _CARRIER, _PLUGGED):
+        rate += f" (HMC7044_PLL2_OUTPUT_FREQUENCY, {_MODULE}:21)"
+    return {
+        "vcxo": Val(float(_VCXO), "dt", cite=f"{dts}:{vcxo}"),
+        "vco": Val(float(_PLL2), "dt", cite=rate),
+        "vcxo_doubler": Val(
+            2, "runtime", cite=f"{_HMC7044}:1043-1062,1175-1177"
+        ),
+        "n2": Val(12, "runtime", cite=f"{_HMC7044}:1043-1069,1166-1171"),
+        "r2": Val(1, "runtime", cite=f"{_HMC7044}:1043-1069,1158-1163"),
+    }
+
+
+_SYSREF_LINES = f"{_HMC7044}:810-822,2008-2044,2046-2099,2253-2338"
+_SYSREF_NOTE = (
+    "The driver takes the LMFC rate the links have in common, which is that"
+    " of the observation link. The tree sets no upper limit"
+    f" ({_HMC7044}:1720-1722), so the driver sets every SYSREF channel to it"
+    " when the links start."
+)
+
+
+def _core_clock_lines(roles: tuple[str, ...]) -> str:
+    """Driver lines that set the device clock of the links.
+
+    Args:
+        roles: Roles of the channel.
+
+    Returns:
+        str: Files and lines.
+    """
+    lines = []
+    if any(not role.startswith("tx.") for role in roles):
+        lines.append(f"{_JESD_RX}:135-143,854-856")
+    if any(role.startswith("tx.") for role in roles):
+        lines.append(f"{_JESD_TX}:107-115,615-617")
+    return ", ".join(lines)
+
+
+def _hmc7044_outputs(
+    dts: str, pll2: int, outs: tuple[_Out, ...], chip: str = ""
+) -> tuple[tuple[RefOut, ...], tuple[Conflict, ...]]:
+    """Expected values of the channels of an HMC7044.
+
+    Args:
+        dts: Device tree file of the chip.
+        pll2: Line of the PLL2 rate.
+        outs: The channels.
+        chip: Name of the chip, ``""`` for the clock chip of the board.
+
+    Returns:
+        tuple[tuple[RefOut, ...], tuple[Conflict, ...]]: The outputs, and
+        the conflicts between the device tree and the drivers.
+    """
+    outputs, conflicts = [], []
+    for out in outs:
+        where = f"{out.dts or dts}:{out.line}"
+        rate_cite = f"{where} (divider of the rate at {dts}:{pll2})"
+        divider = out.runtime or out.divider
+        rate = _exact(_PLL2, divider)
+        if not out.runtime:
+            values = (
+                Val(rate, "dt", cite=rate_cite),
+                Val(divider, "dt", cite=where),
+            )
+        elif out.runtime == out.divider:
+            lines = _core_clock_lines(out.roles)
+            text = f"{lines} (the device tree states the same at {where})"
+            values = (
+                Val(rate, "runtime", cite=text),
+                Val(divider, "runtime", cite=text),
+            )
+        else:
+            cites = (_SYSREF_LINES, where)
+            found = {"rate_hz": rate, "divider": divider}
+            in_tree = {
+                "rate_hz": _exact(_PLL2, out.divider),
+                "divider": out.divider,
+            }
+            values = (
+                _pair(rate, in_tree["rate_hz"], cites),
+                _pair(divider, out.divider, cites),
+            )
+            conflicts.extend(
+                _sysref_conflicts(
+                    out.label, found, in_tree, cites, _SYSREF_NOTE
+                )
+            )
+        outputs.append(
+            RefOut(
+                out.label,
+                out.channel,
+                out.roles,
+                *values,
+                parent="vco",
+                chip=chip,
+            )
+        )
+    return tuple(outputs), tuple(conflicts)
+
+
+_TX_OBS_REF = ("orx.fpga-ref", "tx.fpga-ref")
+_TX_OBS_CORE = ("orx.fpga-link", "tx.fpga-link")
+_TX_OBS_SYSREF = ("orx.fpga-sysref", "tx.fpga-sysref")
+_RX_REF = ("rx.fpga-ref",)
+_RX_CORE = ("rx.fpga-link",)
+_RX_SYSREF = ("rx.fpga-sysref",)
+
+_HMC7044_EVIDENCE = (
+    f"{_ADRV9009}:5580-5616 the driver sets the device clock to the rate the"
+    " profile names, which is the one of the tree",
+    f"{_ADRV9009}:5651-5670 the observation bandwidth is not above 200 MHz,"
+    " so the driver keeps the framing of framer B",
+    f"{_JESD_CORE}:304-341 link clock, lane rate / 40; :396-447 LMFC rate",
+)
+
+# Neither project sets the selects, so they are those of the core
+_CORE_PLL = ("XCVR_QPLL", f"{_CORE_DEFAULT}:59 (SYS_CLK_SEL)")
+_CORE_OUT = ("XCVR_REFCLK_DIV2", f"{_CORE_DEFAULT}:60 (OUT_CLK_SEL)")
+
+
+def _core_select(dts: str, line: int, pll: str) -> _Select:
+    """Selects of a link whose HDL project leaves them to the core.
+
+    Args:
+        dts: Device tree file.
+        line: Line of ``adi,sys-clk-select``.
+        pll: PLL of the device tree.
+
+    Returns:
+        _Select: The selects.
+    """
+    return _Select(dts, line, pll, *_CORE_PLL, *_CORE_OUT)
+
+
+def _multi(
+    tree: _Tree,
+    nodes: Mapping[str, _Node],
+    selects: Mapping[str, _Select | None],
+    fpga: Mapping[str, _Fpga],
+    built: Mapping[str, tuple[float, str]],
+    samples: Mapping[str, tuple[int, str]],
+) -> tuple[tuple[RefLink, ...], tuple[Conflict, ...]]:
+    """Links of a board whose transceivers share the FPGA links.
+
+    Args:
+        tree: Where the profile is stated.
+        nodes: Link cores by link name.
+        selects: Transceiver selects by link name, empty on Intel.
+        fpga: The FPGA links.
+        built: Lane rates of the HDL project, where it states them.
+        samples: S of the HDL project, where it states it.
+
+    Returns:
+        tuple[tuple[RefLink, ...], tuple[Conflict, ...]]: The links and
+        their conflicts.
+    """
+    found = [
+        _link(
+            name,
+            tree,
+            nodes[name],
+            _WIDE,
+            selects.get(name),
+            built.get(name),
+            fpga[name],
+            samples.get(name),
+        )
+        for name in _LINKS
+    ]
+    return (
+        tuple(link for link, _ in found),
+        tuple(item for _, items in found for item in items),
+    )
+
+
+def _project_links(
+    project: str, chips: int
+) -> tuple[dict[str, _Fpga], dict[str, tuple[int, str]]]:
+    """The FPGA links as the HDL project of a Xilinx carrier states them.
+
+    Args:
+        project: ``system_project.tcl`` with M, L and S of RX, TX and the
+            observation link in lines 28 to 36.
+        chips: Number of transceivers.
+
+    Returns:
+        tuple[dict[str, _Fpga], dict[str, tuple[int, str]]]: M and L by
+        link, and S by link.
+    """
+    first = {"rx": 28, "tx": 31, "orx": 34}
+    size = {"rx": (4, 2), "tx": (4, 4), "orx": (2, 2)}
+    fpga = {
+        name: _Fpga(
+            chips * size[name][0],
+            chips * size[name][1],
+            f"{project}:{line}-{line + 1}",
+        )
+        for name, line in first.items()
+    }
+    return fpga, {name: (1, f"{project}:{first[name] + 2}") for name in first}
+
+
+def _fmcomms8_channels(
+    lines: tuple[int, ...], core_first: bool, dts: str = ""
+) -> tuple[_Out, ...]:
+    """The ten channels of the HMC7044 of FMCOMMS8.
+
+    Args:
+        lines: Lines of the dividers, by channel.
+        core_first: Channels 6 and 7 are the device clocks and 8 and 9 the
+            SYSREF of the FPGA (Arria 10), or the other way round (zcu102).
+        dts: File of channels 6 to 9, when it is not that of the chip.
+
+    Returns:
+        tuple[_Out, ...]: The channels.
+    """
+    core, sysref = (6, 8) if core_first else (8, 6)
+    # The Arria 10 project feeds all three links from the SYSREF input of TX
+    tx_sysref, rx_sysref = _TX_OBS_SYSREF, _RX_SYSREF
+    if core_first:
+        tx_sysref, rx_sysref = (*_RX_SYSREF, *_TX_OBS_SYSREF), ()
+    return (
+        _Out("DEV_REFCLK_C", 0, _DEVICE, 12, lines[0]),
+        _Out("DEV_SYSREF_C", 1, _SYSREF, 3840, lines[1], 768),
+        _Out("DEV_REFCLK_D", 2, _DEVICE, 12, lines[2]),
+        _Out("DEV_SYSREF_D", 3, _SYSREF, 3840, lines[3], 768),
+        _Out("JESD_REFCLK_TX_OBS_CD", 4, _TX_OBS_REF, 12, lines[4]),
+        _Out("JESD_REFCLK_RX_CD", 5, _RX_REF, 12, lines[5]),
+        _Out(
+            "CORE_CLK_TX_OBS_CD", core, _TX_OBS_CORE, 24, lines[core], 24, dts
+        ),
+        _Out(
+            "CORE_CLK_RX_CD", core + 1, _RX_CORE, 12, lines[core + 1], 12, dts
+        ),
+        _Out(
+            "FPGA_SYSREF_TX_OBS_CD",
+            sysref,
+            tx_sysref,
+            3840,
+            lines[sysref],
+            768,
+            dts,
+        ),
+        _Out(
+            "FPGA_SYSREF_RX_CD",
+            sysref + 1,
+            rx_sysref,
+            3840,
+            lines[sysref + 1],
+            768,
+            dts,
+        ),
+    )
+
+
+_FMCOMMS8_SYSREFS = ("FPGA_SYSREF_TX_OBS_CD", "FPGA_SYSREF_RX_CD")
+
+
+def _fmcomms8_zcu102() -> Reference:
+    """Reference of FMCOMMS8 on zcu102.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    base = f"{_ARM64}/adi-fmcomms8.dtsi"
+    dts = f"{_ZCU102}adrv9009-fmcomms8.dts"
+    fsm = f"{_ZCU102}adrv9009-fmcomms8-jesd204-fsm.dts"
+    project = "projects/fmcomms8/zcu102/system_project.tcl"
+    bd = "projects/fmcomms8/common/fmcomms8_bd.tcl"
+    top = "projects/fmcomms8/zcu102/system_top.v"
+    tree = _Tree(base, 34, 54, 74, 104, 138, 169)
+    fpga, samples = _project_links(project, 2)
+    links, conflicts = _multi(
+        tree,
+        {
+            "rx": _Node(dts, 164, 4),
+            "orx": _Node(dts, 180, 4),
+            "tx": _Node(dts, 196, 2, 14, 2),
+        },
+        {
+            "rx": _core_select(dts, 114, "XCVR_CPLL"),
+            "orx": _core_select(dts, 131, "XCVR_CPLL"),
+            "tx": _core_select(dts, 148, "XCVR_QPLL"),
+        },
+        fpga,
+        {},
+        samples,
+    )
+    outputs, changed = _hmc7044_outputs(
+        base,
+        736,
+        _fmcomms8_channels(
+            (760, 767, 777, 784, 794, 800, 806, 815, 824, 830), False
+        ),
+    )
+    return Reference(
+        links=links,
+        clock=_hmc7044_values(base, 734, 736),
+        outputs=outputs,
+        board_only=_FMCOMMS8_SYSREFS,
+        conflicts=(*conflicts, *changed),
+        evidence=(
+            f"{fsm}:20,38 the device clocks of the two transceivers;"
+            " :50,59,68 the transceiver references; :97 the HMC7044 provides"
+            " SYSREF",
+            f"{dts}:158,174,190 the device clocks of the link cores",
+            f"{base}:385-391,405-411,425-434,455-458,489-492 the second"
+            " transceiver has the same framing and rates",
+            f"{bd}:79,111,143 only the TX instance has access to the QPLL;"
+            " :181-190 the references of the PLLs; :207,219,259 the device"
+            " clocks",
+            f"{top}:339,340,358 RX takes the SYSREF of channel 7, ORX and TX"
+            " that of channel 6",
+            *_HMC7044_EVIDENCE,
+        ),
+    )
+
+
+def _fmcomms8_a10soc() -> Reference:
+    """Reference of FMCOMMS8 on the Arria 10 SoC development kit.
+
+    Returns:
+        Reference: Expected values with sources.
+    """
+    base = f"{_SOCFPGA}/adi-fmcomms8.dtsi"
+    dts = f"{_SOCFPGA}/socfpga_arria10_socdk_fmcomms8.dts"
+    qsys = "projects/fmcomms8/common/fmcomms8_qsys.tcl"
+    top = "projects/fmcomms8/a10soc/system_top.v"
+    tree = _Tree(base, 36, 56, 76, 106, 140, 171)
+    links, conflicts = _multi(
+        tree,
+        {
+            "rx": _Node(dts, 149, 4),
+            "orx": _Node(dts, 170, 2),
+            "tx": _Node(dts, 191, 2),
+        },
+        {},
+        {
+            "rx": _Fpga(8, 4, f"{qsys}:15-16"),
+            "orx": _Fpga(4, 4, f"{qsys}:23-24"),
+            "tx": _Fpga(8, 8, f"{qsys}:7-8"),
+        },
+        {
+            "rx": (9840e6, f"{qsys}:75"),
+            "orx": (9840e6, f"{qsys}:97"),
+            "tx": (9840e6, f"{qsys}:52"),
+        },
+        {},
+    )
+    outputs, changed = _hmc7044_outputs(
+        base,
+        738,
+        _fmcomms8_channels(
+            (762, 769, 778, 785, 794, 800, 304, 312, 320, 329), True, dts
+        ),
+    )
+    return Reference(
+        links=links,
+        clock=_hmc7044_values(base, 736, 738),
+        outputs=outputs,
+        board_only=_FMCOMMS8_SYSREFS,
+        conflicts=(*conflicts, *changed),
+        evidence=(
+            f"{dts}:346,371 the device clocks of the two transceivers;"
+            " :79,99,125 the transceiver references; :143,164,185 the device"
+            " clocks of the link cores; :278 the HMC7044 provides SYSREF",
+            f"{dts}:302-334 channels 6 to 9 are the other way round than in"
+            " the file it includes, and :306,314 the device clocks are no"
+            " SYSREF channels",
+            f"{base}:387-393,407-413,427-436,457-460,491-494 the second"
+            " transceiver has the same framing and rates",
+            f"{qsys}:34-36 the lane rate and the reference are rounded up"
+            " because the fPLL takes no fractions; :56,78,100 the link clocks"
+            " come from outside",
+            f"{top}:407-419 the device clocks, references and SYSREF: all"
+            " three links take sysref_c",
+            "projects/fmcomms8/a10soc/system_project.tcl:85-88,109-112 the"
+            " pins of the device clocks and of SYSREF are the other way round"
+            " than on zcu102",
+            f"{_ALTERA}:506-510 the ATX PLL makes the transmit lane clock and"
+            " the CDR the receive ones",
+            *_HMC7044_EVIDENCE,
+        ),
+    )
+
+
 # --- Entries
 
 _GAPS: dict[str, str] = {
@@ -1027,6 +1429,10 @@ ENTRIES = (
         "zcu102",
         "zynqmp-zcu102-rev10-adrv9009-fmcomms8",
         "fmcomms8",
+        "default",
+        "reference-is-not-the-link-clock",
+        "filters-not-in-the-solution",
+        reference=_fmcomms8_zcu102(),
     ),
     _entry(
         "arria10",
@@ -1034,7 +1440,10 @@ ENTRIES = (
         "a10soc",
         "socfpga_arria10_socdk_fmcomms8",
         "fmcomms8",
+        "default",
+        "filters-not-in-the-solution",
         kuiper_carrier="socdk",
+        reference=_fmcomms8_a10soc(),
     ),
     _module_entry("adrv9009zu11eg_adrv2crr", _BOOT, "default", 2),
     _module_entry(

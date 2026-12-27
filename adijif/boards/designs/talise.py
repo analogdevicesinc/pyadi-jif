@@ -247,6 +247,44 @@ register(
     )
 )
 
+# --- FMCOMMS8 and the ADRV9009-ZU11EG module on an HMC7044
+
+
+def _on_hmc7044(name: str, lines: str) -> Variant:
+    """Variant of a board that clocks its links from an HMC7044.
+
+    Args:
+        name: Variant name.
+        lines: HDL file and lines that connect the device clocks, or ``""``
+            on the Intel carrier.
+
+    Returns:
+        Variant: The variant.
+    """
+    plls = {"rx": "XCVR_CPLL", "orx": "XCVR_CPLL", "tx": "XCVR_QPLL"}
+    free = Deviation(
+        "fpga.ref_clock_constraint",
+        "Unconstrained",
+        f"the clock chip makes the link clocks on outputs of their own ({lines}"
+        " at HDL 4840c81f2), so the transceiver reference need not equal"
+        " them: it is twice the link clock of TX and ORX",
+    )
+    return Variant(
+        name,
+        links=_links(_ALL, 245.76e6, 8, _ORX_LONG, plls if lines else None),
+        clock_attrs={"vco_min": _PLL2, "vco_max": _PLL2, "vcxo_doubler": 2},
+        # RX has a reference and a device clock of its own
+        shared=(
+            _together(_ALL, "sysref"),
+            _together(_TX_OBS, "fpga-ref"),
+            _together(_TX_OBS, "fpga-link"),
+        ),
+        # The trees set neither a limit nor a wanted rate
+        sysref=SysrefPolicy("hmc7044", {"pll2_hz": _PLL2}),
+        deviations=(free,) if lines else (),
+    )
+
+
 register(
     BoardSpec(
         name="fmcomms8",
@@ -254,7 +292,16 @@ register(
         aliases=("ad-fmcomms8-ebz",),
         hdl_project="fmcomms8",
         converters=(ConverterSlot("trx", "adrv9009", instances=2),),
-        clock=ClockNode("hmc7044", "hmc7044"),
+        clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=_VCXO),
+        carriers={
+            "zcu102": (
+                _on_hmc7044(
+                    "default",
+                    "projects/fmcomms8/common/fmcomms8_bd.tcl:207,219,259",
+                ),
+            ),
+            "a10soc": (_on_hmc7044("default", ""),),
+        },
     )
 )
 
