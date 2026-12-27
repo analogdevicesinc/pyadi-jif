@@ -74,22 +74,52 @@ def _buildable():
     return next(preset for preset in _PRESETS if not preset.blockers)
 
 
-def _show(monkeypatch, preset) -> None:
-    """Make a preset outside the registry the only one of the page."""
-    monkeypatch.setattr(boards, "list_presets", lambda: [preset])
-    monkeypatch.setattr(boards, "get_board", lambda name: preset.board)
+def _show(monkeypatch, *presets) -> None:
+    """Make presets of one board outside the registry those of the page."""
+    monkeypatch.setattr(boards, "list_presets", lambda: list(presets))
+    monkeypatch.setattr(boards, "get_board", lambda name: presets[0].board)
 
 
 def test_page_opens_on_a_preset_that_builds() -> None:
     skip_solver("CPLEX")
     at = _open()
     assert at.title[0].value == "Board Presets"
-    board = at.selectbox(key="boards_board_select")
-    assert any(
-        not preset.blockers
-        for preset in _PRESETS
-        if preset.board.name == board.value
+    assert "Blockers" not in _subheaders(at)
+    first = _buildable()
+    assert at.selectbox(key="boards_board_select").value == first.board.name
+
+
+def test_page_opens_past_a_blocked_carrier_and_variant(monkeypatch) -> None:
+    ready = synthetic.bench_mxfe(reference=True)
+
+    def blocked(carrier, variant):
+        return dataclasses.replace(
+            ready,
+            carrier=carrier,
+            variant=variant,
+            status="blocked",
+            blockers=("made up",),
+        )
+
+    _show(
+        monkeypatch,
+        blocked("vcu118", "a"),
+        blocked(ready.carrier, "a"),
+        ready,
+        blocked(ready.carrier, "z"),
     )
+
+    def solved(preset):
+        raise boards.ReferenceMismatch(preset.name, ReferenceReport())
+
+    monkeypatch.setattr(boards, "solve_preset", solved)
+    at = _open()
+    board, carrier = ready.board.name, ready.carrier
+    selected = at.selectbox(key=f"boards_carrier_select_{board}")
+    assert selected.value == carrier
+    selected = at.selectbox(key=f"boards_variant_select_{board}_{carrier}")
+    assert selected.value == ready.variant
+    assert "Blockers" not in _subheaders(at)
 
 
 def test_selectors_offer_every_preset() -> None:

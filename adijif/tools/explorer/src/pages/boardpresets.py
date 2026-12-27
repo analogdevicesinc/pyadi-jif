@@ -1,6 +1,6 @@
 """Board Presets page: what a release ships for a board, against a solve."""
 
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import streamlit as st
 
@@ -43,6 +43,22 @@ def _bullets(items: Any) -> str:
         str: One bullet per sentence.
     """
     return "\n".join(f"- {escape_markdown(item)}" for item in items)
+
+
+def _opens_at(groups: Iterable[Iterable[Any]]) -> int:
+    """Pick the option a selector opens on.
+
+    Args:
+        groups: The presets below each option.
+
+    Returns:
+        int: Index of the first option with a preset that builds, 0 when
+        there is none.
+    """
+    for index, presets in enumerate(groups):
+        if any(not preset.blockers for preset in presets):
+            return index
+    return 0
 
 
 class BoardPresets(Page):
@@ -98,20 +114,20 @@ class BoardPresets(Page):
             carriers = by_board.setdefault(preset.board.name, {})
             carriers.setdefault(preset.carrier, {})[preset.variant] = preset
 
-        def builds(presets: dict[str, Any]) -> bool:
-            return any(not preset.blockers for preset in presets.values())
-
-        # Open on something to look at: the first board that builds
-        names = list(by_board)
-        first = next(
-            (n for n in names if any(map(builds, by_board[n].values()))),
-            names[0],
-        )
+        # Each selector opens on something to look at: the first option with
+        # a preset that builds
         columns = st.columns(3)
         board = columns[0].selectbox(
             "Board",
-            names,
-            index=names.index(first),
+            list(by_board),
+            index=_opens_at(
+                [
+                    preset
+                    for presets in carriers.values()
+                    for preset in presets.values()
+                ]
+                for carriers in by_board.values()
+            ),
             format_func=lambda name: f"{boards.get_board(name).title} ({name})",
             key="boards_board_select",
         )
@@ -121,6 +137,7 @@ class BoardPresets(Page):
         carrier = columns[1].selectbox(
             "Carrier",
             list(carriers),
+            index=_opens_at(presets.values() for presets in carriers.values()),
             format_func=str.upper,
             key=f"boards_carrier_select_{board}",
         )
@@ -128,6 +145,7 @@ class BoardPresets(Page):
         variant = columns[2].selectbox(
             "Variant",
             list(variants),
+            index=_opens_at([preset] for preset in variants.values()),
             key=f"boards_variant_select_{board}_{carrier}",
         )
         return variants[variant]
