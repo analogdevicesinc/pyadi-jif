@@ -99,7 +99,7 @@ class xilinx_draw:
         # }
 
         if converter:
-            name = f"{self.name}_{converter.name.upper()}_ref_clk"
+            name = f"{self.name}_{converter.name}_ref_clk"
             ref_in_rate = config["clocks"][name]
         else:
             ref_in_rate = config["clocks"]["FPGA_REF"]
@@ -336,7 +336,7 @@ class xilinx_draw:
         found = []
         for number in range(2, chips + 1):
             chip = Node(
-                f"{converter.name.upper()} chip {number}",
+                f"{converter.name} chip {number}",
                 ntype="jif-container-converter",
             )
             found.append(Node(jesd.name, ntype=jesd.ntype))
@@ -387,9 +387,7 @@ class xilinx_draw:
             lo.add_node(ref_in)
         else:
             for converter in converters:
-                to_node = lo.get_node(
-                    f"{self.name}_{converter.name.upper()}_ref_clk"
-                )
+                to_node = lo.get_node(f"{self.name}_{converter.name}_ref_clk")
                 # Locate node connected to this one
                 from_node = lo.get_connection(to=to_node.name)
                 assert from_node, "No connection found"
@@ -413,7 +411,7 @@ class xilinx_draw:
 
         else:
             for converter in converters:
-                rcn = f"{self.name}_{converter.name.upper()}_ref_clk"
+                rcn = f"{self.name}_{converter.name}_ref_clk"
                 assert rcn in clocks, f"Missing clock {rcn}"
                 self.ic_diagram_node.add_connection(
                     {"from": ref_in, "to": in_c, "rate": clocks[rcn]}
@@ -431,7 +429,7 @@ class xilinx_draw:
         # chip has no clock there. Its rate is in the FPGA configuration.
         if system_draw:
             device_clock_name = (
-                f"{self.name}_{converters_first.name.upper()}_device_clk"
+                f"{self.name}_{converters_first.name}_device_clk"
             )
         else:
             device_clock_name = "LINK_OUT_REF"
@@ -539,7 +537,7 @@ class xilinx_draw:
                 }
             )
             for converter in converters:
-                parent = lo.get_node(converter.name.upper())
+                parent = lo.get_node(converter.name)
                 lo.add_connection(
                     {
                         "from": sysref,
@@ -554,7 +552,7 @@ class xilinx_draw:
             for converter in converters:
                 if not converter._takes_sysref:
                     continue
-                parent = lo.get_node(converter.name.upper())
+                parent = lo.get_node(converter.name)
                 to_node = parent.get_child(converter_jesd_child)
                 # Locate node connected to this one
                 from_node = lo.get_connection(to=to_node.name)
@@ -596,7 +594,7 @@ class xilinx_draw:
             lanes = size["L"]
             remote_node = lo.get_node(remote_node_name)
             assert remote_node, f"No {remote_node_name} found in layout"
-            parent = lo.get_node(converter.name.upper())
+            parent = lo.get_node(converter.name)
             converter_jesd = parent.get_child(converter_jesd_child)
             assert converter_jesd, (
                 f"No {converter_jesd_child} found on {converter.name}"

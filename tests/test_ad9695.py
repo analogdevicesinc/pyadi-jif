@@ -266,7 +266,7 @@ def test_the_system_is_drawn(name, renamed):
     system = adijif.system(name, "hmc7044", "xilinx", 125e6)
     system.fpga.setup_by_dev_kit_name("vcu118")
     if renamed:
-        system.converter.name = "FRONT_END"
+        system.converter.name = "front_end"
     drawing = system.draw(system.solve())
     assert system.converter.name in drawing
     other = {"ad9680": "AD9695", "ad9695": "AD9680"}[name]
