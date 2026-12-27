@@ -50,14 +50,22 @@ A PLL that the clock chip feeds is a `PllNode` with `"clock"` as its reference.
 
 ## 2. The reference
 
-Add a `KuiperEntry` to the `ENTRIES` of the release module, and give it a `Reference`. The clock part of `daq2` looks like this. `dt` and `out` are helpers of the module that wrap a value and its line in a `Val` and a `RefOut`:
+Add a `KuiperEntry` to the `ENTRIES` of the release module, and give it a `Reference`. The clock part of `daq2` looks like this:
 
 ```{literalinclude} ../../../adijif/boards/releases/kuiper_2026_r1/daq.py
 :language: python
-:pyobject: _daq2_reference
-:start-at: "clock={"
-:end-at: "model_only=("
-:dedent: 8
+:pyobject: _daq2_clock
+:start-at: "return {"
+:dedent: 4
+```
+
+These are the outputs. `out` is a helper that makes a `RefOut`:
+
+```{literalinclude} ../../../adijif/boards/releases/kuiper_2026_r1/daq.py
+:language: python
+:pyobject: _daq2_outputs
+:start-at: "return ("
+:dedent: 4
 ```
 
 Rules for the values:
@@ -65,7 +73,7 @@ Rules for the values:
 - Every compared value is a `Val` with a source and a citation: the file and line where you read it, at the commits the release is built from. A value you worked out has the source `derived`, and isn't compared.
 - Rates are exact. Write `Fraction(3_700_000_000, 3)` and not `1233333333`. The rounded number of a device tree goes in `alt`.
 - State `CS` and `HD` of a link if the mode table of the part has them. If the release doesn't, use the source `derived`.
-- State the settings of the PLL in the clock chip, such as `vcxo_doubler`, `r2` and `n2`. Other settings can make the same VCO rate, so the rate alone doesn't show a difference.
+- State the settings of the PLL in the clock chip, such as `vcxo_doubler`, `r1`, `r2` and `n2`. Other settings can make the same VCO rate, so the rate alone doesn't show a difference.
 - Dividers and counts are integers. A float is treated as a rate.
 - Rate and divider of a `RefOut` come from the same source, and `parent` says what the divider divides. It's a key of the values of the chip, or a `Val` with the rate.
 - SYSREF on a board with an HMC7044, AD9528, or ADF4030 has the source `runtime`. The value of the device tree goes in `alt`.
