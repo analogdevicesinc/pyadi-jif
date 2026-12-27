@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 import adijif
+from adijif import boards
 
 from .validation import available_lane_rates, match_link
 
@@ -94,7 +95,7 @@ def test_fmcdaq3_system_solve_matches_hw(dut):
     dac_match = match_link(adijif.ad9152, tx[0].lane_rate_hz, sample_rates)
     assert adc_match and dac_match, "could not match both converters to HW"
 
-    vcxo = 125000000
+    vcxo = boards.get_preset("daq3", "zcu102").board.clock.vcxo_hz
     sys = adijif.system(
         ["ad9680", "ad9152"], "ad9528", "xilinx", vcxo, solver="CPLEX"
     )
