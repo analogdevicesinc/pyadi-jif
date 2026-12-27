@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta content="A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, lane rates, the AD9680, the AD9144 and AD9152, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt." name="description" />
+
+    <title>Changed results &#8212; pyadi-jif v0.1.8 documentation</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/app.min.css?v=081d7bdb" />
+    <link rel="stylesheet" type="text/css" href="../_static/css/style.css?v=632a43e7" />
+    <script async="async" src="../_static/app.umd.js?v=6d6e615b"></script>
+    <link rel="icon" href="../_static/favicon.png"/>
+    <link rel="index" title="Index" href="../genindex/" />
+    <link rel="search" title="Search" href="../search/" />
+    <link rel="next" title="Reference APIs" href="../devs/" />
+    <link rel="prev" title="JESD204 Definitions" href="../defs/" />
+   
+  
+  
+  
+  <meta name="repository" content="pyadi-jif">
+  <meta name="version" content="">
+  
+    <meta name="page_source_suffix" content=".md">
+  
+  
+  
+
+
+<style>
+  body {
+    
+  }
+
+  body.dark {
+    
+  }
+
+  @media (prefers-color-scheme: dark) {
+    body:not(.light) {
+      
+    }
+  }
+</style>
+  </head>
+  
+    <body>
+  
+  <input type="checkbox" id="input-show-toc">
+  <input type="checkbox" id="input-show-localtoc">
+  <input type="checkbox" id="input-show-repotoc">
+
+  
+  <div class="search-area">
+    <form action="" method="get">
+      <input type="text" name="q" aria-labelledby="search-documentation" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" role="search" placeholder="Search"/>
+      <button class="icon"></button>
+    </form>
+  </div>
+  
+
+  <header>
+    <div id="left">
+      <label id="show-sidebar" class="icon" for="input-show-toc" title="Show/hide index"></label>
+    </div>
+    <div id="right">
+      <span>
+        <a id="logo-org" href="https://developer.analog.com/" aria-label="Analog Devices Inc. landing page"></a>
+        <div class="vertical-divider"></div>
+        
+        <label id="show-repotoc" for="input-show-repotoc" title="Show/hide docs">Documentation</label>
+        
+        <a id="logo" href="../">
+          <div>pyadi-jif</div>
+        </a>
+      </span>
+      <span class="reverse">
+        <label id="show-localtoc" class="icon" for="input-show-localtoc" title="Show/hide contents"></label>
+      </span>
+    </div>
+  </header>
+
+
+  <div class="repotoc-tree overlay">
+    <root>
+  <a href="../index.html" class="current">pyadi-jif</a>
+</root>
+
+  </div>
+    <div class="localtoc">
+      <div class="tocwrapper">
+        <div class="header localtoc-header">
+          <a id="scroll-up" href="#top-anchor" title="Back to top"></a>
+        </div>
+        <nav>
+          <ul>
+<li><a class="reference internal" href="#">Changed results</a><ul>
+<li><a class="reference internal" href="#transceiver-plls">Transceiver PLLs</a></li>
+<li><a class="reference internal" href="#lane-rates">Lane rates</a></li>
+<li><a class="reference internal" href="#ad9680">AD9680</a></li>
+<li><a class="reference internal" href="#ad9144-and-ad9152">AD9144 and AD9152</a></li>
+<li><a class="reference internal" href="#ad9081-and-ad9082">AD9081 and AD9082</a></li>
+<li><a class="reference internal" href="#ad9084-and-ad9088">AD9084 and AD9088</a></li>
+<li><a class="reference internal" href="#export-to-pyadi-dt">Export to pyadi-dt</a></li>
+</ul>
+</li>
+</ul>
+
+        </nav>
+      </div>
+    </div>
+
+  
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+    <a id="logo" href="../">
+      <img class="only-light" src="../_static/logos/PyADI-JIF_logo_cropped.png"/>
+      <img class="only-dark" src="../_static/logos/PyADI-JIF_logo_w_cropped.png"/>
+    </a><input id="input-switch-toc" type="checkbox">
+<label id="show-repotoc" for="input-switch-toc">
+All content
+</label>
+<label id="show-toc" for="input-switch-toc">
+Content on this topic
+</label>
+<div class="repotoc-tree">
+  <root>
+  <a href="../index.html" class="current">pyadi-jif</a>
+</root>
+
+</div>
+<div class="toc-tree">
+  <p class="caption" role="heading">
+  <span class="caption-text">User Guide &amp; Workflows</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../install/">Installing PyADI-JIF</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools_quickstart/">JIF Tools Quick Start Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/">JIF Tools Explorer</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../flow/">Usage Flows</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">AI &amp; Automation</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../local_agent_cli/">Local agent CLI</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../mcp_server/">pyadi-jif MCP Server</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Advanced Use Cases</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../optimization/">Constraints and Optimization</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../finding_extreme_rates/">Finding Extreme Lane and Sample Rates</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../jif_dt/">Export solved configurations to pyadi-dt</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../xgt_wizard/">Export to the HDL repository <code class="docutils literal notranslate"><span class="pre">xgt_wizard</span></code> flow</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../draw/">Drawings</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Hardware Models &amp; Parameters</span>
+</p>
+
+<ul class="current">
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-1" id="toctree-collapse-1"/><div class="collapse"><a class="reference internal" href="../boards/">Board presets</a><label for="toctree-collapse-1"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../boards/kuiper_2026_r1/">Kuiper Linux 2026_R1</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../boards/reference_values/">Reference values</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../boards/adding_a_board/">Adding a board</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../converters/">Data converters</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../converter_profiles/">Using externally generated converter profiles</a></li>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-2" id="toctree-collapse-2"/><div class="collapse"><a class="reference internal" href="../clocking/">Clocking</a><label for="toctree-collapse-2"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../clocking/clock_chips/">Clock Chip Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../clocking/plls/">PLL Settings</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../clocking/external_sysref/">External SYSREF Usage</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../clocking/adf4030_architecture/">ADF4030 Clock-Distribution Architectures</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-3" id="toctree-collapse-3"/><div class="collapse"><a class="reference internal" href="../fpgas/">FPGAs</a><label for="toctree-collapse-3"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../fpgas/fpgas/">FPGA Configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../fpgas/fpga_internal/">FPGA Clocking</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../parts/">Supported Parts</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../defs/">JESD204 Definitions</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Changed results</a></li>
+</ul>
+
+<p class="caption" role="heading">
+  <span class="caption-text">Developer &amp; API Reference</span>
+</p>
+
+<ul>
+<li class="toctree-l1"><input class="toctree-collapse" type="checkbox" name="toctree-collapse-4" id="toctree-collapse-4"/><div class="collapse"><a class="reference internal" href="../devs/">Reference APIs</a><label for="toctree-collapse-4"><div class="icon"></div></label></div><ul>
+<li class="toctree-l2"><a class="reference internal" href="../devs/converters/">Converter Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/adrv9042/">ADRV9042</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/clocks/">Clock Chip Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/plls/">PLLs Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/fpga_ref/">FPGA Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/jesd/">JESD204 Reference</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../devs/architecture_tools/">Architecture Tools Reference</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../developers/">Developer documentation</a></li>
+</ul>
+
+
+</div>
+        </div>
+      </div>
+
+  <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper" id="top-anchor">
+          <div class="body-header">
+  <nav class="breadcrumb empty"><ol></ol></nav>
+</div>
+          <div class="body" role="main">
+            
+  <section id="changed-results">
+<h1>Changed results<a class="headerlink" href="#changed-results" title="Link to this heading"></a></h1>
+<p>A script written for an earlier version can get other results for the parts on this page, or an error where it had none. The page covers transceiver PLLs, lane rates, the AD9680, the AD9144 and AD9152, the AD9081 family, the AD9084 and AD9088, and the export to pyadi-dt.</p>
+<section id="transceiver-plls">
+<h2>Transceiver PLLs<a class="headerlink" href="#transceiver-plls" title="Link to this heading"></a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Now</p></th>
+<th class="head"><p>Before</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The feedback divider of a Versal PLL is a whole number. A solve that needs a fraction fails and names <a class="reference internal" href="../fpgas/fpga_internal/#xcvr-pll-fractional-n"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">xcvr_pll_fractional_n</span></code></span></a>, which allows one</p></td>
+<td><p>The solver could add a fraction to any divider, also one of 65536 / 65536, which can’t be programmed</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">n</span></code> of a solution is the whole part of the divider, and <code class="docutils literal notranslate"><span class="pre">n_dot_frac</span></code> the divider with its fraction</p></td>
+<td><p>Both had the fraction</p></td>
+</tr>
+<tr class="row-even"><td><p>An RPLL drives lanes up to 12.5 Gbps</p></td>
+<td><p>Up to 16 Gbps</p></td>
+</tr>
+<tr class="row-odd"><td><p>The highest lane rate of a Versal transceiver <a class="reference internal" href="../fpgas/fpgas/#fpgas-versal"><span class="std std-ref">follows the speed grade</span></a>: 28.21 Gbps for the VCK190 and 32 Gbps for the VPK180</p></td>
+<td><p>32.75 Gbps</p></td>
+</tr>
+<tr class="row-even"><td><p>The lowest lane rate of a Versal transceiver is 1.2 Gbps</p></td>
+<td><p>No limit but the PLLs</p></td>
+</tr>
+<tr class="row-odd"><td><p>The VCO of the LCPLL in a GTYE5 ends at 14.105 GHz with a <code class="docutils literal notranslate"><span class="pre">clkout_rate</span></code> of 1</p></td>
+<td><p>16.375 GHz</p></td>
+</tr>
+<tr class="row-even"><td><p>The reference of the VCK190 ends at 820 MHz</p></td>
+<td><p>875 MHz</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">force_lcpll</span></code> and <code class="docutils literal notranslate"><span class="pre">force_rpll</span></code> together, or two <strong>force_</strong> flags on another carrier, raise a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">AssertionError</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sys_clk_select</span></code> takes <code class="docutils literal notranslate"><span class="pre">XCVR_LCPLL</span></code> and <code class="docutils literal notranslate"><span class="pre">XCVR_RPLL</span></code> on a Versal part</p></td>
+<td><p>It refused them</p></td>
+</tr>
+<tr class="row-odd"><td><p>A <strong>force_</strong> flag for a PLL that the transceiver doesn’t have is an error, on every carrier</p></td>
+<td><p>It had no effect</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A Versal system whose transceiver reference isn’t fixed can come out with another reference rate or another PLL, where the old solution had a fraction. To keep the rate, <a class="reference internal" href="../optimization/"><span class="std std-doc">constrain the clock</span></a> after <code class="docutils literal notranslate"><span class="pre">sys.initialize()</span></code>, for example with <code class="docutils literal notranslate"><span class="pre">clocks.constrain(&quot;vck190_adc_ref_clk&quot;,</span> <span class="pre">equal_to=725e6)</span></code>. To keep the PLL, set <code class="docutils literal notranslate"><span class="pre">sys_clk_select</span></code>, which also takes a dict with a value per link. Both work where a whole divider makes the lane rate. An LCPLL makes 11.9625 Gbps from 725 MHz with an <code class="docutils literal notranslate"><span class="pre">n</span></code> of 33 and an <code class="docutils literal notranslate"><span class="pre">m</span></code> of 2. An RPLL has no whole divider for it, and its old solution with an <code class="docutils literal notranslate"><span class="pre">n</span></code> of 8.25 doesn’t come back.</p>
+</section>
+<section id="lane-rates">
+<h2>Lane rates<a class="headerlink" href="#lane-rates" title="Link to this heading"></a></h2>
+<p>The first check of a lane rate, that of the JESD204 mode, goes by the <code class="docutils literal notranslate"><span class="pre">bit_clock_max</span></code> of the part. It compared every part that has JESD204C with 32 Gbps, and every other part with 12.5 Gbps.</p>
+<ul class="simple">
+<li><p><strong>Parts with JESD204C</strong>: a rate from the limit of the part up to 32 Gbps now stops at this check. The limits are 15.5 Gbps with JESD204B and 24.75 Gbps with JESD204C for the AD9081, AD9082, and AD9209, and 20 Gbps and 28.21 Gbps for the AD9084 and AD9088. <code class="docutils literal notranslate"><span class="pre">validate_config</span></code> refused such a rate before with an <code class="docutils literal notranslate"><span class="pre">AssertionError</span></code> that says <code class="docutils literal notranslate"><span class="pre">bit</span> <span class="pre">clock</span> <span class="pre">too</span> <span class="pre">fast</span> <span class="pre">for</span> <span class="pre">device</span></code>. It now raises an <code class="docutils literal notranslate"><span class="pre">Exception</span></code> that says <code class="docutils literal notranslate"><span class="pre">too</span> <span class="pre">high</span> <span class="pre">for</span> <span class="pre">JESD204C</span></code> and gives the limit. <code class="docutils literal notranslate"><span class="pre">get_jesd_config</span></code> had no error for it and now has.</p></li>
+<li><p><strong>Parts with JESD204B alone</strong>: a rate from the limit of the part up to 12.5 Gbps now stops at this check too. The limits are 6.144 Gbps for the AD9371 and ADRV9371, 12.288 Gbps for the ADRV9009, and 12.4 Gbps for the AD9144 and AD9152. Here too, <code class="docutils literal notranslate"><span class="pre">validate_config</span></code> raises the <code class="docutils literal notranslate"><span class="pre">Exception</span></code>, which says <code class="docutils literal notranslate"><span class="pre">too</span> <span class="pre">high</span> <span class="pre">for</span> <span class="pre">JESD204B</span></code>, instead of the <code class="docutils literal notranslate"><span class="pre">AssertionError</span></code>, and <code class="docutils literal notranslate"><span class="pre">get_jesd_config</span></code> had no error for such a rate and now has. None of these parts takes more than 12.5 Gbps, so none accepts a rate that it refused before. The result of a rate search is the same for every part: a search always used the limit of the part.</p></li>
+<li><p><strong>Rates at a limit</strong>: a lane rate, sample rate, or converter clock that float arithmetic puts a step past a limit is at the limit. It was refused.</p></li>
+</ul>
+</section>
+<section id="ad9680">
+<h2>AD9680<a class="headerlink" href="#ad9680" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Decimated links</strong>: the ADC clock has a lowest rate of 300 MSPS and a highest of 1250 MSPS, and the sample rate of the link has both over the decimation. The 300 MSPS were applied to the sample rate itself, so that a link at 250 MSPS with a decimation of 4 was refused as <code class="docutils literal notranslate"><span class="pre">sample</span> <span class="pre">clock</span> <span class="pre">too</span> <span class="pre">slow</span> <span class="pre">for</span> <span class="pre">device</span></code>.</p></li>
+<li><p><strong>Rate searches</strong>: with a decimation of more than 1, a search for the lowest rate returns a lower sample rate than before. A search for the highest sample rate stays at an ADC clock the part has: 312.5 MSPS with a decimation of 4, where it returned up to 625 MSPS. A script that sets <code class="docutils literal notranslate"><span class="pre">sample_clock_min</span></code> itself can leave that out.</p></li>
+<li><p><strong>A part with another <code class="docutils literal notranslate"><span class="pre">name</span></code></strong>: <code class="docutils literal notranslate"><span class="pre">get_required_clock_names</span></code> returns <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_ref_clk</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_sysref</span></code>, the names that the clocks already had in a system. It returned <code class="docutils literal notranslate"><span class="pre">AD9680_ref_clk</span></code> and <code class="docutils literal notranslate"><span class="pre">AD9680_sysref</span></code> for any name.</p></li>
+<li><p><strong>Changes after a solve</strong>: another sample rate, decimation, JESD204 mode, or <code class="docutils literal notranslate"><span class="pre">K</span></code> builds the model again and keeps your clock constraints. The next <code class="docutils literal notranslate"><span class="pre">solve()</span></code> kept the old model, so that the clocks were those of the old rate, or it raised an error about the lane rate. After <code class="docutils literal notranslate"><span class="pre">initialize()</span></code>, <code class="docutils literal notranslate"><span class="pre">do_solve()</span></code> raises a <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> for such a change. An objective added after <code class="docutils literal notranslate"><span class="pre">initialize()</span></code> is dropped with a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code>: add it again.</p></li>
+</ul>
+</section>
+<section id="ad9144-and-ad9152">
+<h2>AD9144 and AD9152<a class="headerlink" href="#ad9144-and-ad9152" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>DAC clock</strong>: a sample rate times an interpolation above the limit of the part, 2.8 GHz for the AD9144 and 2.25 GHz for the AD9152, raises an <code class="docutils literal notranslate"><span class="pre">Exception</span></code> that says <code class="docutils literal notranslate"><span class="pre">DAC</span> <span class="pre">Clock</span> <span class="pre">too</span> <span class="pre">fast</span></code>. With the direct clock it was solved before.</p></li>
+<li><p><strong>Rate searches</strong>: <code class="docutils literal notranslate"><span class="pre">find_extreme_rate</span></code> and <code class="docutils literal notranslate"><span class="pre">get_max_sample_rates</span></code> stay at a DAC clock that the part has, so they return a lower rate with a larger interpolation. The highest sample rate of an AD9144 is 700 MSPS with an interpolation of 4 and 350 MSPS with 8, where it was 1060 MSPS. That of an AD9152 is 1125, 562.5, and 281.25 MSPS with 2, 4, and 8, where it was 1240 MSPS, the 12.4 Gbps of its lanes.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">lo_div_mode</span></code> of a solution</strong>: it’s the value that the data sheet has for register 0x08B, an integer from 1 to 3. It was one higher, and a float: 2.0 instead of 1 for a DAC clock of 2 GHz. A script that takes 1 off has to stop doing so.</p></li>
+<li><p><strong>On-chip PLL of the AD9144</strong>: a DAC clock from 720 MHz up to 750 MHz now has the third mode, as the data sheet has it: the VCO runs at 16 times the DAC clock instead of 8 times. With 8, it ran below its 6 GHz. <code class="docutils literal notranslate"><span class="pre">lo_div_mode</span></code> reads 3 for these rates as before, because the old value was one too high.</p></li>
+<li><p><strong>Phase detector of the on-chip PLL</strong>: it can now run at exactly 35 MHz, its lowest rate. A DAC clock of 420 MHz, which had no solution on an AD9144, needs that. Where a solution doesn’t fix the reference, a DAC clock that is another multiple of 70 MHz can come out with another reference rate: 61.25 MHz instead of 490 MHz for 980 MHz, for example. Constrain the reference clock to keep the old one.</p></li>
+<li><p><strong>Interpolation of the AD9152</strong>: <code class="docutils literal notranslate"><span class="pre">interpolation</span></code> in the converter section of a solution is the one that is set. It was always 1.</p></li>
+<li><p><strong>On-chip PLL at a limit</strong>: a DAC clock that float arithmetic puts a step past a limit is at the limit. It was refused.</p></li>
+<li><p><strong>An AD9144 with another <code class="docutils literal notranslate"><span class="pre">name</span></code></strong>: <code class="docutils literal notranslate"><span class="pre">get_required_clock_names</span></code> returns <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_ref_clk</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_sysref</span></code> in lower case. It returned <code class="docutils literal notranslate"><span class="pre">ad9144_ref_clk</span></code> and <code class="docutils literal notranslate"><span class="pre">ad9144_sysref</span></code> for any name.</p></li>
+<li><p><strong>Changes after a solve</strong>: another sample rate, interpolation, clocking option, JESD204 mode, or <code class="docutils literal notranslate"><span class="pre">K</span></code> builds the model again and keeps your clock constraints, as for the AD9680.</p></li>
+</ul>
+</section>
+<section id="ad9081-and-ad9082">
+<h2>AD9081 and AD9082<a class="headerlink" href="#ad9081-and-ad9082" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Dividers</strong>: <code class="docutils literal notranslate"><span class="pre">l</span></code>, <code class="docutils literal notranslate"><span class="pre">d</span></code>, <code class="docutils literal notranslate"><span class="pre">m_vco</span></code>, <code class="docutils literal notranslate"><span class="pre">n_vco</span></code>, and <code class="docutils literal notranslate"><span class="pre">r</span></code> are <a class="reference internal" href="../converters/#converters-clock-dividers"><span class="std std-ref">settings</span></a> that the solver keeps to. A value that a script set before had no effect and now has one. A divider that isn’t set reads as a list of all its values.</p></li>
+<li><p><strong>VCO</strong>: it starts at 5.8 GHz instead of 6 GHz, for every part of the family. A combined or transmit part with a DAC clock of 5.8 to 6 GHz can now come out with a <code class="docutils literal notranslate"><span class="pre">d</span></code> of 1 instead of 2, and half the <code class="docutils literal notranslate"><span class="pre">n_vco</span></code>. The rates are the same. This is so for the examples <code class="docutils literal notranslate"><span class="pre">ad9081_rxtx_hmc7044.py</span></code>, <code class="docutils literal notranslate"><span class="pre">ad9081_rxtx_adf4030.py</span></code>, <code class="docutils literal notranslate"><span class="pre">ad9081_zcu102_xgt_wizard.py</span></code>, and <code class="docutils literal notranslate"><span class="pre">ad9082_rxtx_hmc7044.py</span></code>. Set <code class="docutils literal notranslate"><span class="pre">d</span></code> to 2 to keep the old one.</p></li>
+<li><p><strong>Example for the VCK190</strong>: <code class="docutils literal notranslate"><span class="pre">ad9081_rxtx_hmc7044_vck190.py</span></code> has the new <code class="docutils literal notranslate"><span class="pre">d</span></code> too, and other transceiver settings, because its old solution had fractions. Both transceiver references are 362.5 MHz instead of 725 MHz. The receive link runs from the LCPLL with an <code class="docutils literal notranslate"><span class="pre">n</span></code> of 33 instead of the RPLL with 8.25, and the transmit link from the LCPLL with an <code class="docutils literal notranslate"><span class="pre">n</span></code> of 33 instead of 16.5. Setting <code class="docutils literal notranslate"><span class="pre">d</span></code> to 2 doesn’t bring these back.</p></li>
+<li><p><strong>Receivers with the on-chip PLL</strong>: the output of the PLL is held to the 2.9 to 12 GHz that the part needs. <code class="docutils literal notranslate"><span class="pre">ad9081_rx</span></code> and <code class="docutils literal notranslate"><span class="pre">ad9082_rx</span></code> can come out with other dividers and another device clock, also if a script sets none of them. An ADC clock of 2 GHz, for example, now has an <code class="docutils literal notranslate"><span class="pre">l</span></code> of 2 or more.</p></li>
+<li><p><strong>ADC clock</strong>: an ADC clock faster than the part allows, 4 GHz or 6 GHz on an AD9082, raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> that says so, also in a combined part and with <code class="docutils literal notranslate"><span class="pre">clocking_option</span> <span class="pre">=</span> <span class="pre">&quot;direct&quot;</span></code>. Those two gave a solution before. A receiver with the on-chip PLL gave <code class="docutils literal notranslate"><span class="pre">No</span> <span class="pre">solution</span> <span class="pre">found</span></code>.</p></li>
+<li><p><strong>Settings without an effect</strong>: a clock divider set on the <code class="docutils literal notranslate"><span class="pre">adc</span></code> or <code class="docutils literal notranslate"><span class="pre">dac</span></code> of a combined part raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>. So does <code class="docutils literal notranslate"><span class="pre">bit_clock_min</span></code> on any part with several links.</p></li>
+<li><p><strong>AD9082</strong>: <code class="docutils literal notranslate"><span class="pre">ad9082_rx</span></code> takes sample rates up to 6 GSPS instead of 4 GSPS, so a search for the highest rate can return more.</p></li>
+<li><p><strong>Solution</strong>: a part that only receives or only transmits has a <code class="docutils literal notranslate"><span class="pre">datapath_&lt;name&gt;</span></code> section, and the converter section of a receiver has <code class="docutils literal notranslate"><span class="pre">l</span></code>.</p></li>
+</ul>
+</section>
+<section id="ad9084-and-ad9088">
+<h2>AD9084 and AD9088<a class="headerlink" href="#ad9084-and-ad9088" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Framing</strong>: <code class="docutils literal notranslate"><span class="pre">K</span></code>, <code class="docutils literal notranslate"><span class="pre">N</span></code>, and <code class="docutils literal notranslate"><span class="pre">HD</span></code> of a mode are <a class="reference internal" href="../devs/converters/#adijif-converters-ad9084"><span class="std std-ref">worked out from <code class="docutils literal notranslate"><span class="pre">F</span></code> and <code class="docutils literal notranslate"><span class="pre">Np</span></code></span></a>. <code class="docutils literal notranslate"><span class="pre">K</span></code> was 4, <code class="docutils literal notranslate"><span class="pre">N</span></code> 12, and <code class="docutils literal notranslate"><span class="pre">HD</span></code> 1 for every mode.</p></li>
+<li><p><strong>LEMC and SYSREF</strong>: both follow from <code class="docutils literal notranslate"><span class="pre">K</span></code>, so they are lower than before. Mode 47 at 2.5 GSPS has a <code class="docutils literal notranslate"><span class="pre">K</span></code> of 256 and an LEMC of 9.765625 MHz. It was 625 MHz, and the solver could choose a SYSREF that the link can’t use.</p></li>
+<li><p><strong>Export to pyadi-dt</strong>: with the lower LEMC, SYSREF is often not a whole number of hertz, and the <a class="reference internal" href="#export-to-pyadi-dt">rate in the export is rounded</a>.</p></li>
+<li><p><strong>A <code class="docutils literal notranslate"><span class="pre">K</span></code> that doesn’t fit <code class="docutils literal notranslate"><span class="pre">F</span></code></strong>: it raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>.</p></li>
+<li><p><strong>Changes after a solve</strong>: another sample rate, clocking option, JESD204 mode, <code class="docutils literal notranslate"><span class="pre">K</span></code>, or data path rate builds the model again, and drops clock constraints that aren’t persistent.</p></li>
+<li><p><strong>Device profiles</strong>: <a class="reference internal" href="../converter_profiles/"><span class="std std-doc">versions 9.1.0 and 10.1.x</span></a> are read, and <code class="docutils literal notranslate"><span class="pre">K</span></code>, <code class="docutils literal notranslate"><span class="pre">N</span></code>, <code class="docutils literal notranslate"><span class="pre">CS</span></code>, and <code class="docutils literal notranslate"><span class="pre">HD</span></code> of the profile are applied. A profile for JESD204B raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>. The fine transmit paths and their crossbar are those of the profile. All eight paths were on before.</p></li>
+<li><p><strong>Fine transmit paths</strong>: the solution has their crossbar as <code class="docutils literal notranslate"><span class="pre">fduc.sources</span></code>. A path that is on and has a source of 0 raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>.</p></li>
+<li><p><strong>Solution</strong>: a part that only receives or only transmits has a <code class="docutils literal notranslate"><span class="pre">datapath_&lt;name&gt;</span></code> section.</p></li>
+</ul>
+</section>
+<section id="export-to-pyadi-dt">
+<span id="id1"></span><h2>Export to pyadi-dt<a class="headerlink" href="#export-to-pyadi-dt" title="Link to this heading"></a></h2>
+<p>For every converter, a SYSREF from a channel divider that isn’t a whole number of hertz can be exported. The export refused it before. The <a class="reference internal" href="../jif_dt/"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">adi.jif-dt</span></code> contract</span></a> has the nearest whole number as its rate, next to the exact divider, and the solved rate in the <code class="docutils literal notranslate"><span class="pre">metadata</span></code>. A <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code> gives both rates.</p>
+</section>
+</section>
+
+
+          </div>
+              <div class="related">
+                &nbsp;
+    <a href="../defs/" title="Previous document (Alt+Shift+LeftArrow)" class="prev">JESD204 Definitions</a>
+    <a href="../devs/" title="Next document (Alt+Shift+RightArrow)" class="next">Reference APIs</a>
+              </div>
+          
+        </div>
+      </div>
+  </div>
+
+  <label id="cancel-area-show-toc" for="input-show-toc"></label>
+  <label id="cancel-area-show-localtoc" for="input-show-localtoc"></label>
+    <footer>
+      &#169;2020-2026, Analog Devices Inc.
+      
+      |
+      Made with <a href="https://www.sphinx-doc.org/">Sphinx</a>
+      &amp; <a href="https://github.com/analogdevicesinc/doctools">Doctools</a>
+      
+    </footer>
+  </body>
+</html>
