@@ -338,6 +338,18 @@ class _Plan:
     in effect once the link is configured."""
 
 
+def _shown(value: Any) -> str:
+    """Write a value for a message or the list of pins.
+
+    Args:
+        value: Value of the board data or of an override.
+
+    Returns:
+        str: A read-only mapping as a plain dict, any other value as it is.
+    """
+    return repr(dict(value) if isinstance(value, Mapping) else value)
+
+
 def _contradicts(preset: Preset, key: str, value: Any, pinned: Any) -> None:
     """Refuse an override that changes a value ``pin="reference"`` fixes.
 
@@ -352,9 +364,9 @@ def _contradicts(preset: Preset, key: str, value: Any, pinned: Any) -> None:
     """
     if _number(value) != _number(pinned):
         raise ValueError(
-            f"Override {key}={value!r} contradicts the pin {key}={pinned!r}"
-            f" of {preset.name} under pin='reference'. Build with"
-            " pin='topology' to change it"
+            f"Override {key}={_shown(value)} contradicts the pin"
+            f" {key}={_shown(pinned)} of {preset.name} under"
+            " pin='reference'. Build with pin='topology' to change it"
         )
 
 
@@ -1349,7 +1361,9 @@ def build_preset(
             pins.append(f"fpga.{attr} = {plan.fpga.get(attr, value)!r}")
         for attr, value in design.clock_attrs.items():
             _set(system.clock, attr, value, "clock")
-            pins.append(f"clock.{attr} = {plan.clock.get(attr, value)!r}")
+        for attr, value in {**spec.clock.attrs, **design.clock_attrs}.items():
+            value = plan.clock.get(attr, value)
+            pins.append(f"clock.{attr} = {_shown(value)}")
         for name, attrs in design.pll_attrs.items():
             for attr, value in attrs.items():
                 _apply_attr_key(system, plls, f"pll.{name}.{attr}", value)

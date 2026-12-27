@@ -114,6 +114,38 @@ def test_the_wiring_is_not_overridden_under_the_pins():
     boards.build_preset(_with(), overrides={"clock.outputs": WIRED})
 
 
+@pytest.mark.parametrize("overrides", [None, {"clock.outputs": WIRED}])
+def test_the_wiring_is_one_of_the_pins(overrides):
+    line = (
+        "clock.outputs = {'AD9144_ref_clk': 'OUT1',"
+        " 'AD9144_sysref': 'OUT6', 'zcu102_AD9144_ref_clk': 'OUT9'}"
+    )
+    pins = boards.build_preset(_with(), overrides=overrides).board.pins
+    assert pins.count(line) == 1
+    assert solve_board(BOOT_DIR)["pins"].count(line) == 1
+    # A free build has no pins
+    assert boards.build_preset(_with(), pin="topology").board.pins == ()
+    # The error has the line of the list
+    with pytest.raises(ValueError) as error:
+        boards.build_preset(_with(), overrides={"clock.outputs": MOVED})
+    assert f"contradicts the pin {line.replace(' = ', '=')} of" in str(
+        error.value
+    )
+
+
+def test_a_setting_of_the_board_and_the_variant_is_one_pin():
+    # The variant replaces the value of the board
+    preset = boards.get_preset("daq2", "zcu102")
+    clock = dataclasses.replace(preset.board.clock, attrs={"n2": 12})
+    board = dataclasses.replace(preset.board, clock=clock)
+    pins = boards.build_preset(
+        dataclasses.replace(preset, board=board)
+    ).board.pins
+    assert [pin for pin in pins if pin.startswith("clock.n2")] == [
+        "clock.n2 = 24"
+    ]
+
+
 def test_a_free_solve_shows_an_overridden_wiring_as_a_difference():
     overrides = {"clock.outputs": MOVED}
     solved = boards.solve_preset(_with(), pin="topology", overrides=overrides)
