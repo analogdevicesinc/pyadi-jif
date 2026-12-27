@@ -640,6 +640,15 @@ def test_a_typed_lane_rate_keeps_its_fraction(kit, sample_clock, reference):
     assert sys.fpga._missing_divider(sys.converter, reference) == ""
 
 
+@pytest.mark.parametrize("kit", ["vck190", "vpk180"])
+def test_the_check_after_a_solve_has_room_at_the_bound(kit):
+    # 3 GHz / 11, cut and not rounded, is 1.0e-4 Hz off with M = 3
+    sys = _daq2(kit, reference=272727272.727272, sample_clock=1.25e9)
+    sys.fpga.xcvr_pll_fractional_n = True
+    link = sys.solve()["fpga_AD9680"]
+    assert link["n_dot_frac"] / link["m"] == pytest.approx(137.5 / 3)
+
+
 def test_a_fraction_beside_the_lane_rate_is_found_after_a_solve():
     """The solver holds a bound within a tolerance of its own."""
     sys = _daq2(reference=256e6)

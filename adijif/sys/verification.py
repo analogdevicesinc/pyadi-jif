@@ -975,14 +975,18 @@ def check_fpga_pll_rates(system: "systemc", config: Dict) -> List[Violation]:
         if (
             pll.get("sdm_data")
             and not off
-            and all(map(_is_number, (link.bit_clock, reference, divider)))
+            and _is_number(link.bit_clock)
+            and _is_number(divider)
+            and reference is not None
         ):
             # The solver holds a rule within a tolerance of its own, and a
-            # lane next to its rate slips. Hence in exact numbers
+            # lane next to its rate slips. Hence in exact numbers, and with
+            # room for a solution that is at the bound of the model
             behind = Fraction(pll["vco"] / lane_rate).limit_denominator(64)
             needed = Fraction(link.bit_clock) * behind * pll["m"]
             missed = Fraction(reference) * Fraction(divider) - needed
-            if abs(missed) > _fraction_noise(link.bit_clock, reference):
+            bound = 2 * _fraction_noise(link.bit_clock, reference)
+            if abs(missed) > bound:
                 violations.append(
                     Violation(
                         f"VCO times M {what}",
