@@ -18,6 +18,7 @@ from itertools import combinations
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from adijif.converters.clock_tree import clock_tree
 from adijif.fpgas.fpga import fpga_link_size
 from adijif.gekko_trans import _exceeds, _fraction_noise
 
@@ -1177,9 +1178,9 @@ def check_converter_clock_tree(
 ) -> List[Violation]:
     """Check the clock tree of each converter that states its dividers.
 
-    That is a part of the AD9081 family. Its device clock is the DAC clock,
-    or goes through the on-chip PLL: DAC clock * D = VCO, and the VCO is the
-    device clock / R * M * N. The solver has one expression for all of it, so
+    That is a :class:`~adijif.converters.clock_tree.clock_tree`, such as a
+    part of the AD9081 family. Its device clock is the DAC clock, or goes
+    through the on-chip PLL. The solver has one expression for all of it, so
     each limit and each divider that is set is worked out again here.
 
     Args:
@@ -1194,7 +1195,7 @@ def check_converter_clock_tree(
     rates = output_clock_rates(config)
     converters = system.converter
     for conv in converters if isinstance(converters, list) else [converters]:
-        if not hasattr(conv, "_dac_clock_of"):
+        if not isinstance(conv, clock_tree):
             continue
         section = config.get(f"converter_{conv.name}", config.get("converter"))
         found = [rate for name, rate in rates.items() if conv._is_ref_clk(name)]
@@ -1216,18 +1217,14 @@ def check_converter_clock_tree(
                         unit="",
                     )
                 )
+        limits = [("DAC clock", dac_clock, conv._dac_clock_limits())]
         if not pll:
-            limits = [("DAC clock", dac_clock, conv._dac_clock_limits())]
             expected, rule = dac_clock, "the on-chip PLL is bypassed"
         else:
-            vco, pfd = dac_clock * pll["d"], reference / pll["r"]
-            limits = [
-                ("DAC clock", dac_clock, conv._dac_clock_limits()),
-                ("on-chip VCO", vco, (conv.vco_min, conv.vco_max)),
-                ("on-chip PFD", pfd, (conv.pfd_min, conv.pfd_max)),
-            ]
-            expected = vco * pll["r"] / (pll["m_vco"] * pll["n_vco"])
-            rule = "DAC clock * D * R / (M * N) of the on-chip PLL"
+            expected, rule, inside = conv._on_chip_pll_rules(
+                pll, dac_clock, reference
+            )
+            limits += inside
         if abs(reference - expected) > TOLERANCE_HZ:
             violations.append(
                 Violation(

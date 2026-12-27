@@ -11,53 +11,14 @@ from .ad9081_dp import ad9081_dp_rx, ad9081_dp_tx
 from .ad9081_draw import ad9081_rx_draw, ad9081_tx_draw
 from .ad9081_util import _load_rx_config_modes, _load_tx_config_modes
 from .adc import adc
+from .clock_tree import Limits, clock_tree, divider
 from .converter import converter
 from .dac import dac
 
 from ..solvers import integer_var  # type: ignore # isort: skip # noqa: I202
 
 
-def _divider(name: str, text: str) -> property:
-    """Make the setting of one divider of the clock tree of the part.
-
-    The solver chooses from what it holds: one value, or a list of them. A
-    new part has every value of ``<name>_available``.
-
-    Args:
-        name (str): Name of the divider.
-        text (str): What the divider does, for the documentation.
-
-    Returns:
-        property: The setting.
-    """
-
-    def get(self: Any) -> Union[int, List[int]]:  # noqa: ANN401
-        value = getattr(self, f"_{name}")
-        if value is None:
-            return [*getattr(self, f"{name}_available")]
-        return [*value] if isinstance(value, list) else value
-
-    def put(self: Any, value: Union[int, List[int], None]) -> None:  # noqa: ANN401
-        if self._side_of:
-            raise ValueError(
-                f"{name} of the {self.name} has no effect on a combined part: "
-                f"its ADCs and DACs have one clock tree. Set {name} on the "
-                f"{self._side_of} itself, as in sys.converter.{name}"
-            )
-        if value is not None:
-            self._check_in_range(
-                value, getattr(self, f"{name}_available"), name
-            )
-        if isinstance(value, list):
-            if not value:
-                raise ValueError(f"{name} takes a divider or a list of them")
-            value = [*value]
-        setattr(self, f"_{name}", value)
-
-    return property(get, put, doc=text)
-
-
-class ad9081_core(converter, metaclass=ABCMeta):
+class ad9081_core(clock_tree, converter, metaclass=ABCMeta):
     """AD9081 high speed MxFE model.
 
     This model supports both direct clock configurations and on-board
@@ -97,9 +58,6 @@ class ad9081_core(converter, metaclass=ABCMeta):
     model: Union[GEKKO, CpoModel, CpoExpr, None] = None
 
     name = "AD9081"
-    _side_of: Union[str, None] = None
-    """Class of the combined part this one is the adc or the dac of."""
-
     _states_datapath = True
 
     # HD follows from the other parameters in the mode tables, and the driver
@@ -114,28 +72,29 @@ class ad9081_core(converter, metaclass=ABCMeta):
     # m_div (adi_ad9081_device.c:410-497 at Linux 4b2e305bc496)
     l_available = [1, 2, 3, 4]
     _l: Union[int, List[int], None] = None
-    l = _divider(  # pylint:  disable=E741
+    l = divider(  # pylint:  disable=E741
         "l", "l: Divider from the DAC clock to the ADC clock, 1 to 4."
     )
     m_vco_available = [5, 7, 8, 11]  # 8 is nominal
     _m_vco: Union[int, List[int], None] = None
-    m_vco = _divider(
+    m_vco = divider(
         "m_vco", "m_vco: Prescaler of the PLL feedback: 5, 7, 8 or 11."
     )
     n_vco_available = [*range(2, 50 + 1)]
     _n_vco: Union[int, List[int], None] = None
-    n_vco = _divider("n_vco", "n_vco: Divider of the PLL feedback, 2 to 50.")
+    n_vco = divider("n_vco", "n_vco: Divider of the PLL feedback, 2 to 50.")
     r_available = [1, 2, 3, 4]
     _r: Union[int, List[int], None] = None
-    r = _divider("r", "r: Divider of the reference of the PLL, 1 to 4.")
+    r = divider("r", "r: Divider of the reference of the PLL, 1 to 4.")
     d_available = [1, 2, 3, 4]
     _d: Union[int, List[int], None] = None
-    d = _divider(
+    d = divider(
         "d",
         "d: Divider from the VCO to the DAC clock, 1 to 4. The phase of the"
         " DAC clock against SYSREF is not fixed when it is more than 1.",
     )
-    _model_settings = ("l", "d", "m_vco", "n_vco", "r")
+    _divider_settings = ("l", "d", "m_vco", "n_vco", "r")
+    _model_settings = _divider_settings
     # Integrated PLL limits
     pfd_min = 25e6
     pfd_max = 750e6
@@ -239,42 +198,40 @@ class ad9081_core(converter, metaclass=ABCMeta):
         sysref = f"{self.name.lower()}_sysref"
         return [clk, sysref]
 
-    @abstractmethod
-    def _dac_clock_limits(self) -> Tuple[float, float]:
-        """Get the limits of the DAC clock, the output of the on-chip PLL.
+    def _on_chip_pll_rules(
+        self,
+        pll: Dict[str, int],
+        dac_clock: Union[int, float],
+        reference: Union[int, float],
+    ) -> Tuple[Union[int, float], str, List[Tuple[str, float, Limits]]]:
+        """Work out what the dividers of the on-chip PLL ask for.
 
-        Returns:
-            Tuple[float, float]: Lowest and highest rate in hertz.
-
-        Raises:
-            NotImplementedError: Method not implemented
-        """
-        raise NotImplementedError
-
-    def _receiver(self) -> Union["ad9081_rx", None]:
-        """Get the side that has the ADCs.
-
-        Returns:
-            Union[ad9081_rx, None]: The part itself, its adc, or None for a
-            transmitter.
-        """
-        return getattr(self, "adc", None)
-
-    @abstractmethod
-    def _dac_clock_of(self, section: Dict) -> Union[int, float]:
-        """Work out the DAC clock a solution stands for.
+        DAC clock * D = VCO, and the VCO is the device clock / R * M * N.
 
         Args:
-            section (Dict): Configuration of the part, from get_config.
+            pll (Dict[str, int]): Dividers by name, the ``pll_config`` of a
+                solution.
+            dac_clock (int, float): Rate of the DAC clock in hertz.
+            reference (int, float): Rate of the device clock in hertz.
 
         Returns:
-            Union[int, float]: Rate in hertz the converters of the part
-            need.
-
-        Raises:
-            NotImplementedError: Method not implemented
+            Tuple[Union[int, float], str, List[Tuple[str, float, Limits]]]:
+            Device clock in hertz the dividers need, the equation behind it,
+            and the name, rate and limits of the VCO and the PFD.
         """
-        raise NotImplementedError
+        vco = dac_clock * pll["d"]
+        return (
+            vco * pll["r"] / (pll["m_vco"] * pll["n_vco"]),
+            "DAC clock * D * R / (M * N) of the on-chip PLL",
+            [
+                ("on-chip VCO", vco, (self.vco_min, self.vco_max)),
+                (
+                    "on-chip PFD",
+                    reference / pll["r"],
+                    (self.pfd_min, self.pfd_max),
+                ),
+            ],
+        )
 
     @abstractmethod
     def _converter_clock_config(self) -> None:
@@ -328,26 +285,6 @@ class ad9081_core(converter, metaclass=ABCMeta):
                 f"{high / 1e9:g} GHz"
             )
         return _snapped(clk, low, high) if _is_known(clk) else clk
-
-    def _choices(self, name: str) -> List[int]:
-        """Get the values a divider can have, as a list the solver can sort.
-
-        Args:
-            name (str): Name of the divider.
-
-        Returns:
-            List[int]: The values, one for a divider that is set.
-        """
-        value = getattr(self, name)
-        return [*value] if isinstance(value, list) else [value]
-
-    def _clock_dividers(self) -> Dict[str, List[int]]:
-        """Get the values the settings of the clock tree leave.
-
-        Returns:
-            Dict[str, List[int]]: Values by the name of the divider.
-        """
-        return {name: self._choices(name) for name in self._model_settings}
 
     def _pll_config(self) -> Dict:
         if self.solver != "CPLEX":
