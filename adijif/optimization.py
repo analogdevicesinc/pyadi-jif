@@ -21,7 +21,7 @@ gekko raise ``NotImplementedError``.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 if TYPE_CHECKING:
     from adijif.system import system
@@ -206,6 +206,59 @@ def apply_objectives(
     else:
         raise Exception(f"Unknown solver {solver}")
     return model.get_objective()
+
+
+_HELD = 1e-12
+"""How far, relative to its value, a criterion may move when it is held. For
+the last bits of a float: a rate summed with a divider keeps the divider."""
+
+
+def settle_last_objectives(
+    model: Any,  # noqa: ANN401
+    applied: Any,  # noqa: ANN401
+    objectives: List[Objective],
+    result: Any,  # noqa: ANN401
+    solve: Callable[[Any], Any],
+) -> Any:  # noqa: ANN401
+    """Solve again for the ``last`` objectives where the solver left them.
+
+    CP Optimizer ends a lexicographic search when the first criterion with
+    a gap to its bound is within the tolerance, and calls that optimal. A
+    criterion that is no whole number, as a rate, a weighted or a summed
+    one can be, often keeps such a gap, and those behind it then have the
+    value the search came across. So hold the values of the criteria in
+    front and solve for the ``last`` ones alone.
+
+    Args:
+        model: The CpoModel that was solved. It is not changed.
+        applied: The value :func:`apply_objectives` returned for it.
+        objectives: The objectives it was called with.
+        result: The result of the solve, with a solution.
+        solve: Solves a CpoModel and returns the result.
+
+    Returns:
+        Any: Result of the second solve. The one that was passed in when no
+        criterion in front has a gap or no objective is ``last``, and also
+        when the solver finds nothing with the values held: the floats of a
+        model can fit a solution on one way through the search and not on
+        another.
+    """
+    in_front = len({item.tier for item in objectives if not item.last})
+    last = [item for item in objectives if item.last]
+    if not in_front or not last:
+        return result
+    if not any(result.get_objective_gaps()[:in_front]):
+        return result
+    # The ``last`` ones are minimized, so apply_objectives minimizes them all
+    criteria = applied.children[0].children
+    rest = model.clone()
+    rest.remove(applied)
+    values = result.get_objective_values()[:in_front]
+    for criterion, value in zip(criteria[:in_front], values, strict=True):
+        rest.add(criterion <= value + abs(value) * _HELD)
+    apply_objectives(rest, "CPLEX", last)
+    settled = solve(rest)
+    return settled if settled.is_solution() else result
 
 
 def remove_objectives(model: Any, solver: str, applied: Any) -> None:  # noqa: ANN401

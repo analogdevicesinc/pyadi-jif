@@ -30,6 +30,7 @@ from adijif.optimization import (
     apply_objectives,
     collect_objectives,
     remove_objectives,
+    settle_last_objectives,
 )
 from adijif.plls.pll import pll as pllc
 from adijif.registry import get_component_class
@@ -126,7 +127,9 @@ class system(SystemPLL, system_draw):
                 A built-in objective with the same tier is summed with
                 yours; most have tier 1, see :meth:`list_objectives`. The
                 one for the highest SYSREF of an AD9528 comes after all of
-                yours, whatever their tiers.
+                yours, whatever their tiers. Set ``sys.clock.sysref`` where
+                the rate matters: the solver works with floats and can miss
+                the highest one that yours leave open.
             weight: Within-tier multiplier when summing.
             name: Optional debug identifier.
         """
@@ -670,7 +673,11 @@ class system(SystemPLL, system_draw):
         ll = "Normal" if self.Debug_Solver else "Quiet"
         wl = 0  # WarningLevel 0-off 3-all warnings
         # self.model.export_model()
-        self._solution = self.model.solve(LogVerbosity=ll, WarningLevel=wl)
+
+        def solve(model: Any) -> Any:  # noqa: ANN401
+            return model.solve(LogVerbosity=ll, WarningLevel=wl)
+
+        self._solution = solve(self.model)
         # self._solution.print_solution()
         if not self._solution.is_solution():
             raise Exception(
@@ -678,6 +685,13 @@ class system(SystemPLL, system_draw):
                 + self._describe_given_rates()
                 + self._describe_sysref_limit()
             )
+        self._solution = settle_last_objectives(
+            self.model,
+            self._objective_in_model,
+            collect_objectives(self),
+            self._solution,
+            solve,
+        )
 
     def _given_rates(self) -> Dict[str, Union[int, float]]:
         """Clocks of the system whose rate is given and not solved for.

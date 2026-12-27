@@ -131,6 +131,15 @@ def test_other_ways_to_ask_for_more_name_the_limit():
         build("adrv9371", r1=1, k=16).solve()
 
 
+def test_the_highest_whole_rate_comes_after_an_objective_of_a_user():
+    system = build("adrv9371_rx")
+    clocks = system.initialize()
+    system.add_objective(
+        clocks["ADRV9371_RX_fpga_ref_clk"], sense="max", tier=1
+    )
+    assert rates(system.do_solve()) == {76800}
+
+
 def test_another_part_on_the_generator_gets_the_same_rate():
     # LMFC 38.4 MHz: 76.8 kHz is a 500th of it
     skip_solver("CPLEX")

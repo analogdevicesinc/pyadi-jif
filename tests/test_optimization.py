@@ -452,6 +452,70 @@ def test_what_another_objective_leaves_open_is_still_the_highest_sysref():
     assert _sysref(sys.do_solve()) == HIGHEST
 
 
+@pytest.mark.parametrize(
+    "clock, weight, rate",
+    [
+        # Summed with the N2 of the built-in tier 1. The reference is 500 MHz
+        # at most, and N2 = 8 with R1 = 1 the smallest N2 that makes it.
+        # SYSREF is then the LMFC, 125 MHz / 2 / 2
+        ("AD9680_fpga_ref_clk", 1.0, 31.25e6),
+        # N2 - 2.5 * N2: the highest N2 is 56, which needs R1 = 7. Of
+        # 125 MHz / 7 / 2 / K the highest that divides the LMFC has K = 2
+        ("n2", 2.5, 125e6 / 7 / 4),
+    ],
+)
+def test_a_sum_that_is_no_whole_number_leaves_the_highest_sysref(
+    clock, weight, rate
+):
+    # The solver ends when a criterion is within its tolerance and calls the
+    # solution optimal, with a SYSREF of some 40 kHz in both cases
+    skip_solver("CPLEX")
+    sys = _ad9528()
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    clocks = sys.initialize()
+    expr = clocks[clock] if clock in clocks else sys.clock.config[clock]
+    sys.add_objective(expr, sense="max", tier=1, weight=weight)
+    expressions = [id(expr) for expr, _ in sys.model.get_all_expressions()]
+    assert _sysref(sys.do_solve()) == pytest.approx(rate)
+    assert _sysref(sys.do_solve()) == pytest.approx(rate)
+    # The model of the user has nothing in it but the new objective
+    after = [id(expr) for expr, _ in sys.model.get_all_expressions()]
+    assert after[: len(expressions) - 1] == expressions[:-1]
+    assert len(after) == len(expressions)
+
+
+def test_a_system_without_own_objectives_is_solved_once(monkeypatch):
+    # The smallest N2 is exact. Only SYSREF, which is last, keeps a gap, and
+    # a second solve would pick other transceiver PLLs for the same SYSREF
+    skip_solver("CPLEX")
+    sys = adijif.system("ad9371", "ad9528", "xilinx", 122.88e6)
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    solved, solve = [], type(sys.model).solve
+
+    def count(model, **settings):
+        solved.append(model)
+        return solve(model, **settings)
+
+    monkeypatch.setattr(type(sys.model), "solve", count)
+    sys.solve()
+    assert solved == [sys.model]
+    assert any(sys._solution.get_objective_gaps())
+
+
+def test_a_solution_stays_when_the_last_objectives_find_none():
+    # 122.88 MHz / 7 * 56 / 2 is 491.52 MHz up to the last bit of a float.
+    # The solver finds that once and not again with N2 held to 56
+    skip_solver("CPLEX")
+    sys = adijif.system("ad9680", "ad9528", "xilinx", 122.88e6)
+    sys.fpga.setup_by_dev_kit_name("zcu102")
+    sys.fpga.ref_clock_constraint = "Unconstrained"
+    sys.converter.sample_clock = 491.52e6
+    sys.initialize()
+    sys.add_objective(sys.clock.config["n2"], sense="max", weight=2.5)
+    assert sys.do_solve()["clock"]["n2"] == 56
+
+
 def test_an_objective_disabled_after_initialize_is_out_of_the_model():
     skip_solver("CPLEX")
     sys = _ad9528()

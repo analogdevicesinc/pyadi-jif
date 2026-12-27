@@ -308,7 +308,8 @@ class ad9528(ad9528_bf):
         The generator takes the highest rate that divides the multiframe
         clock of every link, unless :attr:`sysref` or a clock constraint
         asks for another one. It is a whole number of hertz whenever one
-        such rate is. With GEKKO it is any rate that fits. A part that
+        such rate is. With GEKKO it is any rate that fits, and with an
+        objective of your own the solver can miss the highest one. A part that
         limits its SYSREF, such as the AD9371, holds the generator to that.
 
         A clock requested by name in ``set_requested_clocks`` is always a
