@@ -160,7 +160,11 @@ def test_jesdmodeselector_all_parts_load() -> None:
 
 
 def test_a_diagram_is_drawn_once_per_part_link_and_theme(monkeypatch) -> None:  # noqa: ANN001
-    """A click elsewhere on the page must not draw the diagram again."""
+    """A click elsewhere on the page must not draw the diagram again.
+
+    The drawing is a stand-in: an ADRV9042 link has none yet, as it needs a
+    reference clock that the page does not set.
+    """
     from src.pages.helpers import drawers
 
     drawn = []
