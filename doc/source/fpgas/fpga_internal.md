@@ -49,7 +49,7 @@ To manage the generation of these clocks, APIs are provided in the FPGA specific
 - **qpll_clkout_rate**: Output rate of the QPLLs (the *QPLL0CLKOUT_RATE* / *QPLL1CLKOUT_RATE* attribute): *2* for HALF, where lane rate = VCO / D, or *1* for FULL, where lane rate = 2 × VCO / D. GTH transceivers have HALF only, and ADI HDL designs are built with HALF. GTY transceivers have both. Unless this is set, a GTY solve uses HALF wherever HALF can make the lane rate and FULL, with `d` = 1, only where it cannot (lane rates above the VCO range); FULL with a larger `d` is the same VCO as HALF with `d` / 2 and is reported as that, as the Linux driver does. Set to *1*, any `d` can be used at FULL. Not set by default; the rate in use is reported as `clkout_rate` (UltraScale/UltraScale+ only)
 - **force_rpll**: Force use of RPLL—Ring PLL (Versal only; VCO 4.0–8.0 GHz)
 - **force_lcpll**: Force use of LCPLL—LC-Tank PLL (Versal only; VCO 8.0–16.375 GHz)
-- **device_clock_source**: Control the source of the **device clock**. This would be:
+- **device_clock_source**: Control the source of the **device clock**, for every link or per link. See [Device Clock Source](#device-clock-source). This would be:
     - *external*: Get clock from external clock chip
     - *link_clock*: Use **link clock** which is derived from the **PHY** layer
     - *ref_clock*: Use **ref clock** which drives the **PHY** layer
@@ -131,7 +131,7 @@ sys.solve()
 
 The keys have to be the converter objects themselves (`sys.converter[0]`, or `sys.converter.adc` for one link of a part such as the AD9081), not their names. How strictly the keys are checked depends on the setting:
 
-- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1** and **qpll_clkout_rate**: a link that is left out is not pinned. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
+- **force_cpll**, **force_qpll**, **force_qpll1**, **`sys_clk_select`**, **disable_qpll1** and **qpll_clkout_rate**: a link that is left out is not pinned. **device_clock_source**: a link that is left out has *external*. Any key that is not a converter object is an error, and so is a converter object that is not a link of the system being solved.
 - **out_clk_select** needs an entry for every link, and a key that is not a converter object is an error. A converter object that is not a link of the system is ignored.
 - **requires_separate_link_layer_out_clock**: the keys are not checked.
 
@@ -142,9 +142,17 @@ This is configured with `add_pll_sysref` on the system object. The external
 SYSREF topology, ADF4030 example, and BSYNC reference usage are covered in
 [External SYSREF Usage](../clocking/external_sysref.md).
 
+(device-clock-source)=
 ## Device Clock Source
 
-The main variation in the clock architecture is the source of the **device clock**. This can change due to availability of external clocks, subclass 1 requirements, and simplicity of the design. The **device clock** can be derived from the **ref clock**, **link clock**, or an external clock source. The default behavior is to use the **external** source as the **device clock** because it arguable provides the most flexibility and simplified in FPGA clock generation. However, this can be changed by setting the *device_clock_source* property in the FPGA object.
+The main variation in the clock architecture is the source of the **device clock**. This can change due to availability of external clocks, subclass 1 requirements, and simplicity of the design. The **device clock** can be derived from the **ref clock**, **link clock**, or an external clock source. The default behavior is to use the **external** source as the **device clock** because it arguable provides the most flexibility and simplified in FPGA clock generation. However, this can be changed by setting the *device_clock_source* property in the FPGA object. It takes one source, a list of sources for the solver to choose from, or a dict keyed by converter object as described above, in which a link that is left out has *external*.
+
+The system asks the clock chip for a device clock (`<converter>_fpga_device_clk`) only for the links that have *external* among their sources. The other two sources are clocks the FPGA has already, and each comes with a condition:
+
+- *link_clock*: the device clock must have the rate of the link clock. With the **Gearbox** it doesn't, and the system refuses the setting.
+- *ref_clock*: the **ref clock** must have the rate of the **device clock**.
+
+The solved FPGA configuration of a link has the source as `device_clock_source`. Where that isn't *external*, no clock chip output shows the rate, so the configuration has it as `device_clock_rate`.
 
 Topologically the different configurations look like this:
 

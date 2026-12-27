@@ -21,6 +21,7 @@ import adijif
 from adijif.sys.verification import (
     DEFAULT_CHECKS,
     check_clock_chip_outputs,
+    check_fpga_device_clock,
     check_fpga_reference_rule,
     check_user_clock_constraints,
 )
@@ -79,6 +80,7 @@ def test_default_checks_cover_pins_chip_arithmetic_and_fpga_rule():
         check_user_clock_constraints,
         check_clock_chip_outputs,
         check_fpga_reference_rule,
+        check_fpga_device_clock,
     ]
     sys = _daq2()
     assert sys.solution_checks == DEFAULT_CHECKS

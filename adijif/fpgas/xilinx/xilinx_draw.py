@@ -1,6 +1,6 @@
 """Drawing features for Xilinx FPGA designs."""
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from adijif.converters.converter import converter as Converter
 from adijif.draw import Layout, Node
@@ -284,6 +284,22 @@ class xilinx_draw:
 
         return in_c, out_mux, connect_to_input, xcvr_out
 
+    @staticmethod
+    def _link_clock_rate(converter: Optional[Converter]) -> Optional[float]:
+        """Rate of the link clock: lane rate / 40 or lane rate / 66.
+
+        Args:
+            converter (Converter): Converter of the link, or None for a
+                diagram of the FPGA alone.
+
+        Returns:
+            Optional[float]: Rate in hertz, None without a converter.
+        """
+        if converter is None:
+            return None
+        div = 40 if converter.encoding == "8b10b" else 66
+        return converter.bit_clock / div
+
     def draw(
         self,
         config: Dict,
@@ -367,94 +383,62 @@ class xilinx_draw:
         # Delete Transceiver node
         self.ic_diagram_node.remove_child("Transceiver")
 
-        # Connect out_c to JESD204-Link-IP
-        if not system_draw:
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": out_c,
-                    "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                    "rate": clocks["LINK_OUT_REF"],
-                }
+        # The device clock of a link that does not take it from the clock
+        # chip has no clock there. Its rate is in the FPGA configuration.
+        if system_draw:
+            device_clock_name = (
+                f"{self.name}_{converters_first.name.upper()}_device_clk"
             )
         else:
-            for converter in converters:
-                self.ic_diagram_node.add_connection(
-                    {
-                        "from": out_c,
-                        "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                        "rate": clocks[
-                            f"{self.name}_{converter.name.upper()}_device_clk"
-                        ],
-                    }
-                )
+            device_clock_name = "LINK_OUT_REF"
+        device_clock_rate = clocks.get(device_clock_name)
+        if device_clock_source != "external" or device_clock_rate is None:
+            device_clock_rate = config["fpga"].get(
+                "device_clock_rate", device_clock_rate
+            )
+
+        # Connect out_c to JESD204-Link-IP
+        self.ic_diagram_node.add_connection(
+            {
+                "from": out_c,
+                "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
+                "rate": self._link_clock_rate(converters_first)
+                or device_clock_rate,
+            }
+        )
 
         # Connect device clock to JESD204-Link-IP and JESD204-Transport-IP
-        if not system_draw:
-            if device_clock_source == "external":
+        from_clock_chip = None
+        if system_draw and device_clock_name in clocks:
+            # Locate node connected to the output of the clock chip
+            from_node = lo.get_connection(to=device_clock_name)
+            assert from_node, "No connection found"
+            assert isinstance(from_node, list), "Connection must be a list"
+            from_clock_chip = from_node[0]["from"]
+            lo.remove_node(device_clock_name)
+
+        if device_clock_source == "external":
+            device_clock = from_clock_chip
+            if not system_draw:
                 device_clock = Node("Device Clock", ntype="input")
                 lo.add_node(device_clock)
-            elif device_clock_source == "link_clock":
-                device_clock = out_c
-            elif device_clock_source == "ref_clock":
-                device_clock = ref_in
-            else:
-                raise Exception(
-                    f"Unknown device clock source: {device_clock_source}"
-                )
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": device_clock,
-                    "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                    "rate": clocks["LINK_OUT_REF"],
-                }
-            )
-            self.ic_diagram_node.add_connection(
-                {
-                    "from": device_clock,
-                    "to": self.ic_diagram_node.get_child(
-                        "JESD204-Transport-IP"
-                    ),
-                    "rate": clocks["LINK_OUT_REF"],
-                }
-            )
-
+        elif device_clock_source == "link_clock":
+            device_clock = out_c
+        elif device_clock_source == "ref_clock":
+            device_clock = ref_in
         else:
-            for converter in converters:
-                c_name = f"{self.name}_{converter.name.upper()}_device_clk"
-                to_node = lo.get_node(c_name)
-                # Locate node connected to this one
-                from_node = lo.get_connection(to=to_node.name)
-                assert from_node, "No connection found"
-                assert isinstance(from_node, list), "Connection must be a list"
-                lo.remove_node(to_node.name)
-
-                if device_clock_source == "external":
-                    device_clock = from_node[0]["from"]
-                elif device_clock_source == "link_clock":
-                    device_clock = out_c
-                elif device_clock_source == "ref_clock":
-                    device_clock = ref_in
-                else:
-                    raise Exception(
-                        f"Unknown device clock source: {device_clock_source}"
-                    )
-
-                self.ic_diagram_node.add_connection(
-                    {
-                        "from": device_clock,
-                        "to": self.ic_diagram_node.get_child("JESD204-Link-IP"),
-                        "rate": clocks[c_name],
-                    }
-                )
-                self.ic_diagram_node.add_connection(
-                    {
-                        "from": device_clock,
-                        "to": self.ic_diagram_node.get_child(
-                            "JESD204-Transport-IP"
-                        ),
-                        "rate": clocks[c_name],
-                    }
-                )
+            raise Exception(
+                f"Unknown device clock source: {device_clock_source}"
+            )
+        assert device_clock is not None, f"Missing clock {device_clock_name}"
+        for core in ("JESD204-Link-IP", "JESD204-Transport-IP"):
+            self.ic_diagram_node.add_connection(
+                {
+                    "from": device_clock,
+                    "to": self.ic_diagram_node.get_child(core),
+                    "rate": device_clock_rate,
+                }
+            )
 
         # Each converter draw places a "remote" node at the top of the
         # layout that stands in for the FPGA-side end of the JESD link.

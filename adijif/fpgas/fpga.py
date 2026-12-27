@@ -75,6 +75,20 @@ class fpga(core, gekko_translation, metaclass=ABCMeta):
                 system, the sub-converters of a part with several links.
         """
 
+    def _takes_device_clock(self, converter: conv) -> bool:
+        """Say whether a link can take its device clock from the clock chip.
+
+        The system asks the clock chip for that clock only when it can.
+        FPGA classes with other sources for it override this.
+
+        Args:
+            converter (conv): Converter object of the link.
+
+        Returns:
+            bool: True, the only source an FPGA class has by default.
+        """
+        return True
+
     @abstractmethod
     def determine_cpll(self, bit_clock: int, fpga_ref_clock: int) -> Dict:
         """Try to use CPLL for clocking.

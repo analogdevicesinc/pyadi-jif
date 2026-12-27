@@ -331,6 +331,24 @@ def _is_generated(preset: Preset, output: RefOut) -> bool:
     )
 
 
+def _device_clocks_made(preset: Preset, output: RefOut) -> dict[str, str]:
+    """Device clocks an output of the FPGA is.
+
+    Args:
+        preset: The preset.
+        output: Output of the reference.
+
+    Returns:
+        dict[str, str]: Name of the link by role, for the roles of the
+        output that are device clocks made in the FPGA. Empty for an output
+        of another chip.
+    """
+    if output.chip != FPGA_CHIP:
+        return {}
+    made = roles.device_clocks_in_the_fpga(preset)
+    return {role: made[role] for role in output.roles if role in made}
+
+
 def incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
     """Stated values that neither the solver nor a rule has an answer for.
 
@@ -356,6 +374,11 @@ def incomparable(reference: Reference, preset: Preset) -> dict[str, str]:
             who = "the FPGA" if kind == "fpga" else repr(output.chip)
             why = f"{who} makes it, which adijif solves no clock of"
             names = ("rate_hz", "divider", "parent")
+            if _device_clocks_made(preset, output):
+                why = (
+                    "adijif has the rate of a device clock, not how it is made"
+                )
+                names = ("divider", "parent")
         elif kind == "solved" or _is_generated(preset, output):
             continue
         elif isinstance(output.parent, Val):
@@ -506,7 +529,8 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         list[str]: Framing and rates of every link; the transceiver PLL and
         output clock the design pins; the rate into the clock chip, its
         PLL settings and the rate its channel dividers divide; rate and
-        divider of every output with a role.
+        divider of every output with a role, and the rate of a device clock
+        that is made in the FPGA.
     """
     found = []
     design = preset.design
@@ -531,7 +555,9 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
         ]
     parts = {node.name: node.part.lower() for node in preset.plls}
     for output in reference.outputs:
-        if not any(roles.is_modelled(role, preset) for role in output.roles):
+        if not any(
+            roles.is_modelled(role, preset) for role in output.roles
+        ) and not _device_clocks_made(preset, output):
             continue
         found.append(f"outputs.{output.label}.rate_hz")
         try:
@@ -1214,8 +1240,25 @@ def _output_rows(
                 same=listed,
             )
         generated = _is_generated(preset, output)
+        in_the_fpga = _device_clocks_made(preset, output)
         for role in output.roles:
             path = f"{base}.{role}"
+            if role in in_the_fpga:
+                # No clock of the model. The FPGA configuration of the link
+                # has its rate and nothing of what makes it
+                served = True
+                link = system.board.links[in_the_fpga[role]]
+                rows.add(
+                    f"{path}.rate_hz",
+                    output.rate_hz,
+                    config[f"fpga_{link.prefix}"].get("device_clock_rate"),
+                    tree=True,
+                    value_path=f"{base}.rate_hz",
+                    rate=True,
+                )
+                if output.divider is not None:
+                    rows.add(f"{base}.divider", output.divider, None)
+                continue
             try:
                 name = clocks.solution_name(roles.clock_key(role, system))
             except roles.RoleNotModelled:

@@ -874,13 +874,13 @@ def _select_per_link(
     key: str,
     values: Mapping[str, Any],
 ) -> None:
-    """Set a transceiver choice of the FPGA per link.
+    """Set a choice of the FPGA per link.
 
     Args:
         system: System under construction.
         bindings: Link bindings by link name.
         attr: Attribute of the FPGA.
-        key: Override key of the choice, without the link.
+        key: Name of the choice in the board data, without the link.
         values: Choice by link name.
 
     Raises:
@@ -1183,6 +1183,15 @@ def build_preset(
         _set(system.clock, attr, value, "clock")
     if design.configure is not None:
         design.configure(system, preset)
+    device_clocks = {link.name: link.device_clock for link in design.links}
+    if set(device_clocks.values()) - {"external"}:
+        _select_per_link(
+            system,
+            bindings,
+            "device_clock_source",
+            "device_clock",
+            device_clocks,
+        )
     for deviation in design.deviations:
         if _is_jesd_key(deviation.key):
             continue

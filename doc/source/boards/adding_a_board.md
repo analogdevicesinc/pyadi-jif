@@ -29,6 +29,7 @@ A `Variant` holds one `LinkSetup` per link, and the settings that the release us
 
 - **Framing**: state `jesd_class`, `M`, `L`, `F`, `S`, `Np`, `K` and `N` on each link, and `CS` and `HD` where the reference asserts them. The builder looks the mode up in the table of the part. If more than one mode fits, add a `mode_hint` with a column that tells them apart.
 - **Transceiver**: `xcvr_pll` and `out_clk` of each link, in device tree spelling.
+- **Device clock**: `device_clock` of each link. The default, `"external"`, is an output of the clock chip. If the FPGA design makes the device clock itself, give the source as [`device_clock_source`](#device-clock-source) names it: `"link_clock"` or `"ref_clock"`. The clock chip is then not asked for it.
 - **Pins**: `clock_attrs`, `pll_attrs` and `fpga_attrs`. They are fixed under `pin="reference"`. The values of a reference are compared and not fixed, except for clock rates. A clock tree that has to come out as shipped needs its dividers here.
 - **Shared outputs**: `shared` groups the clocks that one physical output drives.
 - **SYSREF**: `sysref` names the rule of the clock driver and its inputs. State it if a clock chip or a PLL of the board makes SYSREF, also when every link is subclass 0. See [Reference values](#board-sysref-rules).
@@ -43,7 +44,7 @@ Clocks are named by what they serve and not by their name in the model:
 | `<slot>.device-clock` | Clock of a converter |
 | `<link>.sysref` | SYSREF of a link, into the converter |
 | `<link>.fpga-ref` | Reference of the transceiver |
-| `<link>.fpga-link` | Link clock, into the FPGA |
+| `<link>.fpga-link` | Device clock of a link, into or in the FPGA |
 | `<link>.fpga-sysref` | SYSREF of a link, into the FPGA |
 | `<pll>.ref`, `<pll>.bsync` | Inputs of a PLL |
 

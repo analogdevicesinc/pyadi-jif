@@ -50,6 +50,10 @@ class xilinx(xilinx_bf, xilinx_draw):
     ``out_clk_select`` pins the link clock mux in the same way, except that
     a dict has to name every link.
 
+    ``device_clock_source`` says where the device clock of each link comes
+    from: the clock chip ("external"), which a link left out of a dict has
+    as well, the link clock or the transceiver reference.
+
     The settings are read when a system builds its solver model. A system
     that is solved again after one of them changed builds the model again,
     so the change is applied and checked.
@@ -282,10 +286,12 @@ class xilinx(xilinx_bf, xilinx_draw):
         "disable_qpll1": False,
         "sys_clk_select": None,
         "qpll_clkout_rate": None,
+        "device_clock_source": ["external"],
     }
     """ Settings that take a {converter: value} dict in which a link may be
-        left out, each with the value such a link gets: the one that pins
-        nothing. out_clk_select is not one: its dict names every link """
+        left out, each with the value such a link gets: the one the setting
+        has when nothing is set. out_clk_select is not one: its dict names
+        every link """
 
     _selection_settings = (
         "out_clk_select",
@@ -416,43 +422,98 @@ class xilinx(xilinx_bf, xilinx_draw):
     _sps = {}  # type: ignore
 
     @property
-    def device_clock_source(self) -> str:
-        """Get device clock source.
+    def device_clock_source(self) -> Union[List[str], Dict[conv, List[str]]]:
+        """Get the source of the device clock of each link.
 
-        Device clock source can be set to:
-        - external: External clock from clock chip
-        - link_clock: Link layer clock is reused for as device clock
-        - ref_clock: Reference clock is reused for device clock
+        The device clock runs the transport layer and the output of the
+        link layer. It can come from:
+
+        - "external" (default): an output of the clock chip.
+        - "link_clock": the link clock. Only possible when the two have the
+          same rate, that is without a gearbox in the link layer.
+        - "ref_clock": the transceiver reference, which then has to run at
+          the rate of the device clock.
+
+        The setting takes one name, a list of names for the solver to
+        choose from, or a dict {converter: name or list} keyed by the
+        converter object of the link (``sys.converter``, or
+        ``sys.converter.adc`` for a part with several links). A link left
+        out of a dict has "external", and a key that is not a link of the
+        system is an error.
+
+        A system asks the clock chip for a device clock only for the links
+        that have "external" among their sources. The solved configuration
+        of the other links reports the rate of their device clock as
+        ``device_clock_rate``.
 
         Returns:
-            str: Device clock source.
+            list(str), dict: Device clock sources as a list, also when one
+                name was set, or a dict of such lists.
         """
         return self._device_clock_source
 
     @device_clock_source.setter
-    def device_clock_source(self, value: Union[str, List[str]]) -> None:
-        """Set device clock source.
+    def device_clock_source(
+        self, value: Union[str, List[str], Dict[conv, Union[str, List[str]]]]
+    ) -> None:
+        """Set the source of the device clock of each link.
 
-        Device clock source can be set to:
-        - external: External clock
-        - link_clock: Link layer clock
-        - ref_clock: Reference clock
+        Valid options are: "external", "link_clock", "ref_clock". See the
+        getter for what they mean and for the forms the value can take.
+
+        Args:
+            value (str, List[str], dict): Device clock source.
+        """
+        if isinstance(value, dict):
+            self._check_converter_keys("device_clock_source", value)
+            self._device_clock_source = {
+                converter: self._check_device_clock_source(item)
+                for converter, item in value.items()
+            }
+        else:
+            self._device_clock_source = self._check_device_clock_source(value)
+
+    def _check_device_clock_source(
+        self, value: Union[str, List[str]]
+    ) -> List[str]:
+        """Check one device_clock_source value: a name or a list of names.
 
         Args:
             value (str, List[str]): Device clock source.
 
+        Returns:
+            List[str]: The names, as a new list.
+
         Raises:
             Exception: Invalid device clock source selection.
         """
-        if not isinstance(value, list):
-            value = [value]
-        for item in value:
+        names = list(value) if isinstance(value, (list, tuple)) else [value]
+        if not names:
+            # Nothing for the link to choose from
+            raise Exception(
+                "Invalid device clock source [], "
+                + f"options are {self._device_clock_source_options}"
+            )
+        for item in names:
             if item not in self._device_clock_source_options:
                 raise Exception(
                     f"Invalid device clock source {item}, "
                     + f"options are {self._device_clock_source_options}"
                 )
-        self._device_clock_source = value
+        return names
+
+    def _takes_device_clock(self, converter: conv) -> bool:
+        """Say whether a link can take its device clock from the clock chip.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            bool: True when "external" is among the sources of the link.
+        """
+        return "external" in self._get_for_converter(
+            "device_clock_source", converter
+        )
 
     @property
     def ref_clock_constraint(self) -> str:
@@ -1284,6 +1345,11 @@ class xilinx(xilinx_bf, xilinx_draw):
             pll_config["device_clock_source"] = (
                 self._device_clock_source_options[source]
             )
+            if pll_config["device_clock_source"] != "external":
+                # No clock chip output says so
+                pll_config["device_clock_rate"] = self._get_link_layer_output(
+                    converter
+                )[0]
             pll_config["transport_samples_per_clock"] = self._sps[
                 converter.name
             ]
@@ -1375,6 +1441,56 @@ class xilinx(xilinx_bf, xilinx_draw):
                 "PROGDIV is not available for FPGA transciever type "
                 + str(self.transceiver_type)
             )
+
+    def _get_link_layer_output(self, converter: conv) -> Tuple[Any, Any, bool]:
+        """Work out the clock at the output of the link layer of one link.
+
+        This is the device clock. It is the link clock, unless the frames
+        need a wider data path than the link layer has: then the gearbox of
+        the link layer changes the width, and the rate with it.
+
+        Args:
+            converter (conv): Converter object connected to FPGA
+
+        Returns:
+            Tuple: Rate of the device clock, samples per device clock, both
+                a solver expression when the sample clock is one, and
+                whether the gearbox is used.
+
+        Raises:
+            Exception: Invalid JESD class.
+        """
+        L, M, S, Np = converter.L, converter.M, converter.S, converter.Np
+        if converter.jesd_class == "jesd204b":
+            link_layer_div = 40
+            data_path_width = 4  # Bytes
+        elif converter.jesd_class == "jesd204c":
+            link_layer_div = 66
+            data_path_width = 8  # Bytes
+        else:
+            raise Exception("Invalid JESD class")
+
+        # From https://github.com/analogdevicesinc/hdl/blob/807916e03713ea56d8c869c792fd0491a5313e1c/library/jesd204/scripts/jesd204.tcl#L426 # noqa: B950
+        F = M * S * Np / (8 * L)
+        if F in [3, 6, 12, 24]:
+            tpl_data_path_width = F
+            while tpl_data_path_width < data_path_width:
+                tpl_data_path_width = tpl_data_path_width * 2
+        else:
+            tpl_data_path_width = max(F, data_path_width)
+
+        if data_path_width == tpl_data_path_width:
+            sps = L * 8 * data_path_width / (M * Np)
+            assert float(int(sps)) == float(sps), "SPS must be an integer"
+            return converter.sample_clock / sps, sps, False
+
+        rate = (
+            converter.bit_clock
+            / link_layer_div
+            * data_path_width
+            / tpl_data_path_width
+        )
+        return rate, converter.sample_clock / rate, True
 
     def _set_link_layer_requirements(
         self,
@@ -1616,124 +1732,74 @@ class xilinx(xilinx_bf, xilinx_draw):
         # Add device clock constraints
         # Device clock drives the output clock for the link layer and the
         # transport clock. It is sample_rates / SPS
-        if converter.jesd_class == "jesd204b":
-            sps = converter.L * 32 / (converter.M * converter.Np)
-        elif converter.jesd_class == "jesd204c":
-            sps = converter.L * 64 / (converter.M * converter.Np)
-
-        device_clock_rate = converter.sample_clock / sps
-
-        def _get_tpl_width(L: int, M: int, S: int, Np: int, jclass: str) -> int:
-            """Get TPL data path width in bytes.
-
-            Args:
-                L (int): Number of lanes
-                M (int): Number of converters
-                S (int): Number of samples
-                Np (int): Number of octets per frame
-                jclass (str): JESD class ("jesd204b" or "jesd204c")
-
-            Returns:
-                TPL data path width in bytes
-            """
-            # From https://github.com/analogdevicesinc/hdl/blob/807916e03713ea56d8c869c792fd0491a5313e1c/library/jesd204/scripts/jesd204.tcl#L426 # noqa: B950
-            F = M * S * Np / (8 * L)
-            if jclass == "jesd204b":
-                DATAPATH_WIDTH = 4
-            else:
-                DATAPATH_WIDTH = 8
-            if F in [3, 6, 12, 24]:
-                tpl_width = F
-                while tpl_width < DATAPATH_WIDTH:
-                    tpl_width = tpl_width * 2
-                return tpl_width
-            else:
-                return max(F, DATAPATH_WIDTH)
-
-        tpl_data_path_width = _get_tpl_width(
-            converter.L,
-            converter.M,
-            converter.S,
-            converter.Np,
-            converter.jesd_class,
-        )  # Bytes
-
-        if converter.jesd_class == "jesd204b":
-            data_path_width = 4  # Bytes
-        elif converter.jesd_class == "jesd204c":
-            data_path_width = 8  # Bytes
-        else:
-            raise Exception("Invalid JESD class")
-
-        self._use_gearbox[converter.name] = (
-            data_path_width != tpl_data_path_width
+        device_clock_rate, sps, use_gearbox = self._get_link_layer_output(
+            converter
         )
-        if self._use_gearbox[converter.name]:
-            device_clock_rate = (
-                link_layer_input_rate * data_path_width / tpl_data_path_width
-            )
-            self._sps[converter.name] = (
-                converter.sample_clock / device_clock_rate
-            )
-        else:
-            self._sps[converter.name] = sps
-            assert float(int(sps)) == float(sps), "SPS must be an integer"
+        self._sps[converter.name] = sps
+        self._use_gearbox[converter.name] = use_gearbox
 
+        sources = self._get_for_converter("device_clock_source", converter)
+        if "external" in sources and link_out_ref is None:
+            raise Exception(
+                f"The device clock of {converter.name} can come from the "
+                "clock chip (device_clock_source external), and no clock "
+                "was given for it"
+            )
         # Quick check for non-solver case(s)
-        if (
-            len(self._device_clock_source) == 1
-            and self._device_clock_source[0] == "link_clock"
-            and device_clock_rate != link_layer_input_rate
-        ):
+        if set(sources) == {"link_clock"} and use_gearbox:
             raise Exception(
                 "Configuration not possible if device_clock_source is link_clock\n"
                 + f"Device clock rate {device_clock_rate} != Link layer input "
                 + f"rate {link_layer_input_rate}"
             )
-        # Options: "external", "link_clock", "ref_clock"
-        dcs = []
-        if "external" in self._device_clock_source:
-            dcs.append(0)
-        if "link_clock" in self._device_clock_source:
-            dcs.append(1)
-        if "ref_clock" in self._device_clock_source:
-            dcs.append(2)
-
-        config[converter.name + "_device_clock_source"] = self._convert_input(
-            dcs, converter.name + "_device_clock_source"
+        options = self._device_clock_source_options
+        source = self._convert_input(
+            [index for index, name in enumerate(options) if name in sources],
+            converter.name + "_device_clock_source",
         )
-        self._add_equation(
-            [
+        config[converter.name + "_device_clock_source"] = source
+        rules = [
+            if_then(
+                source == options.index("link_clock"),
+                link_layer_input_rate == device_clock_rate,
+            ),
+        ]
+        if link_out_ref is not None:
+            rules = [
                 if_then(
-                    config[converter.name + "_device_clock_source"]
-                    == 0,  # external
+                    source == options.index("external"),
                     link_out_ref == device_clock_rate,
                 ),
+                *rules,
                 if_then(
-                    config[converter.name + "_device_clock_source"]
-                    == 1,  # link_clock_in
-                    link_layer_input_rate == device_clock_rate,
-                ),
-                if_then(
-                    config[converter.name + "_device_clock_source"]
-                    == 2,  # ref_clk
+                    source == options.index("ref_clock"),
                     fpga_ref == link_out_ref,
                 ),
             ]
-        )
+        if "ref_clock" in sources:
+            rules.append(
+                if_then(
+                    source == options.index("ref_clock"),
+                    fpga_ref == device_clock_rate,
+                )
+            )
+        self._add_equation(rules)
 
         # Add device clock and ref clock interaction
+        device_clock = (
+            link_out_ref if "external" in sources else device_clock_rate
+        )
         if not self.device_clock_and_ref_clock_relation == "NA":
             if (
                 self.device_clock_and_ref_clock_relation
                 == "ref_clock_2x_device_clock"
             ):
-                self._add_equation([fpga_ref == 2 * link_out_ref])
+                self._add_equation([fpga_ref == 2 * device_clock])
             elif (
                 self.device_clock_and_ref_clock_relation
                 == "ref_clock_eq_device_clock"
             ):
-                self._add_equation([fpga_ref == link_out_ref])
+                self._add_equation([fpga_ref == device_clock])
             else:
                 raise Exception(
                     "Invalid device clock and reference clock \n"

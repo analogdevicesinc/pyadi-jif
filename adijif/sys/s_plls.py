@@ -114,55 +114,22 @@ class SystemPLL:
         conv: convc,
         config: dict,
         clock_names: List[str],
-        need_separate_link_clock: bool,
     ) -> Tuple[dict, List[str]]:
-        if conv._nested:
-            names = conv._nested
-            for name in names:
-                config[f"{name}_fpga_ref_clk"] = (
-                    self.clock.request_clock_constraint(
-                        f"{self.fpga.name}_{name}_ref_clk"
-                    )
-                )
-                clock_names.append(f"{name}_fpga_ref_clk")
-                self._clock_solution_names[f"{name}_fpga_ref_clk"] = (
-                    f"{self.fpga.name}_{name}_ref_clk"
-                )
-                # sys_refs.append(config[name + "_fpga_ref_clk"])
+        """Ask the clock chip for the FPGA clocks of a converter.
 
-                if need_separate_link_clock:
-                    config[f"{name}_fpga_device_clk"] = (
-                        self.clock.request_clock_constraint(
-                            f"{self.fpga.name}_{name}_device_clk"
-                        )
-                    )
-                    clock_names.append(f"{name}_fpga_device_clk")
-                    self._clock_solution_names[f"{name}_fpga_device_clk"] = (
-                        f"{self.fpga.name}_{name}_device_clk"
-                    )
-
-        else:
-            config[f"{conv.name}_fpga_ref_clk"] = (
-                self.clock.request_clock_constraint(
-                    f"{self.fpga.name}_{conv.name}_ref_clk"
-                )
-            )
-            clock_names.append(f"{conv.name}_fpga_ref_clk")
-            self._clock_solution_names[f"{conv.name}_fpga_ref_clk"] = (
-                f"{self.fpga.name}_{conv.name}_ref_clk"
-            )
-            # sys_refs.append(config[f"{conv.name}_fpga_ref_clk"])
-
-            if need_separate_link_clock:
-                config[f"{conv.name}_fpga_device_clk"] = (
-                    self.clock.request_clock_constraint(
-                        f"{self.fpga.name}_{conv.name}_device_clk"
-                    )
-                )
-                clock_names.append(f"{conv.name}_fpga_device_clk")
-                self._clock_solution_names[f"{conv.name}_fpga_device_clk"] = (
-                    f"{self.fpga.name}_{conv.name}_device_clk"
-                )
+        Every link gets a transceiver reference. The device clock is only
+        asked for where the FPGA can take it from the clock chip.
+        """
+        for name, link in self._links_of(conv):
+            kinds = ["ref_clk"]
+            if self.fpga._takes_device_clock(link):
+                kinds.append("device_clk")
+            for kind in kinds:
+                key = f"{name}_fpga_{kind}"
+                output = f"{self.fpga.name}_{name}_{kind}"
+                config[key] = self.clock.request_clock_constraint(output)
+                clock_names.append(key)
+                self._clock_solution_names[key] = output
 
         return config, clock_names
 

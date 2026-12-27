@@ -9,7 +9,7 @@ role id                     clock
 ``<slot>.device-clock``     converter clock of a converter slot
 ``<link>.sysref``           SYSREF of a link (or of a slot with one link)
 ``<link>.fpga-ref``         transceiver reference clock of a link
-``<link>.fpga-link``        link (device) clock of a link, into the FPGA
+``<link>.fpga-link``        device clock of a link, into or in the FPGA
 ``<link>.fpga-sysref``      SYSREF of a link into the FPGA
 ``<pll>.ref``               reference into a PLL
 ``<pll>.bsync``             BSYNC reference of a SYSREF PLL
@@ -19,9 +19,10 @@ This module is the only place that knows how those translate into
 ``ClocksBundle`` keys. The lookup is strict: a role that does not resolve
 raises and lists what would.
 
-The model asks for no SYSREF for the FPGA, and for none for a link of
-subclass 0. The board can make both all the same, so the roles are valid;
-:class:`RoleNotModelled` tells them from a mistake.
+The model asks for no SYSREF for the FPGA, for none for a link of subclass
+0, and for no device clock for a link that makes it in the FPGA. The board
+can have all of them, so the roles are valid; :class:`RoleNotModelled` tells
+them from a mistake.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ ROLE_KINDS = (
 
 NOT_MODELLED_KINDS = ("fpga-sysref",)
 """Kinds of :data:`ROLE_KINDS` the model requests no clock for, whatever
-the design. See :func:`is_modelled` for the SYSREF of a subclass 0 link."""
+the design. See :func:`is_modelled` for those that depend on the design."""
 
 XCVR_PLLS = {
     "cpll": "XCVR_CPLL",
@@ -217,6 +218,25 @@ def _split(role: str) -> tuple[str, str]:
     return name, kind
 
 
+def device_clocks_in_the_fpga(preset: Preset) -> dict[str, str]:
+    """Device clocks that are made in the FPGA.
+
+    The model asks the clock chip for none of them. The solution has their
+    rate in the FPGA configuration of the link.
+
+    Args:
+        preset: The preset.
+
+    Returns:
+        dict[str, str]: Name of the link by role id ``<link>.fpga-link``.
+    """
+    return {
+        f"{link.name}.fpga-link": link.name
+        for link in (preset.design.links if preset.design else ())
+        if link.device_clock != "external"
+    }
+
+
 def is_modelled(role: str, preset: Preset) -> bool:
     """Whether the model of a preset requests a clock for a role.
 
@@ -227,11 +247,14 @@ def is_modelled(role: str, preset: Preset) -> bool:
     Returns:
         bool: False for the kinds in :data:`NOT_MODELLED_KINDS`, and for
         the SYSREF of a link the design states as subclass 0, or of a slot
-        with such links only.
+        with such links only, and the device clock of a link that does not
+        take it from the clock chip.
     """
     name, _, kind = role.rpartition(".")
     if kind in NOT_MODELLED_KINDS:
         return False
+    if kind == "fpga-link":
+        return role not in device_clocks_in_the_fpga(preset)
     if kind != "sysref" or preset.design is None:
         return True
     subclasses = [
@@ -334,6 +357,14 @@ def clock_key(role: str, system: Any) -> str:
     for key in _candidates(role, slots, board.links, board.plls):
         if key in board.clocks:
             return key
+    name, kind = _split(role)
+    if kind == "fpga-link" and not system.fpga._takes_device_clock(
+        board.links[name].link
+    ):
+        raise RoleNotModelled(
+            f"Role {role!r}: the device clock of the link is made in the FPGA"
+            " and the model requests none from the clock chip"
+        )
     raise ValueError(
         f"Role {role!r} has no clock in this system."
         f" Clocks: {', '.join(sorted(board.clocks.keys()))}"

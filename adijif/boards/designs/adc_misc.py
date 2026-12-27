@@ -46,21 +46,6 @@ def _reference_apart(reason: str) -> Deviation:
     return Deviation("fpga.ref_clock_constraint", "Unconstrained", reason)
 
 
-def _device_clock_inside(reason: str) -> Deviation:
-    """Take the device clock from the transceivers.
-
-    The FPGA model otherwise asks the clock chip for it. On a board with no
-    more than an oscillator nothing makes that clock.
-
-    Args:
-        reason: What clocks the link and transport layers, with the source.
-
-    Returns:
-        Deviation: The FPGA setting that says so.
-    """
-    return Deviation("fpga.device_clock_source", "link_clock", reason)
-
-
 # The converter has a PLL for its sample clock: 250 MHz in, 2 GHz out. The
 # numbers of the AD9528 are those its driver works out from the M1 output
 # rate (drivers/iio/frequency/ad9528.c:695-744 at Linux 4b2e305bc496).
@@ -188,6 +173,12 @@ _AD6676 = Variant(
             datapath={"decimation": 16},
             xcvr_pll="XCVR_CPLL",
             out_clk="XCVR_REFCLK_DIV2",
+            # One transceiver output clock of 100 MHz runs the link and the
+            # transport layer
+            # (projects/ad6676evb/common/ad6676evb_bd.tcl:83-85 at HDL
+            # 4840c81f2, arch/arm/boot/dts/xilinx/
+            # zynq-zc706-adv7511-ad6676-fmc.dts:113 at Linux 4b2e305bc496)
+            device_clock="link_clock",
         ),
     ),
     shared=(("adc.device-clock", "rx.fpga-ref"),),
@@ -196,12 +187,6 @@ _AD6676 = Variant(
             "the link clock is the transceiver output clock"
             " (projects/ad6676evb/common/ad6676evb_bd.tcl:83-85 at HDL"
             " 4840c81f2), half of the 200 MHz reference"
-        ),
-        _device_clock_inside(
-            "one transceiver output clock of 100 MHz runs the link and the"
-            " transport layer (projects/ad6676evb/common/ad6676evb_bd.tcl:"
-            "83-85 at HDL 4840c81f2, arch/arm/boot/dts/xilinx/"
-            "zynq-zc706-adv7511-ad6676-fmc.dts:113 at Linux 4b2e305bc496)"
         ),
     ),
 )
@@ -218,6 +203,10 @@ register(
     )
 )
 
+# The output clock of the transceivers of each link runs its transport layer
+# as well (projects/fmcomms11/common/fmcomms11_bd.tcl:153-154,182-183 at HDL
+# 4840c81f2, arch/arm/boot/dts/xilinx/zynq-zc706-adv7511-fmcomms11.dts:83,108
+# at Linux 4b2e305bc496).
 _FMCOMMS11 = Variant(
     "default",
     links=(
@@ -238,6 +227,7 @@ _FMCOMMS11 = Variant(
             datapath={"decimation": 1},
             xcvr_pll="XCVR_CPLL",
             out_clk="XCVR_OUTCLK_PMA",
+            device_clock="link_clock",
         ),
         LinkSetup(
             "tx",
@@ -258,6 +248,7 @@ _FMCOMMS11 = Variant(
             datapath={"interpolation": 2},
             xcvr_pll="XCVR_QPLL",
             out_clk="XCVR_OUTCLK_PMA",
+            device_clock="link_clock",
         ),
     ),
     shared=(("rx.fpga-ref", "tx.fpga-ref"),),
@@ -267,12 +258,6 @@ _FMCOMMS11 = Variant(
             " transceivers (projects/fmcomms11/common/fmcomms11_bd.tcl:"
             "153-154,182-183 at HDL 4840c81f2). They run at 122.88 MHz and"
             " 245.76 MHz from one 491.52 MHz reference"
-        ),
-        _device_clock_inside(
-            "the same two transceiver output clocks run the transport layers"
-            " (projects/fmcomms11/common/fmcomms11_bd.tcl:153-154,182-183 at"
-            " HDL 4840c81f2, arch/arm/boot/dts/xilinx/"
-            "zynq-zc706-adv7511-fmcomms11.dts:83,108 at Linux 4b2e305bc496)"
         ),
     ),
 )

@@ -421,8 +421,6 @@ _AD6676_ZC706 = Reference(
             chip="fpga",
         ),
     ),
-    # The transceivers make it: 100 MHz, half of the reference
-    model_only=("rx.fpga-link",),
     evidence=(
         f"{_AD6676_DTS}:37,127 (the oscillator clocks the converter and the"
         " transceivers)",
@@ -566,8 +564,6 @@ _FMCOMMS11_ZC706 = Reference(
             chip="adc",
         ),
     ),
-    # The transceivers make them: 122.88 MHz and 245.76 MHz
-    model_only=("rx.fpga-link", "tx.fpga-link"),
     conflicts=(
         Conflict(
             path="rx.jesd.N",

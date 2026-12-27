@@ -94,7 +94,9 @@ class ClocksBundle(dict):
     - ``{converter}_sysref`` -- sysref to converter, unless its
       ``sysref_source`` is ``"none"``.
     - ``{converter}_fpga_ref_clk`` -- clock chip to FPGA reference clock.
-    - ``{converter}_fpga_device_clk`` -- clock chip to FPGA link clock.
+    - ``{converter}_fpga_device_clk`` -- clock chip to FPGA device clock,
+      unless ``fpga.device_clock_source`` of the link leaves out
+      ``"external"``.
     - ``{pll}_ref_clk`` -- clock chip to inline / sysref PLL reference.
     - ``{pll}_bsync_reference`` -- clock chip to sysref PLL BSYNC reference.
 

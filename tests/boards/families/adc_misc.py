@@ -87,12 +87,12 @@ def check_what_makes_the_device_clocks():
         (_FMCOMMS11, True),
     ):
         preset = boards.from_kuiper(boot_dir)
-        settings = {item.key: item.value for item in preset.design.deviations}
-        found = settings.get("fpga.device_clock_source")
-        assert found == ("link_clock" if inside else None), boot_dir
-        roles = {f"{link.name}.fpga-link" for link in preset.reference.links}
-        only = set(preset.reference.model_only)
-        assert (roles & only) == (roles if inside else set()), boot_dir
+        for link in preset.design.links:
+            assert link.device_clock == (
+                "link_clock" if inside else "external"
+            ), boot_dir
+        # No clock is asked of the clock chip that the board does not have
+        assert preset.reference.model_only == (), boot_dir
 
 
 def check_the_fmcomms11_receive_resolution():

@@ -915,6 +915,38 @@ def bench_trx_subclass0(sysref=(960e3, 64), **reference):
     return preset(spec, "zc706", reference=expected)
 
 
+def bench_trx_inside(rate=122.88e6, **reference):
+    """The AD9528 bench with the device clock of the receive link inside.
+
+    The output clock of the receive transceivers, 4915.2 Mbps / 40, runs
+    the link and the transport layer. The transmit link still asks the
+    clock chip for its device clock, which the board does not have either.
+
+    Args:
+        rate: Rate the reference states for the output of the FPGA.
+        reference: Other fields of the reference.
+    """
+    (variant,) = BENCH_TRX.carriers["zc706"]
+    rx, tx = variant.links
+    variant = dataclasses.replace(
+        variant,
+        links=(dataclasses.replace(rx, device_clock="link_clock"), tx),
+    )
+    spec = dataclasses.replace(
+        BENCH_TRX, name="bench_trx_inside", carriers={"zc706": (variant,)}
+    )
+    made = RefOut(
+        "rx_out_clk", None, ("rx.fpga-link",), val(rate, "hdl"), chip="fpga"
+    )
+    fields = {
+        "outputs": (*BENCH_TRX_REFERENCE.outputs, made),
+        "model_only": ("tx.fpga-link",),
+        **reference,
+    }
+    expected = dataclasses.replace(BENCH_TRX_REFERENCE, **fields)
+    return preset(spec, "zc706", reference=expected)
+
+
 SYSREF_OF_A_CHANNEL = {
     "waived": {
         "outputs.DEV_SYSREF.rate_hz": (
@@ -934,6 +966,7 @@ PRESETS = {
     "bench_trx_60khz": bench_trx_60khz(),
     "bench_trx_channels": bench_trx_channels(**SYSREF_OF_A_CHANNEL),
     "bench_trx_subclass0": bench_trx_subclass0(),
+    "bench_trx_inside": bench_trx_inside(),
     "bench_quad": preset(BENCH_QUAD, "zcu102", reference=BENCH_QUAD_REFERENCE),
     "bench_subclass0": preset(
         BENCH_SUBCLASS0, "zcu102", reference=BENCH_SUBCLASS0_REFERENCE
@@ -993,6 +1026,10 @@ SPOT_CHECKS["bench_subclass0"] = {
     "jesd_AD9680.bit_clock": 10e9,
 }
 SPOT_CHECKS["bench_trx"]["clock.k"] = 8
+SPOT_CHECKS["bench_trx_inside"] = {
+    **SPOT_CHECKS["bench_trx"],
+    "fpga_adc.device_clock_rate": 122.88e6,
+}
 SPOT_CHECKS["bench_trx_60khz"] = {
     **SPOT_CHECKS["bench_trx"],
     "clock.k": 1024,

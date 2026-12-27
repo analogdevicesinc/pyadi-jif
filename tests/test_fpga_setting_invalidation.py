@@ -666,6 +666,7 @@ def test_every_setting_of_the_signature_has_a_value_to_test_it_with():
         ("sys_clk_select", "XCVR_CPLL"),
         ("qpll_clkout_rate", 2),
         ("out_clk_select", "XCVR_REFCLK"),
+        ("device_clock_source", "link_clock"),
         ("requires_separate_link_layer_out_clock", True),
     ],
 )
@@ -770,11 +771,10 @@ def test_signature_reads_a_selection_as_the_build_does(setting, first, second):
 
     assert fpga._configuration_signature() == plain
     assert fpga._configuration_signature([adc, dac]) == with_links
-    if setting != "device_clock_source":
-        setattr(fpga, setting, {adc: first, dac: second})
-        per_link = fpga._configuration_signature([adc, dac])
-        setattr(fpga, setting, {dac: first, adc: second})
-        assert fpga._configuration_signature([adc, dac]) == per_link
+    setattr(fpga, setting, {adc: first, dac: second})
+    per_link = fpga._configuration_signature([adc, dac])
+    setattr(fpga, setting, {dac: first, adc: second})
+    assert fpga._configuration_signature([adc, dac]) == per_link
 
 
 @pytest.mark.parametrize(
@@ -819,6 +819,7 @@ def test_signature_keeps_apart_what_the_build_keeps_apart(
         ("disable_qpll1", True, False),
         ("sys_clk_select", "XCVR_CPLL", None),
         ("qpll_clkout_rate", 2, None),
+        ("device_clock_source", "link_clock", "external"),
     ],
 )
 def test_signature_of_a_per_link_setting_is_what_each_link_gets(

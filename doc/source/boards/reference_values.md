@@ -71,7 +71,7 @@ Framing, sample rates, and lane rates have to match at both pin levels, unless y
 
 Two kinds of rows compare the clock tree of the model with the one of the board, and not a number:
 
-- `model_only` lists clocks that the model asks the clock chip for and that the board doesn't have. An example is a link clock that the board takes from the transceiver.
+- `model_only` lists clocks that the model asks the clock chip for and that the board doesn't have. An example is a device clock that the board takes from the transceiver, on a link whose `device_clock` is left at `"external"`.
 - An output that the board has and the model doesn't ask for is listed in `board_only`. Its row matches when the model indeed has no clock for it.
 
 (board-sysref-rules)=

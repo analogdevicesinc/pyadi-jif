@@ -13,12 +13,14 @@ from adijif import boards
 from adijif.boards import registry, roles
 from adijif.boards.reference import chip_kind, gaps, iter_values, stale
 from adijif.boards.types import (
+    DEVICE_CLOCKS,
     ClockNode,
     ConverterSlot,
     Deviation,
     PllNode,
     Val,
 )
+from adijif.fpgas.xilinx import xilinx
 
 from ..common import skip_solver
 from . import synthetic
@@ -1703,6 +1705,78 @@ def test_what_the_model_asks_for_depends_on_the_subclass():
     preset = synthetic.PRESETS["bench_trx"]
     assert roles.is_modelled("rx.sysref", preset)
     assert not roles.is_modelled("rx.fpga-sysref", preset)
+
+
+# --- device clocks the FPGA makes ------------------------------------------
+
+
+def test_a_device_clock_made_in_the_fpga_is_compared():
+    preset = synthetic.PRESETS["bench_trx_inside"]
+    assert preset.status == "ready"
+    assert not roles.is_modelled("rx.fpga-link", preset)
+    assert roles.is_modelled("tx.fpga-link", preset)
+    system = boards.build_preset(preset)
+    assert "adc_fpga_device_clk" not in system.board.clocks
+    with pytest.raises(roles.RoleNotModelled, match="made in the FPGA"):
+        roles.clock_key("rx.fpga-link", system)
+    assert "rx.fpga-link" not in roles.model_roles(system)
+    solution = boards.solve_preset(preset)
+    row = solution.report.row("outputs.rx_out_clk.rx.fpga-link.rate_hz")
+    assert (row.actual, row.verdict) == (122.88e6, "match")
+    assert solution.report.row("model_only").verdict == "match"
+
+
+def test_a_device_clock_of_another_rate_is_a_mismatch():
+    preset = synthetic.bench_trx_inside(61.44e6)
+    with pytest.raises(boards.ReferenceMismatch, match="rx_out_clk"):
+        boards.solve_preset(preset)
+
+
+def test_a_device_clock_of_the_clock_chip_has_no_clock_in_the_model():
+    # The link takes it from the transceivers, and the reference says that
+    # an output of the clock chip is it
+    (*outputs, made) = synthetic.bench_trx_inside().reference.outputs
+    outputs = [
+        dataclasses.replace(output, roles=(*output.roles, "rx.fpga-link"))
+        if output.label == "FMC_CLK"
+        else output
+        for output in outputs
+    ]
+    preset = synthetic.bench_trx_inside(outputs=tuple(outputs))
+    with pytest.raises(boards.ReferenceMismatch, match="no model clock"):
+        boards.solve_preset(preset)
+
+
+def test_how_a_device_clock_is_made_has_nothing_to_be_compared_with():
+    def fields(source):
+        (*outputs, made) = synthetic.bench_trx_inside().reference.outputs
+        made = dataclasses.replace(
+            made,
+            divider=Val(2, source, cite=synthetic.CITE),
+            parent=Val(245.76e6, source, cite=synthetic.CITE),
+        )
+        return {"outputs": (*outputs, made)}
+
+    preset = synthetic.bench_trx_inside(**fields("derived"))
+    assert preset.status == "ready"
+    assert (
+        boards.solve_preset(preset)
+        .report.row("outputs.rx_out_clk.divider")
+        .verdict
+        == "reported"
+    )
+    asserted = synthetic.bench_trx_inside(**fields("hdl"))
+    assert set(gaps(asserted)) == {
+        "outputs.rx_out_clk.divider",
+        "outputs.rx_out_clk.parent",
+    }
+
+
+def test_an_unknown_device_clock_is_refused_with_the_choices():
+    link = boards.get_preset("daq2", "zcu102").design.links[0]
+    with pytest.raises(ValueError, match="'mmcm'. Choices: external"):
+        dataclasses.replace(link, device_clock="mmcm")
+    assert DEVICE_CLOCKS == tuple(xilinx._device_clock_source_options)
 
 
 # --- rates: a device tree states a rate in whole hertz ----------------------

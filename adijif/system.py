@@ -548,7 +548,9 @@ class system(SystemPLL, system_draw):
         added, a converter profile changed or a setting of ``self.fpga``
         or the ``sysref_source`` of a link changed since. After a changed
         setting the clock constraints are added to the new model as well,
-        and one on a SYSREF clock that is gone raises; after an added PLL or a
+        and one on a clock that is gone (the SYSREF or the FPGA device clock
+        of a link that no longer takes it from the clock chip) raises; after
+        an added PLL or a
         changed converter profile the ones that were not added as
         persistent are gone. What was written to ``self.model`` directly
         is gone with any rebuild, and a :class:`ClocksBundle` returned
@@ -724,10 +726,12 @@ class system(SystemPLL, system_draw):
         After a changed setting the clock constraints move to the new
         model: the caller did not ask for a reset. The settings leave the
         clocks the system has as they were, except that a link with
-        ``sysref_source`` ``"none"`` has no SYSREF clock; a constraint on
-        that one is reported. A changed converter profile drops the
-        ones that are not persistent, as it always did; it can change the
-        rates and the links the constraints were written for.
+        ``sysref_source`` ``"none"`` has no SYSREF clock, and one whose
+        ``device_clock_source`` leaves out ``"external"`` no FPGA device
+        clock; a constraint on such a clock is reported. A changed
+        converter profile drops the ones that are not persistent, as it
+        always did; it can change the rates and the links the constraints
+        were written for.
         """
         converters = (
             self.converter
@@ -835,13 +839,21 @@ class system(SystemPLL, system_draw):
             if isinstance(self.converter, list)
             else [self.converter]
         )
-        links: List[Tuple[str, convc]] = []
-        for conv in converters:
-            if conv._nested:
-                links += [(name, getattr(conv, name)) for name in conv._nested]
-            else:
-                links.append((conv.name, conv))
-        return links
+        return [link for conv in converters for link in self._links_of(conv)]
+
+    @staticmethod
+    def _links_of(conv: convc) -> List[Tuple[str, convc]]:
+        """List the links of one converter as :meth:`_named_links` does.
+
+        Args:
+            conv: Converter of the system.
+
+        Returns:
+            List[Tuple[str, convc]]: Name and converter object per link.
+        """
+        if conv._nested:
+            return [(name, getattr(conv, name)) for name in conv._nested]
+        return [(conv.name, conv)]
 
     def _check_sysref_plls(self) -> None:
         """Refuse a SYSREF PLL that has no clock to make.
@@ -1116,40 +1128,19 @@ class system(SystemPLL, system_draw):
                     conv, clks, config, sys_refs
                 )
 
-                # Determine if separate device clock / link clock output is needed
-                need_separate_link_clock = True  # Let solver decide
-
-                # Ask clock chip for fpga ref
+                # Ask the clock chip for the reference of every link, and
+                # for the device clock of those that can take it from there
                 config, clock_names = self._get_ref_clock_fpga(
-                    conv, config, clock_names, need_separate_link_clock
+                    conv, config, clock_names
                 )
 
                 # Setup fpga
-                if conv._nested:
-                    names = conv._nested
-                    for name in names:
-                        if need_separate_link_clock:
-                            self.fpga.get_required_clocks(
-                                getattr(conv, name),
-                                config[name + "_fpga_ref_clk"],
-                                config[name + "_fpga_device_clk"],
-                            )
-                        else:
-                            self.fpga.get_required_clocks(
-                                getattr(conv, name),
-                                config[name + "_fpga_ref_clk"],
-                            )
-                else:
-                    if need_separate_link_clock:
-                        self.fpga.get_required_clocks(
-                            conv,
-                            config[conv.name + "_fpga_ref_clk"],
-                            config[conv.name + "_fpga_device_clk"],
-                        )
-                    else:
-                        self.fpga.get_required_clocks(
-                            conv, config[conv.name + "_fpga_ref_clk"]
-                        )
+                for name, link in self._links_of(conv):
+                    self.fpga.get_required_clocks(
+                        link,
+                        config[name + "_fpga_ref_clk"],
+                        config.get(name + "_fpga_device_clk"),
+                    )
 
             # self.clock._clk_names = clock_names
             # FIXME: THIS IS TEMP HACK TO TEST

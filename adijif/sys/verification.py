@@ -379,6 +379,22 @@ def _requested_sysref_violations(
     ]
 
 
+def _link_clock(jesd_cfg: Dict) -> Optional[float]:
+    """Rate of the link clock of a link.
+
+    Args:
+        jesd_cfg: The ``jesd_<name>`` section of a solved configuration.
+
+    Returns:
+        Optional[float]: Lane rate / 40 (JESD204B) or lane rate / 66
+        (JESD204C) in hertz, None when the section has no lane rate.
+    """
+    bit_clock = jesd_cfg.get("bit_clock")
+    if not _is_number(bit_clock):
+        return None
+    return bit_clock / (40 if jesd_cfg.get("jesd_class") == "jesd204b" else 66)
+
+
 def check_fpga_reference_rule(
     system: "systemc", config: Dict
 ) -> List[Violation]:
@@ -415,13 +431,9 @@ def check_fpga_reference_rule(
         ref = outputs.get(clock, {}).get("rate")
         if not isinstance(fpga_cfg, dict) or not isinstance(jesd_cfg, dict):
             continue
-        bit_clock = jesd_cfg.get("bit_clock")
-        if not _is_number(ref) or not _is_number(bit_clock):
+        link_clock = _link_clock(jesd_cfg)
+        if not _is_number(ref) or link_clock is None:
             continue
-        if jesd_cfg.get("jesd_class") == "jesd204b":
-            link_clock = bit_clock / 40
-        else:
-            link_clock = bit_clock / 66
 
         rules: Dict[float, List[str]] = {}
         constraint = fpga.ref_clock_constraint
@@ -452,9 +464,74 @@ def check_fpga_reference_rule(
     return violations
 
 
+def check_fpga_device_clock(system: "systemc", config: Dict) -> List[Violation]:
+    """Check the device clock of each FPGA link at the source it comes from.
+
+    The device clock runs at the sample rate over the samples the transport
+    layer takes per clock. The clock that is there has to have that rate:
+    the output of the clock chip (``external``), the link clock
+    (``link_clock``), which is lane rate / 40 or lane rate / 66, or the
+    transceiver reference (``ref_clock``).
+
+    Args:
+        system: Solved system.
+        config: Configuration as returned by ``system.solve``.
+
+    Returns:
+        List[Violation]: One entry per link whose device clock has another
+        rate, and per link that reports another rate for it.
+    """
+    outputs = config.get("clock", {}).get("output_clocks")
+    if not isinstance(outputs, dict):
+        return []
+
+    violations: List[Violation] = []
+    for name in _link_names(system):
+        fpga_cfg = config.get(f"fpga_{name}")
+        jesd_cfg = config.get(f"jesd_{name}")
+        if not isinstance(fpga_cfg, dict) or not isinstance(jesd_cfg, dict):
+            continue
+        sample_clock = jesd_cfg.get("sample_clock")
+        samples = fpga_cfg.get("transport_samples_per_clock")
+        if not _is_number(sample_clock) or not _is_number(samples):
+            continue
+        expected = sample_clock / samples
+
+        source = fpga_cfg.get("device_clock_source")
+        clock, actual = f"device clock of {name}", None
+        if source == "external":
+            clock = f"{system.fpga.name}_{name}_device_clk"
+            actual = outputs.get(clock, {}).get("rate")
+        elif source == "ref_clock":
+            clock = f"{system.fpga.name}_{name}_ref_clk"
+            actual = outputs.get(clock, {}).get("rate")
+        elif source == "link_clock":
+            actual = _link_clock(jesd_cfg)
+        why = f"device clock of {name} from {source}"
+        found = {why: (clock, actual)}
+        if "device_clock_rate" in fpga_cfg:
+            found[f"device_clock_rate reported for {name}"] = (
+                f"device clock of {name}",
+                fpga_cfg["device_clock_rate"],
+            )
+        for why, (clock, actual) in found.items():
+            if _is_number(actual) and abs(actual - expected) > TOLERANCE_HZ:
+                violations.append(
+                    Violation(
+                        clock,
+                        expected,
+                        actual,
+                        f"{why}: {sample_clock} Hz / {samples} samples per "
+                        "clock",
+                    )
+                )
+    return violations
+
+
 DEFAULT_CHECKS: List[SolutionCheck] = [
     check_user_clock_constraints,
     check_clock_chip_outputs,
     check_fpga_reference_rule,
+    check_fpga_device_clock,
 ]
 """Checks a new system runs after every solve, in this order."""

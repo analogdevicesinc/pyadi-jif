@@ -284,6 +284,10 @@ class PllNode:
         _freeze_fields(self)
 
 
+DEVICE_CLOCKS = ("external", "link_clock", "ref_clock")
+"""Sources of the device clock of a link, as the FPGA model names them."""
+
+
 @dataclass(frozen=True)
 class LinkSetup:
     """One JESD204 link: its framing, rate and transceiver settings."""
@@ -345,6 +349,14 @@ class LinkSetup:
     which has no such select. Given for every link of a variant or for
     none."""
 
+    device_clock: str = "external"
+    """Where the device clock of the link comes from: an entry of
+    ``fpga.device_clock_source``. ``"external"`` is an output of the clock
+    chip. The others are made in the FPGA, and no output of the clock chip
+    is requested for the link: ``"link_clock"`` is the link clock itself
+    and ``"ref_clock"`` the transceiver reference. This is wiring, so it is
+    set at both pin levels."""
+
     mode_hint: Mapping[str, Any] = field(default_factory=dict)
     """Extra columns of the part's mode table that pick one mode when the
     JESD parameters match more than one. Ex: ``{"DualLink": False}``."""
@@ -352,15 +364,20 @@ class LinkSetup:
     __hash__ = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
-        """Check the JESD class and freeze the mapping fields.
+        """Check the names and freeze the mapping fields.
 
         Raises:
-            ValueError: Unknown JESD class.
+            ValueError: Unknown JESD class or source of the device clock.
         """
         if self.jesd_class not in JESD_ENCODINGS:
             raise ValueError(
                 f"Link {self.name!r}: unknown JESD class {self.jesd_class!r}."
                 f" Choices: {', '.join(JESD_ENCODINGS)}"
+            )
+        if self.device_clock not in DEVICE_CLOCKS:
+            raise ValueError(
+                f"Link {self.name!r}: unknown device clock"
+                f" {self.device_clock!r}. Choices: {', '.join(DEVICE_CLOCKS)}"
             )
         _freeze_fields(self)
 
@@ -603,7 +620,11 @@ class RefOut:
     clock of the model.
 
     The model takes the clock of a role from the clock chip or a PLL node.
-    An output of another chip (a fixed source that is only named, a
+    An output of the FPGA can be ``<link>.fpga-link`` of a link whose
+    :attr:`LinkSetup.device_clock` is made there; its rate is compared with
+    the one the solution has for the link, and its divider and parent, which
+    adijif does not have, are given with the source ``derived`` or left out.
+    Any other output of another chip (a fixed source that is only named, a
     converter, the FPGA) can state the role it serves on the board; adijif
     cannot reproduce it. Such a preset is blocked, unless the reference
     lists the output in ``not_modelled``: then the clock chip of the model
@@ -638,7 +659,7 @@ class RefOut:
     (:attr:`BoardSpec.clock`). Otherwise the name of a PLL node, of a chip
     in :attr:`BoardSpec.upstream`, of a converter slot (a clock the
     converter makes, such as a divided sample clock), or ``"fpga"`` (a
-    SYSREF made in the fabric)."""
+    SYSREF or a device clock made in the fabric)."""
 
     enabled: bool = True
     """False for a channel the release programs and leaves switched off
