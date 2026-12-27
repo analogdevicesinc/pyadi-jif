@@ -131,6 +131,66 @@ def test_other_ways_to_ask_for_more_name_the_limit():
         build("adrv9371", r1=1, k=16).solve()
 
 
+def test_a_failed_solve_with_another_reason_does_not_name_the_limit():
+    # 125 MHz makes no 122.88 MHz, whatever SYSREF is
+    skip_solver("CPLEX")
+    system = adijif.system("ad9371_rx", "ad9528", "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.converter.sample_clock = 122.88e6
+    clocks = system.initialize()
+    clocks.constrain("AD9371_RX_sysref", max=70e3)
+    with pytest.raises(Exception, match="^No solution found$"):
+        system.do_solve()
+
+
+@pytest.mark.parametrize(
+    "asked, named",
+    [
+        ({"min": 80e3}, True),
+        ({"choices": [60e3, 3.84e6]}, True),
+        ({"equal_to": "adc_fpga_ref_clk"}, True),
+        ({"equal_to": 60.1e3}, False),
+        ({"max": 10.0}, False),
+    ],
+)
+def test_only_a_constraint_that_asks_for_more_names_the_limit(asked, named):
+    system = build("adrv9371")
+    clocks = system.initialize()
+    clocks.constrain("adc_sysref", **asked)
+    # No solution whatever the constraint on SYSREF is
+    clocks.constrain("adc_fpga_ref_clk", equal_to=100e6)
+    with pytest.raises(Exception, match="^No solution found") as error:
+        system.do_solve()
+    assert (f"{LIMIT} Hz" in str(error.value)) is named
+
+
+def test_a_constraint_on_the_sysref_of_the_fpga_names_the_limit():
+    # It is the same generator with the same K
+    system = build("adrv9371")
+    system.fpga.request_sysref = True
+    clocks = system.initialize()
+    clocks.constrain("fpga_sysref", equal_to=3.84e6)
+    with pytest.raises(Exception, match="No solution.*held to 78125 Hz"):
+        system.do_solve()
+
+
+def test_a_given_rate_above_the_limit_names_it():
+    skip_solver("CPLEX")
+    system = adijif.system("adrv9371_rx", "fixed_clock", "xilinx", None)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.converter.sample_clock = 245.76e6
+    system.clock.rates = {
+        "ADRV9371_RX_ref_clk": 122.88e6,
+        "ADRV9371_RX_sysref": 3.84e6,
+        "zcu102_ADRV9371_RX_ref_clk": 122.88e6,
+        "zcu102_ADRV9371_RX_device_clk": 122.88e6,
+    }
+    with pytest.raises(Exception, match="No solution.*held to 78125 Hz"):
+        system.solve()
+    system.clock.rates["ADRV9371_RX_sysref"] = 60e3
+    assert rates(system.solve()) == {60e3}
+
+
 def test_the_highest_whole_rate_comes_after_an_objective_of_a_user():
     system = build("adrv9371_rx")
     clocks = system.initialize()
@@ -250,3 +310,16 @@ def test_a_search_with_a_channel_divider_says_it_once():
     rate = best["clock_config"]["output_clocks"]["ADRV9371_RX_sysref"]["rate"]
     assert rate > LIMIT
     assert len(said) == 1 and "limit 78125 Hz" in said[0]
+
+
+def test_a_search_without_a_result_does_not_name_the_limit():
+    # 125 MHz makes none of the rates of the profiles
+    skip_solver("CPLEX")
+    fpga = adijif.xilinx()
+    fpga.setup_by_dev_kit_name("zc706")
+    with pytest.raises(Exception) as error:
+        adijif.utils.find_extreme_rate(
+            adijif.ad9371_rx(), clock=adijif.ad9528(), fpga=fpga, vcxo=125e6
+        )
+    text = "No feasible JESD configuration found for AD9371_RX"
+    assert str(error.value) == text

@@ -2,6 +2,8 @@
 
 from typing import Any, List, Tuple, Union
 
+import numpy as np
+
 from adijif.clocks.clock import clock as clockc
 from adijif.converters.converter import converter as convc
 from adijif.fpgas.fpga import fpga as fpgac
@@ -232,13 +234,14 @@ class SystemPLL:
             self.clock._add_equation([output <= limit])
 
     def _describe_sysref_limit(self) -> str:
-        """Say what limits SYSREF, for a failed solve.
+        """Say what limits SYSREF, for a failed solve that can be due to it.
 
         Returns:
-            str: A sentence to append, empty without a limit in the model.
+            str: A sentence to append, empty without a limit in the model or
+            when nothing in the settings asks for a faster SYSREF.
         """
         limit = self.clock._sysref_limit
-        if limit is None:
+        if limit is None or not self._can_ask_for_more_than(limit):
             return ""
         links = [
             name
@@ -246,8 +249,40 @@ class SystemPLL:
             if link._sysref_from_generator and link._sysref_max_hz is not None
         ]
         return (
-            f". The {self.clock.name} makes a SYSREF of {limit} Hz at most, "
+            f". The reason can be that SYSREF is held to {limit} Hz at most, "
             f"which is what {', '.join(links)} can take"
+        )
+
+    def _can_ask_for_more_than(self, limit: Union[int, float]) -> bool:
+        """Say whether a setting can ask the generator for a faster SYSREF.
+
+        Without one the limit takes no solution away: the generator and the
+        links go down to a lower rate that fits just as well.
+
+        Args:
+            limit (int, float): Highest SYSREF of the model in hertz.
+
+        Returns:
+            bool: True for a K divider that is not free, a rate above the
+            limit that is given or that a clock constraint asks for, and a
+            constraint to another clock.
+        """
+        if self.clock._sysref_divider_is_set:
+            return True
+        names = {
+            f"{name}_sysref"
+            for name, link in self._named_links()
+            if link._sysref_from_generator
+        }
+        if not self._sysref_plls_of_the_fpga():
+            names.add("fpga_sysref")
+        given = self.clock._given_rates()
+        if any(given.get(name, 0) > limit for name in names):
+            return True
+        return any(
+            not record.is_numeric or np.max(record.value) > limit
+            for record in self._clock_constraints
+            if record.name in names and record.kind != "max"
         )
 
     def _sysref_plls_of_the_fpga(self) -> List[pllc]:

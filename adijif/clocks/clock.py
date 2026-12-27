@@ -111,6 +111,11 @@ class clock(core, gekko_translation, metaclass=ABCMeta):
         """
         return False
 
+    @property
+    def _sysref_divider_is_set(self) -> bool:
+        """Whether a setting narrows the divider of the SYSREF generator."""
+        return False
+
     _sysref_limit: Union[int, float, None] = None
     """Highest SYSREF the links on the generator of the chip take, in hertz.
     A system sets it each time it builds the model."""

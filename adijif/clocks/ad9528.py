@@ -555,6 +555,11 @@ class ad9528(ad9528_bf):
         """Whether the SYSREF of a system comes from the generator."""
         return self._sysref_from == "generator"
 
+    @property
+    def _sysref_divider_is_set(self) -> bool:
+        """Whether K is not free. R1 alone does not matter: K makes up."""
+        return self._k != self.k_available
+
     def _check_sysref_use(self, links: List[str]) -> None:
         """Refuse a rate for channel dividers that make no SYSREF.
 
