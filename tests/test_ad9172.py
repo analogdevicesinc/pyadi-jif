@@ -416,6 +416,9 @@ def test_pins_that_do_not_make_the_reference_have_no_solution():
 def test_a_dac_clock_the_pll_cannot_make_says_why(settings, message):
     with pytest.raises(ValueError, match=message):
         part(**settings).get_required_clocks()
+    # The pages take the valid modes from here
+    with pytest.raises(ValueError, match=message):
+        part(**settings).validate_config()
 
 
 def test_the_pll_needs_cplex_and_the_direct_clock_does_not():
@@ -476,6 +479,28 @@ def test_a_direct_clock_has_no_dividers():
     clock["rate"] = 1.47456e9
     (found,) = check_converter_clock_tree(system, config)
     assert (found.expected, found.actual) == (2.94912e9, 1.47456e9)
+
+
+@pytest.mark.drawing
+def test_a_direct_clock_from_a_pll_beside_the_clock_chip():
+    # 375 MSPS * 32. An ADF4382 makes the 12 GHz, and the clock chip the rest
+    skip_solver("CPLEX")
+    system = adijif.system("ad9172", "hmc7044", "xilinx", 125e6)
+    system.fpga.setup_by_dev_kit_name("zcu102")
+    system.fpga.ref_clock_constraint = "Unconstrained"
+    system.converter.clocking_option = "direct"
+    system.converter.sample_clock = 375e6
+    system.add_pll_inline("adf4382", 125e6, system.converter)
+    config = system.solve()
+    pll = config["clock_ext_pll_adf4382"]["output_clocks"]
+    assert pll["AD9172_ref_clk_from_ext_pll"]["rate"] == 12 * GHZ
+    assert "AD9172_ref_clk" not in config["clock"]["output_clocks"]
+    system.verify_solution(config)
+    assert check_converter_clock_tree(system, config) == []
+    assert "AD9172" in system.draw(config)
+    pll["AD9172_ref_clk_from_ext_pll"]["rate"] = 6 * GHZ
+    (found,) = check_converter_clock_tree(system, config)
+    assert (found.expected, found.actual) == (12 * GHZ, 6 * GHZ)
 
 
 def _broken(solved, reference=None, **changes):

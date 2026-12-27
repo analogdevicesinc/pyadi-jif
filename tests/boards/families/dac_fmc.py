@@ -189,7 +189,9 @@ def check_the_ad9172_entries_solve_with_only_the_topology():
         }
         free = ("tx.fpga.", "clock.", "outputs.", "tx.xcvr_pll", "tx.out_clk")
         others = {path for path in differs if not path.startswith(free)}
-        assert others <= {"converters.dac.pll_config.n_div"}
+        # Both follow from the reference: 184.32 MHz takes 1 and 8, or 2 and 16
+        start = "converters.dac.pll_config."
+        assert others <= {f"{start}m_div", f"{start}n_div"}
 
 
 def check_the_ad9516_reports_its_dividers_as_given():

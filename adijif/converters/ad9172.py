@@ -77,7 +77,8 @@ _INTERPOLATIONS: Dict[str, Tuple[Tuple[int, int], ...]] = {
 }
 
 # The highest channel data rate of Table 13 is what 15.4 Gbps per lane leaves,
-# but for these. By mode and channel interpolation. 4 GSPS is in Table 8 too.
+# but for these. By mode and channel interpolation. Table 8 has 4100 MSPS for
+# 12 bits and no interpolation too.
 # UNCONFIRMED: 385 MSPS was read in one place, the text of Table 13. It is
 # the 1540 MHz the channel NCO runs at (Table 8) over 4
 _MAX_DATA_RATE = {("4", 4): 385e6, ("12", 1): 4.1e9}
@@ -357,7 +358,8 @@ class ad9172(ad9172_draw, clock_tree, dac):
         """Hold a known sample clock to the limits of the DAC clock.
 
         Raises:
-            ValueError: The DAC clock or the data rate is beyond a limit.
+            ValueError: The DAC clock or the data rate is beyond a limit, or
+                the on-chip PLL does not make the DAC clock.
         """
         rate, clock = self.sample_clock, self.converter_clock
         if not _is_known(rate):
@@ -393,6 +395,9 @@ class ad9172(ad9172_draw, clock_tree, dac):
                 f" mode with a channel interpolation of"
                 f" {self.channel_interpolation}, not {rate / 1e6:g} MSPS"
             )
+        if self.clocking_option == "integrated_pll":
+            # Its three ranges have gaps, and a pinned divider can leave none
+            self._dividers_of(clock)
 
     def device_clock_available(self) -> List[float]:
         """List the device clocks the part can run from as it is set.

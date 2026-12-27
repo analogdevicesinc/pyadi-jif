@@ -404,3 +404,34 @@ def test_systemconfigurator_solves_the_ad9172_evaluation_board() -> None:
     assert outputs["AD9172_ref_clk"]["rate"] * pll["n_div"] == pytest.approx(
         1474.56e6 * pll["m_div"] * pll["vco_div"]
     )
+
+
+def test_systemconfigurator_clocks_an_ad9172_directly() -> None:
+    """Direct clocking adds a PLL of the list beside the clock chip."""
+    skip_solver("CPLEX")
+    at = _new_app()
+    navigate_to_systemconfigurator(at)
+    _set_selectbox(at, "converter_part_select", "ad9172")
+    _set_selectbox(at, "clock_part_select", "hmc7044")
+    _set_selectbox(at, "fpga_dev_kit_select", "zcu102")
+    (clocking,) = (
+        item
+        for item in at.radio
+        if item.key == "system_converter_clocking_radio"
+    )
+    clocking.set_value("Direct").run()
+    _set_selectbox(at, "plls", "adf4382")
+    (rate,) = (
+        ni for ni in at.number_input if ni.key == "system_converter_clock_input"
+    )
+    rate.set_value(12000.0).run()
+    (modes,) = (
+        sb for sb in at.selectbox if sb.key == "system_jesd_mode_select"
+    )
+    (mode,) = (name for name in modes.options if "Mode: 4 " in name)
+    modes.set_value(mode).run()
+
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert not at.error, [e.value for e in at.error]
+    shown = [json.loads(item.value) for item in at.json]
+    assert {"clocking_option": "direct", "interpolation": 32} in shown
