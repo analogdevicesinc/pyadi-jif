@@ -33,7 +33,7 @@ This will start a local web server and automatically open the application in you
 
 ## Application Overview
 
-The JIF Tools Explorer provides six tools accessible from the sidebar:
+The JIF Tools Explorer provides these tools, accessible from the sidebar:
 
 1. **JESD204 Mode Selector** - Explore and filter JESD204 modes for ADI converters
 2. **Clock Configurator** - Configure clock distribution chips for your system
@@ -47,6 +47,8 @@ The JIF Tools Explorer provides six tools accessible from the sidebar:
    clock directly from a small set of JESD204 link parameters
 6. **Frequency Planner** - Place signals through a converter's DDC/DUC chains
    and check what each output captures
+7. **Board Presets** - See what a release ships for an evaluation board, next to
+   the solved configuration
 
 ---
 
@@ -1086,6 +1088,40 @@ PLLs or the clock tree; use the System Configurator for a full clock solve.
 
 ---
 
+(board-presets-page)=
+## Board Presets
+
+The Board Presets page shows [named evaluation boards](boards/index.md) in the
+configuration that a Kuiper Linux release ships. Select a board, a carrier, and
+a variant. The page is read-only: it shows the status of the preset and changes
+no setting.
+
+### Features
+
+- **Status**: whether the preset is ready, partial, or blocked, and which boot
+  directory of the release it stands for
+- **Blockers**: what is missing, for a preset that can't be built yet
+- **Reference and solution**: each value of the release next to the solved one,
+  with a verdict and the file and line it was read from
+- **Conflicts**: where the device tree, the HDL project, and the drivers
+  disagree, and which one is used
+- **Diagram**: the solved system. The drawing code doesn't support every board.
+  Without a diagram the page says so and still shows the table
+
+```{figure} _static/imgs/boardpresets.png
+:alt: Board Presets page with the status of AD-FMCDAQ2-EBZ on ZCU102 and the table of reference and solved values
+:width: 100%
+
+The values that the release ships for AD-FMCDAQ2-EBZ on ZCU102, next to the
+values of the solved system.
+```
+
+The page solves with the transceiver, clock chip, and clock rate settings of the
+release. To let the solver choose, or to override a setting, use
+[`adijif.boards`](boards/index.md) in Python.
+
+---
+
 ## Tips and Best Practices
 
 ### Performance Optimization
@@ -1210,5 +1246,6 @@ For issues or questions:
 - [Installation Guide](install.md)
 - [Converter Documentation](converters.md)
 - [Clocking Documentation](clocking/index.md)
+- [Board Presets](boards/index.md)
 - [FPGA Integration](fpgas/index)
 - [Drawing Utilities](draw.md)
