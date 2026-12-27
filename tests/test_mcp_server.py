@@ -36,9 +36,12 @@ async def test_list_tools(mcp_client: Client):
     assert tool_names == snapshot(
         [
             "export_xgt_wizard",
+            "get_board",
             "get_component_info",
+            "list_boards",
             "list_components",
             "query_jesd_modes",
+            "solve_board",
             "solve_system",
         ]
     )
@@ -417,3 +420,66 @@ async def test_export_xgt_wizard_invalid_json(mcp_client: Client):
     )
     assert "error" in result.data
     assert "Invalid JSON string" in result.data["error"]
+
+
+@pytest.mark.asyncio
+async def test_list_boards(mcp_client: Client):
+    """
+    Tests the 'list_boards' tool with and without a valid filter.
+    """
+    result = await mcp_client.call_tool("list_boards", {"converter": "ad9680"})
+    assert "daq2" in [board["name"] for board in result.data["boards"]]
+
+    result = await mcp_client.call_tool("list_boards", {"status": "nope"})
+    assert "Choices: ready, partial, blocked" in result.data["error"]
+
+
+@pytest.mark.asyncio
+async def test_get_board(mcp_client: Client):
+    """
+    Tests the 'get_board' tool with a Kuiper boot directory as the name.
+    """
+    result = await mcp_client.call_tool(
+        "get_board", {"board": "zynqmp-zcu102-rev10-fmcdaq2"}
+    )
+    assert "error" not in result.data
+    assert result.data["preset"]["name"] == "daq2/zcu102/default"
+    assert result.data["reference"]["clock"]["m1_out"]["source"] == "dt"
+
+
+@pytest.mark.asyncio
+async def test_solve_board(mcp_client: Client):
+    """
+    Tests the 'solve_board' tool against the reference of daq2.
+    """
+    common.skip_solver("CPLEX")
+    result = await mcp_client.call_tool(
+        "solve_board", {"board": "daq2", "carrier": "zcu102"}
+    )
+    assert "error" not in result.data, result.data.get("error")
+    assert result.data["status"] == "solved"
+    assert result.data["report"]["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_solve_board_passes_every_argument_on(mcp_client: Client):
+    """
+    Tests that the 'solve_board' tool applies pin, overrides and export.
+    """
+    common.skip_solver("CPLEX")
+    arguments = {"board": "daq2", "carrier": "zcu102", "variant": "default"}
+    solved = await mcp_client.call_tool(
+        "solve_board",
+        {
+            **arguments,
+            "pin": "topology",
+            "overrides_json": '{"rx.sample_rate": 5e8, "tx.sample_rate": 5e8}',
+        },
+    )
+    assert solved.data["pin"] == "topology"
+    assert solved.data["solution"]["jesd_AD9680"]["bit_clock"] == 5e9
+
+    refused = await mcp_client.call_tool(
+        "solve_board", {**arguments, "export_format": "adi.jif-dt"}
+    )
+    assert "cannot be exported" in refused.data["error"]
