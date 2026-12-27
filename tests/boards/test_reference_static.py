@@ -32,7 +32,7 @@ from adijif.boards.roles import ROLE_KINDS
 from adijif.boards.types import SOURCES
 from adijif.registry import COMPONENT_REGISTRY
 
-from . import manifest, synthetic
+from . import linux_xcvr, manifest, synthetic
 
 WITH_REFERENCE = [
     item.boot_dir for item in boards.kuiper_entries() if item.reference
@@ -309,6 +309,8 @@ def test_design_states_what_the_reference_states(preset):
             assert link.xcvr_pll == ref.xcvr_pll.value
         if ref.out_clk is not None:
             assert link.out_clk == ref.out_clk.value
+        for name, value in (link.xcvr_pll_dividers or {}).items():
+            assert value == ref.fpga[name].value, f"{ref.name}.fpga.{name}"
     # The rate into the clock chip, where the release states one. A board
     # that takes fixed rates from outside states none.
     clock = preset.board.clock
@@ -321,6 +323,66 @@ def test_design_states_what_the_reference_states(preset):
     for key, value in preset.design.clock_attrs.items():
         if key in reference.clock:
             assert reference.clock[key].value == value, key
+
+
+DIVIDERS = ("m", "n", "n1", "n2")
+CARRIER_XCVR = {
+    "zcu102": "GTHE4",
+    "adrv2crr_fmc": "GTHE4",
+    "zc706": "GTXE2",
+}
+# adi,vco1-max-khz of a device tree, zynq-zc706-adv7511-fmcdaq3.dts:129,152
+VCO1_MAX_KHZ = {"zynq-zc706-adv7511-fmcdaq3-revC": 12_333_340}
+
+
+def test_transceiver_dividers_are_those_the_driver_finds(preset):
+    # A solve cannot tell sets with one VCO apart, and a pinned one repeats
+    # what it is given. This is what holds the numbers.
+    reference = preset.reference
+    rates = {
+        role: Fraction(output.rate_hz.value)
+        for output in reference.outputs
+        for role in output.roles
+    }
+    for ref in reference.links:
+        stated = {
+            name: value.value
+            for name, value in ref.fpga.items()
+            if name in (*DIVIDERS, "d")
+        }
+        if not set(stated) & set(DIVIDERS):
+            continue
+        kind = CARRIER_XCVR[preset.carrier]
+        ref_khz = round(rates[f"{ref.name}.fpga-ref"] / 1000)
+        lane = Fraction(ref.lane_rate_hz.value) / 1000
+        # Cut to whole kilohertz or rounded, the driver finds the same
+        for lane_khz in {int(lane), round(lane)}:
+            if ref.xcvr_pll.value == "XCVR_CPLL":
+                found = linux_xcvr.cpll(kind, ref_khz, lane_khz)
+            else:
+                found = linux_xcvr.qpll(
+                    kind,
+                    ref_khz,
+                    lane_khz,
+                    VCO1_MAX_KHZ.get(preset.entry.boot_dir),
+                )
+            assert stated == found, ref.name
+
+
+def test_asserted_transceiver_dividers_are_pinned(preset):
+    # Without the pin the solver may return another set of the same VCO,
+    # and a match is luck
+    if preset.status == "blocked":
+        pytest.skip("blocked, and not solved")
+    by_name = {link.name: link for link in preset.design.links}
+    for ref in preset.reference.links:
+        asserted = {
+            name
+            for name in DIVIDERS
+            if name in ref.fpga and ref.fpga[name].asserted
+        }
+        pinned = set(by_name[ref.name].xcvr_pll_dividers or ())
+        assert asserted <= pinned, ref.name
 
 
 def test_each_link_resolves_to_exactly_one_mode(preset):

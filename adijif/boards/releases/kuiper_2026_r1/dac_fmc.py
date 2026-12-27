@@ -27,8 +27,6 @@ Every entry is ``blocked`` by a part adijif has no model of, which the
 registry reports by itself: the AD9516, the AD9154 or the AD9172. The
 references are the target of those models. Until then only their FPGA and
 clock rates can be solved, with other parts in place of the missing ones.
-Every entry also has a blocker about the reference divider of the QPLL,
-which adijif has no rule for.
 
 Derived from source, not observed on hardware.
 """
@@ -489,33 +487,6 @@ _AD9172_ZC706 = _ad9172_reference(
 )
 
 
-# xilinx_transceiver.c:535-564 takes the smallest M; the solver has no
-# objective for it. The AD9144 design solved with an LTC6953 in place of the
-# AD9516 gave 160 / 4, and with an LTC6952 120 / 3. The AD9154 design, as an
-# AD9144 with an LTC6952, gave 120 / 3. The AD9172 designs, with an AD9144 in
-# place of the DAC, gave the 40 / 1 and 20 / 1 of the driver, and also solved
-# with M held at 2 or 4. Check M again when the AD9172 has a model.
-def _xcvr_m(other: str, driver: str) -> str:
-    """Blocker about the reference divider M of the QPLL.
-
-    Args:
-        other: Another product that gives the same VCO rate.
-        driver: The product the Linux driver programs.
-
-    Returns:
-        str: The sentence.
-    """
-    return (
-        "adijif has no rule for the reference divider M of the QPLL:"
-        f" {other} is as good a solution to the transceiver model as the"
-        f" {driver} the Linux driver programs, and a design has no setting"
-        " for it"
-    )
-
-
-_AD9516_XCVR_M = _xcvr_m("250 MHz * 160 / 4", "250 MHz * 40 / 1")
-
-
 def _entry(
     arch: str,
     name: str,
@@ -524,7 +495,6 @@ def _entry(
     board: str,
     variant: str = "default",
     reference: Reference | None = None,
-    blockers: tuple[str, ...] = (),
 ) -> KuiperEntry:
     """Entry of this family; the Kuiper and adijif carrier names agree.
 
@@ -536,8 +506,6 @@ def _entry(
         board: Board name.
         variant: Variant name.
         reference: Expected values, when entered.
-        blockers: What stops adijif from reproducing the entry, other than
-            the parts it lacks.
 
     Returns:
         KuiperEntry: The entry.
@@ -552,7 +520,6 @@ def _entry(
         carrier,
         variant,
         reference,
-        blockers,
     )
 
 
@@ -564,7 +531,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9144-fmc-ebz",
         "ad9144_fmc_ebz",
         reference=_AD9144_ZCU102,
-        blockers=(_AD9516_XCVR_M,),
     ),
     _entry(
         "zynqmp",
@@ -573,7 +539,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-ad9154-fmc-ebz",
         "ad9154_fmc_ebz",
         reference=_AD9154_ZCU102,
-        blockers=(_AD9516_XCVR_M,),
     ),
     _entry(
         "zynqmp",
@@ -583,7 +548,6 @@ ENTRIES = (
         "ad9172_fmc_ebz",
         "mode4",
         _AD9172_ZCU102,
-        (_xcvr_m("368.64 MHz * 80 / 2", "368.64 MHz * 40 / 1"),),
     ),
     _entry(
         "zynq",
@@ -592,6 +556,5 @@ ENTRIES = (
         "zynq-zc706-adv7511-ad9172-fmc-ebz",
         "ad9172_fmc_ebz",
         reference=_AD9172_ZC706,
-        blockers=(_xcvr_m("368.64 MHz * 40 / 2", "368.64 MHz * 20 / 1"),),
     ),
 )

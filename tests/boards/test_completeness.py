@@ -150,6 +150,8 @@ HOLLOW = {
         for n in ("rx", "tx")
         for k in "M L F S K Np N jesd_class subclass".split()
     ),
+    *(f"rx.fpga.{k}" for k in ("m", "n1", "n2")),
+    *(f"tx.fpga.{k}" for k in ("m", "n")),
 }
 
 CASES = {
@@ -248,6 +250,11 @@ CASES = {
     "a transceiver choice the design pins and the reference lacks": (
         lambda: daq2(links=links(REF, xcvr_pll=None), conflicts=()),
         {"rx.xcvr_pll", "tx.xcvr_pll"},
+    ),
+    "transceiver dividers the design pins and the reference lacks": (
+        lambda: daq2(links=links(REF, fpga={})),
+        {f"rx.fpga.{k}" for k in ("m", "n1", "n2")}
+        | {f"tx.fpga.{k}" for k in ("m", "n")},
     ),
     "a device clock that is only derived": (
         lambda: daq2(

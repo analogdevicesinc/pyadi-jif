@@ -18,12 +18,13 @@ _MISSING = {
     "zynq-zc706-adv7511-ad9172-fmc-ebz": ("'ad9172'",),
 }
 
-# Reference, N and M of the QPLL as the driver programs it
+# N and M of the QPLL as the driver programs it, on a reference of 250 MHz
+# (10 GHz) and 368.64 MHz (14.7456 GHz and 7.3728 GHz)
 _DRIVER_QPLL = {
-    "zynqmp-zcu102-rev10-ad9144-fmc-ebz": "250 MHz * 40 / 1",
-    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": "250 MHz * 40 / 1",
-    "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": "368.64 MHz * 40 / 1",
-    "zynq-zc706-adv7511-ad9172-fmc-ebz": "368.64 MHz * 20 / 1",
+    "zynqmp-zcu102-rev10-ad9144-fmc-ebz": {"n": 40, "m": 1},
+    "zynqmp-zcu102-rev10-ad9154-fmc-ebz": {"n": 40, "m": 1},
+    "zynqmp-zcu102-rev10-ad9172-fmc-ebz-mode4": {"n": 40, "m": 1},
+    "zynq-zc706-adv7511-ad9172-fmc-ebz": {"n": 20, "m": 1},
 }
 
 
@@ -53,9 +54,9 @@ def check_dac_fmc_ebz_boards_wait_for_their_parts():
         assert preset.design is not None and preset.reference is not None
         for part in parts:
             assert any(part in text for text in preset.blockers)
-        # adijif has no rule for M; the driver takes the smallest one
-        (text,) = (t for t in preset.blockers if "reference divider M" in t)
-        assert "no rule" in text and _DRIVER_QPLL[boot_dir] in text
+        assert len(preset.blockers) == len(parts)
+        (link,) = preset.design.links
+        assert link.xcvr_pll_dividers == _DRIVER_QPLL[boot_dir]
         with pytest.raises(NotImplementedError):
             boards.build(preset.board.name, preset.carrier, preset.variant)
 

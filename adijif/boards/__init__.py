@@ -260,9 +260,9 @@ def build(
         carrier: Carrier name.
         variant: Variant name.
         release: Release whose reference pins the system.
-        pin: ``"reference"`` fixes the transceiver PLLs, the clock chip
-            settings and the clock rates to those of the release.
-            ``"topology"`` wires the board and lets the solver choose.
+        pin: ``"reference"`` fixes the transceiver PLLs with their
+            dividers, the clock chip settings and the clock rates to those
+            of the release. ``"topology"`` wires the board and lets the solver choose.
             The wiring is the same at both levels, including the
             deviations of the design (``Variant.deviations``): daq2, for
             one, sets ``fpga.ref_clock_constraint`` to
@@ -270,8 +270,8 @@ def build(
         overrides: Values that replace settings of the preset. Keys:
             ``vcxo``, ``<link>.sample_rate``, ``<link>.jesd``,
             ``<link>.datapath.<attr>``, ``<link>.xcvr_pll``,
-            ``<link>.out_clk``, ``clock.<attr>``, ``pll.<name>.<attr>``
-            and ``fpga.<attr>``.
+            ``<link>.xcvr_pll_dividers``, ``<link>.out_clk``,
+            ``clock.<attr>``, ``pll.<name>.<attr>`` and ``fpga.<attr>``.
         solver: Solver name.
 
     Returns:

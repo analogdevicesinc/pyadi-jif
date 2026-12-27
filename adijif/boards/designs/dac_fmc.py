@@ -38,6 +38,11 @@ _AD9516_SYSREF = SysrefPolicy(
 )
 
 
+# The Linux driver finds N 40 with M 1 first for a 250 MHz reference and
+# 10 Gbps (drivers/iio/jesd204/xilinx_transceiver.c:535-564)
+_AD9516_DIVIDERS = {"m": 1, "n": 40}
+
+
 def _ad9516_variant(link: LinkSetup) -> Variant:
     """The ``default`` variant of a zcu102 board with an AD9516-1.
 
@@ -86,6 +91,7 @@ register(
                         sample_rate_hz=1e9,
                         datapath={"interpolation": 2},
                         xcvr_pll="XCVR_QPLL",
+                        xcvr_pll_dividers=_AD9516_DIVIDERS,
                         out_clk="XCVR_REFCLK",
                         mode_hint={"DualLink": False},
                     )
@@ -124,6 +130,7 @@ register(
                         sample_rate_hz=1e9,
                         datapath={"interpolation": 2},
                         xcvr_pll="XCVR_QPLL",
+                        xcvr_pll_dividers=_AD9516_DIVIDERS,
                         out_clk="XCVR_REFCLK",
                     )
                 ),
@@ -143,7 +150,7 @@ _AD9172_LINK_CLOCK = Deviation(
 )
 
 
-def _ad9172_mode4(name: str, **pins: object) -> Variant:
+def _ad9172_mode4(name: str, n: int, **pins: object) -> Variant:
     """Link mode 4: four converters over four 7.3728 Gbps lanes.
 
     The HMC7044 driver takes twice the 122.88 MHz of the VCXO times 12 for
@@ -152,6 +159,9 @@ def _ad9172_mode4(name: str, **pins: object) -> Variant:
 
     Args:
         name: Variant name.
+        n: Feedback divider of the QPLL that the Linux driver finds first
+            for the 368.64 MHz reference, with M 1
+            (drivers/iio/jesd204/xilinx_transceiver.c:535-564).
         pins: FPGA attributes the carrier's HDL fixes.
 
     Returns:
@@ -179,6 +189,7 @@ def _ad9172_mode4(name: str, **pins: object) -> Variant:
                 # 8 in the main datapaths times 4 in the channels
                 datapath={"interpolation": 32},
                 xcvr_pll="XCVR_QPLL",
+                xcvr_pll_dividers={"m": 1, "n": n},
                 out_clk="XCVR_REFCLK_DIV2",
             ),
         ),
@@ -209,8 +220,10 @@ register(
         clock=ClockNode("hmc7044", "hmc7044", vcxo_hz=122.88e6),
         carriers={
             # zcu102 (GTHE4): QPLL0CLKOUT_RATE "HALF" (qpll_clkout_rate 2)
-            "zcu102": (_ad9172_mode4("mode4", qpll_clkout_rate=2),),
-            "zc706": (_ad9172_mode4("default"),),
+            # and its VCO, 14.7456 GHz, is twice the lane rate. 7.3728 GHz
+            # is in the lower band of the GTXE2 of the zc706
+            "zcu102": (_ad9172_mode4("mode4", 40, qpll_clkout_rate=2),),
+            "zc706": (_ad9172_mode4("default", 20),),
         },
     )
 )

@@ -363,6 +363,16 @@ class LinkSetup:
     which has no such select. Given for every link of a variant or for
     none."""
 
+    xcvr_pll_dividers: Mapping[str, int] | None = None
+    """Reference and feedback dividers of the transceiver PLL the release
+    uses, by their name in a solution: ``m``, ``n1`` and ``n2`` of a CPLL,
+    ``m`` and ``n`` of any other. A pin, ``fpga.xcvr_pll_dividers``.
+
+    Several sets make the same VCO, and the solver returns any of them.
+    The release has the one its Linux driver finds first, or that its HDL
+    project sets where no driver does. State it with the reference, which
+    says where it comes from. Ex: ``{"m": 1, "n1": 5, "n2": 2}``."""
+
     device_clock: str = "external"
     """Where the device clock of the link comes from: an entry of
     ``fpga.device_clock_source``. ``"external"`` is an output of the clock
@@ -789,10 +799,11 @@ class RefLink:
     """Expected values of the transceiver of the link, by their name in
     the FPGA section of the link in the solved configuration.
     Ex: ``{"vco": Val(10e9, "hdl", cite=...), "progdiv": Val(40,
-    "derived")}``. Several divider sets give the same clocks. Assert
-    what the design pins (:attr:`Variant.fpga_attrs`) or the driver works
-    out, and say in a blocker where the model may choose another set. Give
-    the rest the source ``derived``."""
+    "derived")}``. Several sets of ``m`` with ``n``, or with ``n1`` and
+    ``n2``, make the same VCO. Assert the set the driver works out, and pin
+    it in the design (:attr:`LinkSetup.xcvr_pll_dividers`), or a solve may
+    return another. The rates and what follows from them can have the source
+    ``derived``."""
 
     fpga_jesd: Mapping[str, Val] = field(default_factory=dict)
     """The link as the FPGA has it, where it differs from ``jesd``: chips
@@ -1061,7 +1072,12 @@ class ReportRow:
     verdict: str
     """How the value compares:
 
-    - ``match``: equal to the value of the model;
+    - ``match``: equal to the value of the model. The design may have
+      given the value to the model (``system.board.pins``: the PLL and
+      dividers of a transceiver, the settings of a clock chip, a clock
+      rate). The solver has then not found it. That there is a solution
+      says that the value fits the rates and limits of the parts, and not
+      that no other does;
     - ``rule``: equal to what a rule gives where the model has no value
       (E of a 204C link, the rate and divider of an output the model has no
       clock for);

@@ -114,7 +114,7 @@ Board presets need the CPLEX solver. Other solvers are refused.
 
 `build` and `solve` take a `pin` argument:
 
-- `pin="reference"` (default): The transceiver PLL and output clock of each link, the settings of the clock chip, PLLs and FPGA, and the clock rates are fixed to what the release ships. The result is the configuration of the release. If the pins can't be met together, `solve` raises `PinnedSolveFailed` and lists them.
+- `pin="reference"` (default): The transceiver PLL, its dividers, and the output clock of each link, the settings of the clock chip, PLLs and FPGA, and the clock rates are fixed to what the release ships. The result is the configuration of the release. If the pins can't be met together, `solve` raises `PinnedSolveFailed` and lists them.
 - `pin="topology"`: The board is wired, and the solver chooses the clock tree and the transceiver settings. Parts, carrier, framing, sample rates, and clock outputs that several inputs share stay as they are on the board.
 
 ```{exec_code}
@@ -159,6 +159,7 @@ These are the keys. `<link>` is the name of a link of the preset, such as `rx`:
 | `<link>.jesd` | Dictionary of JESD204 parameters, such as `{"N": 12}` |
 | `<link>.datapath.<attr>` | Decimation, interpolation, and other datapath settings |
 | `<link>.xcvr_pll` | Transceiver PLL, such as `"XCVR_CPLL"` |
+| `<link>.xcvr_pll_dividers` | [Dividers of the transceiver PLL](#xcvr-pll-dividers), such as `{"m": 1, "n": 40}`. `None` leaves them to the solver |
 | `<link>.out_clk` | Output clock select of the transceiver. Give it for every link or for none |
 | `clock.<attr>` | Attribute of the clock chip |
 | `pll.<name>.<attr>` | Attribute of a PLL of the board |

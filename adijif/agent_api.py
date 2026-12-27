@@ -777,8 +777,9 @@ def solve_board(
         overrides_json: JSON object string of values that replace settings
             of the preset. Keys: ``vcxo``, ``<link>.sample_rate``,
             ``<link>.jesd``, ``<link>.datapath.<attr>``,
-            ``<link>.xcvr_pll``, ``<link>.out_clk``, ``clock.<attr>``,
-            ``pll.<name>.<attr>`` and ``fpga.<attr>``.
+            ``<link>.xcvr_pll``, ``<link>.xcvr_pll_dividers``,
+            ``<link>.out_clk``, ``clock.<attr>``, ``pll.<name>.<attr>``
+            and ``fpga.<attr>``.
         export_format: ``adi.jif-dt`` adds the versioned contract. Only a
             preset with one non-nested converter and no PLL between the
             clock chip and the converter can be exported.

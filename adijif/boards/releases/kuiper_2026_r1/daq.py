@@ -1090,17 +1090,6 @@ _AD9680_MIN = (
     " applies the 300 MSPS minimum of the converter clock to the decimated"
     " rate ('sample clock too slow for device')"
 )
-# xilinx_transceiver.c:397-417,535-564 against the solver, which has no
-# objective for these dividers. All sets give the same PLL and lane rate. It
-# is the only difference in a solve of either carrier: the SYSREF generator
-# comes out at LMFC / 37 with K 16, as the driver sets it.
-_DAQ3_XCVR_DIVIDERS = (
-    "the transceiver model leaves the reference divider M and the feedback"
-    " dividers of a PLL free (N1 and N2 of a CPLL, N of a QPLL), so it need"
-    " not return the set the Linux driver programs, and a design has no"
-    " setting for them"
-)
-_DAQ3_BLOCKERS = (_DAQ3_XCVR_DIVIDERS,)
 
 
 def _entry(
@@ -1176,7 +1165,6 @@ ENTRIES = (
         "zynqmp-zcu102-rev10-fmcdaq3",
         "daq3",
         reference=_DAQ3_ZCU102,
-        blockers=_DAQ3_BLOCKERS,
     ),
     _entry(
         "zynq",
@@ -1185,6 +1173,5 @@ ENTRIES = (
         "zynq-zc706-adv7511-fmcdaq3-revC",
         "daq3",
         reference=_DAQ3_ZC706,
-        blockers=_DAQ3_BLOCKERS,
     ),
 )

@@ -31,7 +31,7 @@ All values were read from source files. None was measured on a board.
 
 When sources disagree, the reference uses the one that decides what the chip is programmed with:
 
-1. The driver, for a value that it computes itself or changes when the links start. Dividers the driver solves for and most SYSREF rates are of this kind.
+1. The driver, for a value that it computes itself or changes when the links start. Dividers the driver solves for, those of the transceiver PLLs among them, and most SYSREF rates are of this kind.
 2. The device tree, for what the driver takes from it unchanged.
 3. The HDL project, for what is fixed when the FPGA image is built and that no driver changes, such as the JESD204 class.
 
@@ -68,6 +68,20 @@ The report has one row per value. A clock output has one set of rows for each cl
 | `not_modelled` | The models have no such value. The reference gives the reason |
 
 Framing, sample rates, and lane rates have to match at both pin levels, unless you override them.
+
+(board-given-values)=
+### Values that are given
+
+Under `pin="reference"` the design gives the solver some values: the PLL of each transceiver and its dividers, the settings of the clock chip, such as `r1` and `n2`, and the clock rates. `system.board.pins` lists them. A row for such a value says `match` as well, and the solver hasn't found it. The row means that the parts can run with the value: the equations of the PLL give the rates of the release with it, within the limits of the VCO. It doesn't mean that no other value would do. Several sets of dividers often give the same rates, and which one the board has is known from the source of the expected value only.
+
+```{exec_code}
+:caption_output: "What a pinned solve is given"
+from adijif import boards
+
+system = boards.build("daq2", "zcu102")
+for pin in system.board.pins:
+    print(pin)
+```
 
 Two kinds of rows compare the clock tree of the model with the one of the board, and not a number:
 

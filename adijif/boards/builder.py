@@ -9,9 +9,9 @@ here, not something to reach around.
 Two pin levels:
 
 ``reference``
-    the transceiver PLL and output clock of every link, the clock chip, PLL
-    and FPGA attributes of the variant, and the asserted clock rates of the
-    release reference are fixed.
+    the transceiver PLL, its dividers and the output clock of every link,
+    the clock chip, PLL and FPGA attributes of the variant, and the
+    asserted clock rates of the release reference are fixed.
 ``topology``
     the board is wired (parts, carrier, links, framing, rates, shared
     outputs, deviations) and the solver chooses the rest.
@@ -53,6 +53,7 @@ OVERRIDE_KEYS = (
     "<link>.jesd",
     "<link>.datapath.<attr>",
     "<link>.xcvr_pll",
+    "<link>.xcvr_pll_dividers",
     "<link>.out_clk",
     "clock.<attr>",
     "pll.<name>.<attr>",
@@ -87,7 +88,11 @@ SOLVERS = ("CPLEX",)
 NOT_SETTINGS = ("model", "solver", "name", "config")
 """Public attributes of a model that hold its machinery, not a setting."""
 
-PER_LINK = {"sys_clk_select": "xcvr_pll", "out_clk_select": "out_clk"}
+PER_LINK = {
+    "sys_clk_select": "xcvr_pll",
+    "xcvr_pll_dividers": "xcvr_pll_dividers",
+    "out_clk_select": "out_clk",
+}
 """FPGA attributes that an override sets per link, with the key to use."""
 
 NOT_DATAPATH = ("sample_clock", "jesd_class", *JESD_KEYS)
@@ -321,6 +326,7 @@ class _Plan:
     vcxo: Any
     links: list[LinkSetup]
     xcvr_pll: dict[str, str]
+    dividers: dict[str, Mapping[str, int] | None]
     out_clk: dict[str, str]
     clock: dict[str, Any]
     plls: dict[str, dict[str, Any]]
@@ -451,6 +457,19 @@ def _link_override(
         (plan.xcvr_pll if rest == "xcvr_pll" else plan.out_clk)[link.name] = (
             value
         )
+    elif rest == "xcvr_pll_dividers":
+        if value is not None and not isinstance(value, Mapping):
+            raise ValueError(
+                f"Override {key} takes a dict of dividers by name, not"
+                f" {value!r}"
+            )
+        pinned = dict(link.xcvr_pll_dividers or {})
+        if strict and pinned:
+            # A part of the set restates that part
+            if value is None or not value.items() <= pinned.items():
+                _contradicts(preset, key, value, pinned)
+            value = pinned
+        plan.dividers[link.name] = value
     else:
         raise ValueError(
             f"Unknown override key {key!r}. Forms: {', '.join(OVERRIDE_KEYS)}"
@@ -487,7 +506,7 @@ def _make_plan(
     wiring = {item.key: item.value for item in design.deviations}
     clock_vcxo = spec.clock.vcxo_hz if spec.clock else None
     vcxo = design.vcxo_hz if design.vcxo_hz is not None else clock_vcxo
-    plan = _Plan(vcxo, list(design.links), {}, {}, {}, {}, {})
+    plan = _Plan(vcxo, list(design.links), {}, {}, {}, {}, {}, {})
     names = [link.name for link in plan.links]
     pll_names = [node.name for node in preset.plls]
     for key, value in (overrides or {}).items():
@@ -901,14 +920,16 @@ def _pin_transceivers(
     system: Any,
     bindings: Mapping[str, roles.LinkBinding],
     xcvr_pll: Mapping[str, str],
+    dividers: Mapping[str, Mapping[str, int] | None],
     out_clk: Mapping[str, str],
 ) -> None:
-    """Fix the transceiver PLL and the output clock per link.
+    """Fix the transceiver PLL, its dividers and the output clock per link.
 
     Args:
         system: System under construction.
         bindings: Link bindings by link name.
         xcvr_pll: Transceiver PLL by link name.
+        dividers: Dividers of that PLL by link name.
         out_clk: ``out_clk_select`` by link name.
 
     Raises:
@@ -921,6 +942,14 @@ def _pin_transceivers(
             for name, value in xcvr_pll.items()
         }
         _select_per_link(system, bindings, "sys_clk_select", "xcvr_pll", plls)
+    if dividers:
+        _select_per_link(
+            system,
+            bindings,
+            "xcvr_pll_dividers",
+            "xcvr_pll_dividers",
+            dividers,
+        )
     if out_clk:
         missing = [name for name in bindings if name not in out_clk]
         if missing:
@@ -1216,6 +1245,7 @@ def build_preset(
         _apply_attr_key(system, plls, deviation.key, deviation.value)
 
     xcvr_pll = dict(plan.xcvr_pll)
+    dividers = dict(plan.dividers)
     out_clk = dict(plan.out_clk)
     pins = []
     if pin == "reference":
@@ -1223,10 +1253,14 @@ def build_preset(
             if link.xcvr_pll is not None:
                 xcvr_pll.setdefault(link.name, link.xcvr_pll)
                 pins.append(f"{link.name}.xcvr_pll = {xcvr_pll[link.name]}")
+            if link.xcvr_pll_dividers is not None:
+                given = dict(link.xcvr_pll_dividers)
+                dividers.setdefault(link.name, given)
+                pins.append(f"{link.name}.xcvr_pll_dividers = {given}")
             if link.out_clk is not None:
                 out_clk.setdefault(link.name, link.out_clk)
                 pins.append(f"{link.name}.out_clk = {out_clk[link.name]}")
-    _pin_transceivers(system, bindings, xcvr_pll, out_clk)
+    _pin_transceivers(system, bindings, xcvr_pll, dividers, out_clk)
     if pin == "reference":
         for attr, value in design.fpga_attrs.items():
             _set(system.fpga, attr, value, "fpga")

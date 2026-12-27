@@ -190,8 +190,8 @@ def create_mcp_server() -> FastMCP:
                 that replace settings of the preset. Keys: ``vcxo``,
                 ``<link>.sample_rate``, ``<link>.jesd``,
                 ``<link>.datapath.<attr>``, ``<link>.xcvr_pll``,
-                ``<link>.out_clk``, ``clock.<attr>``,
-                ``pll.<name>.<attr>`` and ``fpga.<attr>``. ``get_board``
+                ``<link>.xcvr_pll_dividers``, ``<link>.out_clk``,
+                ``clock.<attr>``, ``pll.<name>.<attr>`` and ``fpga.<attr>``. ``get_board``
                 gives the link and PLL names.
             export_format: Set to ``adi.jif-dt`` to include a versioned
                 ``contract``. Only a preset with one non-nested converter

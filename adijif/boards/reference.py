@@ -42,9 +42,20 @@ those without a solver, together with what every reference has to state
 and one does not. A preset with a gap is ``partial``, and the reference
 declares the gap in ``not_modelled``.
 
-Several sets of transceiver dividers (N, M, D, the clock output rate) give
-the same clocks. A reference that lists them (``RefLink.fpga``) asserts
-only those the design pins and gives the others the source ``derived``.
+A row says ``match`` whether the solver chose the value or the design gave
+it (``system.board.pins``, under ``pin="reference"``). That holds for the
+dividers of a clock chip (R1, N2), the PLL and the output clock select of a
+transceiver, and its dividers. The equations and limits of the part took a
+given value, and that is what the row confirms: the clocks of the release
+come out with it. Several sets of dividers make one VCO rate, so it does not
+confirm that the board has this one. That rests on the source of the
+expected value.
+
+The reference and feedback dividers of a transceiver PLL (M with N, or with
+N1 and N2) are such a set. A reference that asserts them
+(``RefLink.fpga``) needs them pinned in the design
+(``LinkSetup.xcvr_pll_dividers``), or a solve can come out with another set
+and be a mismatch.
 
 A value has one path, the one :func:`iter_values` gives it
 (``outputs.ADC_SYSREF.rate_hz``). The report has one row per value, except
@@ -541,8 +552,8 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
 
     Returns:
         list[str]: Framing and rates of every link; M and L of the FPGA
-        link where several chips share it; the transceiver PLL and output
-        clock the design pins; the rate into the clock chip, its
+        link where several chips share it; the transceiver PLL, its
+        dividers and the output clock the design pins; the rate into the clock chip, its
         PLL settings and the rate its channel dividers divide; rate and
         divider of every output with a role, and the rate of a device clock
         that is made in the FPGA.
@@ -559,6 +570,9 @@ def _required_paths(reference: Reference, preset: Preset) -> list[str]:
             found.append(f"{link.name}.xcvr_pll")
         if link.out_clk is not None:
             found.append(f"{link.name}.out_clk")
+        found += [
+            f"{link.name}.fpga.{name}" for name in link.xcvr_pll_dividers or ()
+        ]
     clock = preset.board.clock
     clocks = COMPONENT_REGISTRY["clock"]
     model = clocks.get(clock.part.lower()) if clock else None

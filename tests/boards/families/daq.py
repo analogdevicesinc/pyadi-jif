@@ -5,7 +5,6 @@ dividers and rates are those of ``adi-daq2.dtsi``; the transceiver PLL of
 each link is the one the carrier's device tree selects.
 """
 
-import re
 from fractions import Fraction
 
 import pytest
@@ -46,6 +45,54 @@ _DAQ2_COMMON = {
     "jesd_AD9144.K": 32,
     "jesd_AD9144.Np": 16,
 }
+
+# A third of the 3.7 GHz VCO of the AD9528 (adi-daq3.dtsi, VCXO 100 MHz * 37
+# / 3 * M1 3), and what follows from it
+_DAQ3_MSPS = 3.7e9 / 3
+
+
+def _daq3_common(carrier):
+    """Values both daq3 carriers have."""
+    found = {
+        "clock.vcxo": 100e6,
+        "clock.vco": 3.7e9,
+        "clock.m1": 3,
+        "clock.n2": 37,
+        "clock.r1": 3,
+        # 100 MHz over R1 3, the fixed 2 and K 16: the LMFC over 37
+        "clock.k": 16,
+        "clock.sysref": 3.125e6 / 3,
+    }
+    for part in ("AD9680", "AD9152"):
+        found.update(
+            {
+                f"clock.output_clocks.{part}_ref_clk.divider": 1,
+                f"clock.output_clocks.{part}_ref_clk.rate": _DAQ3_MSPS,
+                f"clock.output_clocks.{part}_sysref.k_divider": 16,
+                f"clock.output_clocks.{part}_sysref.rate": 3.125e6 / 3,
+                f"clock.output_clocks.{carrier}_{part}_ref_clk.divider": 2,
+                f"clock.output_clocks.{carrier}_{part}_ref_clk.rate": (
+                    _DAQ3_MSPS / 2
+                ),
+                # The link clock, lane rate / 40
+                f"clock.output_clocks.{carrier}_{part}_device_clk.rate": (
+                    _DAQ3_MSPS / 4
+                ),
+                f"jesd_{part}.bit_clock": 10 * _DAQ3_MSPS,
+                f"jesd_{part}.multiframe_clock": _DAQ3_MSPS / 32,
+                f"jesd_{part}.sample_clock": _DAQ3_MSPS,
+                f"jesd_{part}.M": 2,
+                f"jesd_{part}.L": 4,
+                f"jesd_{part}.F": 1,
+                f"jesd_{part}.S": 1,
+                f"jesd_{part}.K": 32,
+                f"jesd_{part}.Np": 16,
+                f"fpga_{part}.m": 2,
+                f"fpga_{part}.d": 1,
+            }
+        )
+    return found
+
 
 SPOT_CHECKS = {
     "zynqmp-zcu102-rev10-fmcdaq2": {
@@ -108,6 +155,38 @@ SPOT_CHECKS = {
         "fpga_AD9144.d": 1,
         "clock.output_clocks.zc706_AD9680_device_clk.rate": 250e6,
         "clock.output_clocks.zc706_AD9144_device_clk.rate": 250e6,
+    },
+    # Transceiver dividers of daq3 (xilinx_transceiver.c:397-417,535-564):
+    # M 1 fails the driver's comparison in whole kHz, 616667 is not 616666
+    "zynqmp-zcu102-rev10-fmcdaq3": {
+        **_daq3_common("zcu102"),
+        "fpga_AD9680.sys_clk_select": "XCVR_CPLL",
+        "fpga_AD9680.out_clk_select": "XCVR_PROGDIV_CLK",
+        "fpga_AD9680.progdiv": 40,
+        "fpga_AD9680.n1": 5,
+        "fpga_AD9680.n2": 4,
+        # 616.67 MHz * 5 * 4 / 2
+        "fpga_AD9680.vco": 5 * _DAQ3_MSPS,
+        "fpga_AD9152.sys_clk_select": "XCVR_QPLL0",
+        "fpga_AD9152.out_clk_select": "XCVR_PROGDIV_CLK",
+        "fpga_AD9152.progdiv": 40,
+        "fpga_AD9152.clkout_rate": 2,
+        "fpga_AD9152.n": 40,
+        # 616.67 MHz * 40 / 2
+        "fpga_AD9152.vco": 10 * _DAQ3_MSPS,
+    },
+    "zynq-zc706-adv7511-fmcdaq3-revC": {
+        **_daq3_common("zc706"),
+        **{
+            f"fpga_{part}.{key}": value
+            for part in ("AD9680", "AD9152")
+            for key, value in {
+                "sys_clk_select": "XCVR_QPLL0",
+                "out_clk_select": "XCVR_REFCLK_DIV2",
+                "n": 40,
+                "vco": 10 * _DAQ3_MSPS,
+            }.items()
+        },
     },
 }
 
@@ -198,21 +277,26 @@ def check_daq2_m4_l4_states_the_shipped_numbers():
     }
 
 
-def check_daq3_waits_for_the_dividers_of_its_transceivers():
+def check_daq3_is_ready():
     for carrier in ("zcu102", "zc706"):
         preset = boards.get_preset("daq3", carrier)
-        assert preset.status == "blocked"
-        assert preset.design is not None and preset.reference is not None
-        (text,) = preset.blockers
-        # M alone is not enough: N1 and N2, or N, are as free. Which values
-        # a solve gives differs between the carriers
-        for divider in ("M", "N1", "N2", "N"):
-            assert re.search(rf"\b{divider}\b", text), divider
-        assert not re.search(r"\d Gbps|\bM \d", text)
-        # The -3 part of the zc706 project reaches the lane rate
-        assert "speed grade" not in text
-        with pytest.raises(NotImplementedError):
-            boards.solve("daq3", carrier)
+        assert preset.status == "ready"
+        assert preset.blockers == ()
+        # Nothing is taken out of the comparison to get there
+        assert not preset.reference.waived
+        assert not preset.reference.not_modelled
+    # The device tree of the zc706 raises the limit of the driver to just
+    # what 616667 kHz * 40 / 2 takes: 12333340 kHz, the end of the band
+    # of a -2 part being 10312500
+    preset = boards.get_preset("daq3", "zc706")
+    text = " ".join(preset.reference.evidence)
+    assert "adi,vco1-max-khz" in text and "12.33334 GHz" in text
+    # M alone is not enough: N1 and N2, or N, are as free
+    links = boards.get_preset("daq3", "zcu102").design.links
+    assert [link.xcvr_pll_dividers for link in links] == [
+        {"m": 2, "n1": 5, "n2": 4},
+        {"m": 2, "n": 40},
+    ]
 
 
 def check_daq3_states_the_shipped_numbers():

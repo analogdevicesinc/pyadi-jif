@@ -307,6 +307,10 @@ def test_override_keys_are_a_closed_set():
         {"rx.sample_rate": 500e6},
         {"rx.jesd": {"L": 2}},
         {"tx.xcvr_pll": "XCVR_CPLL"},
+        {"tx.xcvr_pll_dividers": {"m": 2, "n": 40}},
+        {"tx.xcvr_pll_dividers": {"n": 40}},
+        {"tx.xcvr_pll_dividers": {"n1": 5}},
+        {"tx.xcvr_pll_dividers": None},
         {"rx.out_clk": "XCVR_REFCLK"},
         {"clock.m1": 4},
         {"fpga.qpll_clkout_rate": 1},
@@ -324,6 +328,7 @@ def test_override_that_repeats_a_pin_is_accepted():
         "rx.sample_rate": 1e9,
         "rx.jesd": {"L": 4, "M": 2},
         "tx.xcvr_pll": "XCVR_QPLL0",
+        "tx.xcvr_pll_dividers": {"n": 20},
         "clock.m1": 3,
     }
     system = boards.build("daq2", "zcu102", overrides=overrides)
@@ -339,6 +344,89 @@ def test_override_applies_under_topology():
     assert solution.config["fpga_AD9144"]["type"] == "cpll"
     assert solution.config["clock"]["m1"] == 3
     assert solution.report.row("tx.xcvr_pll").verdict == "differs"
+
+
+def _dividers(config, name):
+    keys = ("m", "n", "n1", "n2")
+    link = config[f"fpga_{name}"]
+    return {key: link[key] for key in keys if key in link}
+
+
+def test_the_dividers_of_a_design_are_pinned():
+    # 500 MHz makes 10 GHz with 20 / 1, 40 / 2, 60 / 3 and 80 / 4, and
+    # 5 GHz with 5 * 2 / 1 and three other sets
+    design = boards.get_preset("daq2", "zcu102").design
+    given = {"rx": {"m": 2, "n1": 4, "n2": 5}, "tx": {"m": 3, "n": 60}}
+    assert set(given) == {link.name for link in design.links}
+    entry = boards.get_preset("daq2", "zcu102").entry
+    reference = dataclasses.replace(
+        entry.reference,
+        links=tuple(
+            dataclasses.replace(
+                link,
+                fpga={
+                    key: Val(value, "runtime", cite="x:1")
+                    for key, value in given[link.name].items()
+                },
+            )
+            for link in entry.reference.links
+        ),
+    )
+    preset = dataclasses.replace(
+        boards.get_preset("daq2", "zcu102"),
+        design=dataclasses.replace(
+            design,
+            links=tuple(
+                dataclasses.replace(link, xcvr_pll_dividers=given[link.name])
+                for link in design.links
+            ),
+        ),
+        entry=dataclasses.replace(entry, reference=reference),
+    )
+    solution = boards.solve_preset(preset)
+    assert _dividers(solution.config, "AD9680") == given["rx"]
+    assert _dividers(solution.config, "AD9144") == given["tx"]
+    assert solution.report.row("tx.fpga.n").verdict == "match"
+    pins = solution.system.board.pins
+    assert "tx.xcvr_pll_dividers = {'m': 3, 'n': 60}" in pins
+
+    # They are a choice, not the wiring: a free solve does not have them
+    system = boards.build_preset(preset, pin="topology")
+    assert system.fpga.xcvr_pll_dividers is None
+    assert not system.board.pins
+
+
+def test_the_dividers_can_be_overridden():
+    solution = boards.solve(
+        "daq2",
+        "zcu102",
+        pin="topology",
+        overrides={
+            "tx.xcvr_pll": "XCVR_QPLL",
+            "tx.xcvr_pll_dividers": {"m": 4},
+            "rx.xcvr_pll_dividers": None,
+        },
+    )
+    assert _dividers(solution.config, "AD9144")["m"] == 4
+    assert solution.report.row("tx.fpga.m").verdict == "differs"
+    for value, text in (
+        (40, "takes a dict of dividers by name"),
+        ({"d": 1}, "tx.xcvr_pll_dividers.*Invalid divider 'd'"),
+    ):
+        with pytest.raises(ValueError, match=text):
+            boards.build(
+                "daq2",
+                "zcu102",
+                pin="topology",
+                overrides={"tx.xcvr_pll_dividers": value},
+            )
+    with pytest.raises(ValueError, match="Use <link>.xcvr_pll_dividers"):
+        boards.build(
+            "daq2",
+            "zcu102",
+            pin="topology",
+            overrides={"fpga.xcvr_pll_dividers": None},
+        )
 
 
 def test_override_of_rate_and_framing_under_topology():
@@ -2156,14 +2244,19 @@ def _daq2_with_rx_reference(rate):
         else output
         for output in reference.outputs
     )
-    # The transceiver PLL dividers of the reference are those for 500 MHz
+    # The transceiver PLL dividers of the entry are those for 500 MHz
     rx, tx = reference.links
     links = (dataclasses.replace(rx, fpga={}), tx)
+    rx, tx = preset.design.links
+    design = dataclasses.replace(
+        preset.design,
+        links=(dataclasses.replace(rx, xcvr_pll_dividers=None), tx),
+    )
     entry = dataclasses.replace(
         preset.entry,
         reference=dataclasses.replace(reference, outputs=outputs, links=links),
     )
-    return dataclasses.replace(preset, entry=entry)
+    return dataclasses.replace(preset, design=design, entry=entry)
 
 
 @pytest.mark.parametrize(

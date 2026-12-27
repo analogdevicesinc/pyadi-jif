@@ -53,6 +53,15 @@ _DAQ2_LINK_CLOCK = Deviation(
 )
 
 
+# Dividers of the transceiver PLL that the Linux driver finds first for a
+# 500 MHz reference (drivers/iio/jesd204/xilinx_transceiver.c:397-417,535-564):
+# 500 MHz * 5 * 2 is 5 GHz and 500 MHz * 20 is 10 GHz, both for 10 Gbps.
+_DAQ2_DIVIDERS = {
+    "XCVR_CPLL": {"m": 1, "n1": 5, "n2": 2},
+    "XCVR_QPLL": {"m": 1, "n": 20},
+}
+
+
 def _daq2(rx_pll: str, tx_pll: str, out_clk: str, **pins: object) -> Variant:
     """Full-rate daq2: both converters at 1 GSPS over four 10 Gbps lanes.
 
@@ -81,6 +90,7 @@ def _daq2(rx_pll: str, tx_pll: str, out_clk: str, **pins: object) -> Variant:
                 sample_rate_hz=1e9,
                 datapath={"decimation": 1},
                 xcvr_pll=rx_pll,
+                xcvr_pll_dividers=_DAQ2_DIVIDERS[rx_pll],
                 out_clk=out_clk,
                 **framing,
             ),
@@ -95,6 +105,7 @@ def _daq2(rx_pll: str, tx_pll: str, out_clk: str, **pins: object) -> Variant:
                 sample_rate_hz=1e9,
                 datapath={"interpolation": 1},
                 xcvr_pll=tx_pll,
+                xcvr_pll_dividers=_DAQ2_DIVIDERS[tx_pll],
                 out_clk=out_clk,
                 # The AD9144 table lists mode 4 twice: single and dual link
                 mode_hint={"DualLink": False},
@@ -134,6 +145,8 @@ _DAQ2_M4_L4 = Variant(
             sample_rate_hz=250e6,
             datapath={"decimation": 4},
             xcvr_pll="XCVR_CPLL",
+            # 500 MHz * 5 * 1 for 5 Gbps
+            xcvr_pll_dividers={"m": 1, "n1": 5, "n2": 1},
             out_clk="XCVR_PROGDIV_CLK",
         ),
         LinkSetup(
@@ -152,6 +165,7 @@ _DAQ2_M4_L4 = Variant(
             sample_rate_hz=500e6,
             datapath={"interpolation": 2},
             xcvr_pll="XCVR_QPLL",
+            xcvr_pll_dividers=_DAQ2_DIVIDERS["XCVR_QPLL"],
             out_clk="XCVR_PROGDIV_CLK",
             mode_hint={"DualLink": False},
         ),
@@ -242,6 +256,17 @@ _DAQ3_ZC706_PART = Deviation(
 )
 
 
+# Dividers of the transceiver PLL that the Linux driver finds first for the
+# 616.67 MHz reference and 12.33 Gbps
+# (drivers/iio/jesd204/xilinx_transceiver.c:397-417,535-564). M is 2: it
+# compares 616667 kHz / M with 12333333 kHz / 20 or 40 in whole numbers, and
+# with M 1 these are 616667 and 616666.
+_DAQ3_DIVIDERS = {
+    "XCVR_CPLL": {"m": 2, "n1": 5, "n2": 4},
+    "XCVR_QPLL": {"m": 2, "n": 40},
+}
+
+
 def _daq3(
     rx_pll: str,
     tx_pll: str,
@@ -284,6 +309,7 @@ def _daq3(
                 CS=2,
                 datapath={"decimation": 1},
                 xcvr_pll=rx_pll,
+                xcvr_pll_dividers=_DAQ3_DIVIDERS[rx_pll],
                 **framing,
             ),
             LinkSetup(
@@ -293,6 +319,7 @@ def _daq3(
                 N=16,
                 datapath={"interpolation": 1},
                 xcvr_pll=tx_pll,
+                xcvr_pll_dividers=_DAQ3_DIVIDERS[tx_pll],
                 **framing,
             ),
         ),

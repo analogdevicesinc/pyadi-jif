@@ -109,7 +109,7 @@ def test_a_reference_of_another_board_fails_its_spot_checks():
         else output
         for output in reference.outputs
     )
-    # The dividers of the transceiver PLL would show it
+    # The dividers of the transceiver PLL would show it, and are pinned
     links = tuple(
         dataclasses.replace(link, fpga={}) for link in reference.links
     )
@@ -117,7 +117,15 @@ def test_a_reference_of_another_board_fails_its_spot_checks():
         preset.entry,
         reference=dataclasses.replace(reference, outputs=outputs, links=links),
     )
-    preset = registry.make_preset(preset.board, "zcu102", "default", entry)
+    design = dataclasses.replace(
+        preset.design,
+        links=tuple(
+            dataclasses.replace(link, xcvr_pll_dividers=None)
+            for link in preset.design.links
+        ),
+    )
+    spec = dataclasses.replace(preset.board, carriers={"zcu102": (design,)})
+    preset = registry.make_preset(spec, "zcu102", "default", entry)
     assert preset.status == "ready"
     boards.solve_preset(preset, solver=SOLVER)
     with pytest.raises(AssertionError, match="zcu102_AD9680_ref_clk"):
